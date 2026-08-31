@@ -1,0 +1,98 @@
+server:
+  port: 8088
+
+spring:
+  application.name: hi-ox-service
+  threads.virtual.enabled: true
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 20MB
+
+hiox:
+  dev:
+    # 本地演示用"假模型"：未配置任何真实供应商时自动启用；
+    # 一旦 hiox.models.providers 非空则真链路优先，fake 自动退场。
+    fake-model: true
+  models:
+    # 真实链路配置示例（按 priority 升序构成兜底链；配齐环境变量后生效）：
+    #
+    # providers:
+    #   - name: qwen-max
+    #     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    #     api-key-env: QWEN_API_KEY
+    #     priority: 10
+    #     multimodal: true
+    #     context-window: 131072
+    #     cost-tier: HIGH
+    #   - name: deepseek-chat
+    #     base-url: https://api.deepseek.com/v1
+    #     api-key-env: DEEPSEEK_API_KEY
+    #     priority: 20
+    #     context-window: 65536
+    #     cost-tier: MID
+    #   - name: qwen-turbo              # ← 兜底模型：最便宜且稳定，必须支持 function calling
+    #     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    #     api-key-env: QWEN_API_KEY
+    #     priority: 90
+    #     role: FALLBACK
+    #     cost-tier: LOW
+    providers:
+       - name: qwen3.7-plus
+         base-url: https://coding.dashscope.aliyuncs.com/v1
+         api-key-env: QWEN_API_KEY
+         priority: 10
+         multimodal: true
+         context-window: 131072
+         cost-tier: HIGH
+    breaker:
+      failure-rate-threshold: 0.5
+      min-samples: 10
+      open-duration-seconds: 60
+  turn:
+    max-model-rounds: 8
+    wall-clock-seconds: 180
+    first-token-timeout-seconds: 8
+    input-token-budget: 24000
+  rag:
+    prefetch-top-n: 5
+    prefetch-budget-ms: 1500
+  embed:
+    # 配置后 PgHybridRetriever 的向量路自动启用（bge-m3 等兼容 /embeddings 服务）
+    base-url: ""
+    model: ""
+    api-key-env: ""
+    dims: 1024
+  ocr:
+    # 扫描件识别：留空则未配置；亦可由环境变量 PADDLE_OCR_URL 提供
+    url: ""
+  store:
+    # memory = 进程内实现（开发/演示默认）；postgres = 生产持久化（会话/事件/知识库/目录入库）
+    mode: memory
+    postgres:
+      url: jdbc:postgresql://localhost:5432/hiox
+      username: hiox
+      password: hiox_secret
+      max-pool: 10
+      auto-schema: true      # 首启幂等执行 db/schema.sql；生产可关闭改迁移工具
+      seed-demo-data: true   # 空库时灌入演示数据，保证开箱体验一致
+  oss:
+    # local = 本地磁盘(uploads-dir)；minio = S3 兼容对象存储（私有桶+限时签名URL）
+    mode: local
+    minio:
+      endpoint: http://localhost:9000
+      access-key-env: MINIO_ACCESS_KEY
+      secret-key-env: MINIO_SECRET_KEY
+      bucket: hiox-assets
+      public-endpoint: ""    # 内外网分离时的外部访问端点（可选）
+      presign-seconds: 900
+  storage:
+    uploads-dir: ./data/uploads
+    rollouts-dir: ./data/rollouts
+
+logging:
+  level:
+    com.hiox: INFO
+
+management:
+  endpoints.web.exposure.include: health,info

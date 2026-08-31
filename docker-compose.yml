@@ -1,0 +1,45 @@
+# =====================================================================
+# hi-ox-service 云部署基础依赖（开发/演示同构）
+#   启动:  docker compose up -d
+#   之后把 application.yml 改为:
+#     hiox.store.mode: postgres
+#     hiox.oss.mode: minio
+#   并导出密钥: MINIO_ACCESS_KEY / MINIO_SECRET_KEY（与下方一致）
+# =====================================================================
+
+services:
+
+  postgres:
+    # 自带 pgvector 扩展的官方镜像 —— 向量检索/关键词/ts 全套可用
+    image: pgvector/pgvector:pg16
+    container_name: hiox-postgres
+    environment:
+      POSTGRES_DB: hiox
+      POSTGRES_USER: hiox
+      POSTGRES_PASSWORD: hiox_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hiox"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: hiox-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"   # S3 API
+      - "9001:9001"   # 控制台 http://localhost:9001
+    volumes:
+      - miniodata:/data
+
+volumes:
+  pgdata:
+  miniodata:

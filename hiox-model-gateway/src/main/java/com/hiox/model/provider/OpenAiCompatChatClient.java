@@ -1,0 +1,356 @@
+package com.hiox.model.provider;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.hiox.common.Json;
+import com.hiox.model.chat.ChatCallHandle;
+import com.hiox.model.chat.ChatEvent;
+import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.ChatModelClient;
+import com.hiox.model.chat.ChatRequest;
+import com.hiox.model.chat.ChatStreamHandler;
+import com.hiox.model.chat.ModelDescriptor;
+import com.hiox.model.chat.ToolDeclaration;
+import com.hiox.model.chat.Usage;
+import com.hiox.model.chat.sse.OpenAiStreamAggregator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * OpenAI 兼容流式客户端。通义(qwen) / DeepSeek / Kimi / GLM / OpenAI 全部走这一个实现，
+ * 差异只在 baseUrl + apiKey + model 名称。
+ *
+ * 超时模型：
+ * - firstTokenTimeout：从发起到首个事件的最长时间（覆盖连接+排队+推理首包）；
+ * - idleTimeout：相邻两个事件之间的最大静默时间（滚动重置）；
+ * 两者到期都会 close 连接并回调 onError，错误分类供 FailoverChain 决策转移。
+ */
+public final class OpenAiCompatChatClient implements ChatModelClient {
+
+    private static final Logger log = LoggerFactory.getLogger(OpenAiCompatChatClient.class);
+
+    private static final ScheduledExecutorService TIMEOUT_SCHEDULER =
+            Executors.newScheduledThreadPool(1, r -> {
+                var t = new Thread(r, "model-timeout-scheduler");
+                t.setDaemon(true);
+                return t;
+            });
+
+    private final ModelDescriptor descriptor;
+    private final String baseUrl;
+    private final String apiKey;
+    private final HttpClient http;
+    private final Duration firstTokenTimeout;
+    private final Duration idleTimeout;
+
+    public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
+                                  Duration firstTokenTimeout, Duration idleTimeout) {
+        this.descriptor = descriptor;
+        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
+        this.apiKey = apiKey == null ? "" : apiKey;
+        this.http = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+        this.firstTokenTimeout = firstTokenTimeout;
+        this.idleTimeout = idleTimeout;
+    }
+
+    @Override
+    public ModelDescriptor descriptor() {
+        return descriptor;
+    }
+
+    @Override
+    public ChatCallHandle stream(ChatRequest request, Duration perCallFirstTokenTimeout, ChatStreamHandler handler) {
+        Attempt attempt = new Attempt(handler);
+        ObjectNode body = buildBody(request);
+
+        HttpRequest httpRequest;
+        try {
+            httpRequest = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/chat/completions"))
+                    .timeout(perCallFirstTokenTimeout)
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "text/event-stream")
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.MAPPER.writeValueAsString(body),
+                            StandardCharsets.UTF_8))
+                    .build();
+        } catch (Exception e) {
+            attempt.fail(ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, descriptor.name(), e.getMessage()));
+            return attempt;
+        }
+
+        CompletableFuture<HttpResponse<InputStream>> future =
+                http.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+
+        future.whenComplete((resp, err) -> {
+            if (err != null) {
+                attempt.fail(ProviderFailure.of(ProviderFailure.Kind.CONNECT, descriptor.name(), rootMsg(err)));
+                return;
+            }
+            int status = resp.statusCode();
+            if (status < 200 || status >= 300) {
+                String bodyText = readSmall(resp.body());
+                attempt.fail(classifyHttpStatus(descriptor.name(), status, bodyText));
+                return;
+            }
+            Thread.ofVirtual().name("model-pump-" + descriptor.name()).start(
+                    () -> pump(resp.body(), attempt));
+        });
+
+        // 首包看门狗
+        attempt.armFirstTokenWatchdog(firstTokenTimeout == null ? this.firstTokenTimeout : perCallFirstTokenTimeout);
+        return attempt;
+    }
+
+    private void pump(InputStream in, Attempt attempt) {
+        try (in) {
+            var reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            char[] buf = new char[2048];
+            int n;
+            while (!attempt.closed.get() && (n = reader.read(buf)) != -1) {
+                for (ChatEvent ev : attempt.aggregator.feed(new String(buf, 0, n))) {
+                    if (ev instanceof ChatEvent.Finish f) {
+                        attempt.succeed(f.usage());
+                        return;
+                    }
+                    attempt.out(ev);
+                }
+            }
+            if (attempt.closed.get()) {
+                return; // 外部已放弃（引擎看门狗/切换），静默退出
+            }
+            OpenAiStreamAggregator.End end = attempt.aggregator.endOfStream();
+            for (ChatEvent ev : end.trailingEvents()) {
+                if (ev instanceof ChatEvent.Finish f) {
+                    attempt.succeed(f.usage());
+                    return;
+                }
+                attempt.out(ev);
+            }
+            attempt.fail(ProviderFailure.of(ProviderFailure.Kind.PROTOCOL_VIOLATION, descriptor.name(),
+                    "stream ended without finish_reason"));
+        } catch (OpenAiStreamAggregator.StreamBodyErrorException e) {
+            attempt.fail(ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, descriptor.name(), e.getMessage()));
+        } catch (Exception e) {
+            if (!attempt.closed.get()) {
+                ProviderFailure.Kind kind = attempt.aggregator.sawAnyOutput()
+                        ? ProviderFailure.Kind.IDLE_TIMEOUT
+                        : ProviderFailure.Kind.CONNECT;
+                attempt.fail(ProviderFailure.of(kind, descriptor.name(), rootMsg(e)));
+            }
+        }
+    }
+
+    private ProviderFailure classifyHttpStatus(String name, int status, String bodySnippet) {
+        return switch (status) {
+            case 401, 403 -> ProviderFailure.of(ProviderFailure.Kind.AUTH_QUOTA, name,
+                    "auth rejected: " + snippet(bodySnippet));
+            case 429 -> ProviderFailure.of(ProviderFailure.Kind.OVERLOAD, name,
+                    "rate limited: " + snippet(bodySnippet));
+            case 400, 404, 422 -> ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, name,
+                    "bad request: " + snippet(bodySnippet));
+            default -> ProviderFailure.of(ProviderFailure.Kind.OVERLOAD, name,
+                    "http " + status + ": " + snippet(bodySnippet));
+        };
+    }
+
+    private ObjectNode buildBody(ChatRequest req) {
+        ObjectNode body = Json.MAPPER.createObjectNode();
+        body.put("model", descriptor.name());
+        body.put("stream", true);
+        body.putObject("stream_options").put("include_usage", true);
+        body.put("temperature", req.temperature() == null ? 0.3d : req.temperature());
+        if (req.maxTokens() != null) {
+            body.put("max_tokens", req.maxTokens());
+        }
+        ArrayNode messages = body.putArray("messages");
+        for (ChatMessage m : req.messages()) {
+            messages.add(toProtocolMessage(m));
+        }
+        if (req.hasTools()) {
+            ArrayNode tools = body.putArray("tools");
+            for (ToolDeclaration d : req.tools()) {
+                ObjectNode t = tools.addObject();
+                t.put("type", "function");
+                ObjectNode fn = t.putObject("function");
+                fn.put("name", d.name());
+                fn.put("description", d.description() == null ? "" : d.description());
+                fn.set("parameters", d.parametersSchema());
+            }
+        }
+        return body;
+    }
+
+    private ObjectNode toProtocolMessage(ChatMessage m) {
+        ObjectNode node = Json.MAPPER.createObjectNode();
+        String role = m.role().name().toLowerCase();
+        boolean visionContent = m.role() == ChatMessage.Role.USER && m.imageUrls() != null && !m.imageUrls().isEmpty();
+
+        if (m.role() == ChatMessage.Role.TOOL) {
+            node.put("role", role);
+            node.put("tool_call_id", m.toolCallId());
+            node.put("content", m.safeText());
+            return node;
+        }
+        node.put("role", role);
+        if (visionContent) {
+            ArrayNode parts = node.putArray("content");
+            parts.addObject().put("type", "text").put("text", m.safeText());
+            for (String url : m.imageUrls()) {
+                parts.addObject().put("type", "image_url")
+                        .putObject("image_url").put("url", url);
+            }
+        } else {
+            node.put("content", m.safeText());
+        }
+        if (m.role() == ChatMessage.Role.ASSISTANT && m.toolUses() != null && !m.toolUses().isEmpty()) {
+            ArrayNode calls = node.putArray("tool_calls");
+            for (ChatMessage.ToolUse u : m.toolUses()) {
+                ObjectNode c = calls.addObject();
+                c.put("id", u.id());
+                c.put("type", "function");
+                c.putObject("function")
+                        .put("name", u.name())
+                        .put("arguments", u.argsJson() == null ? "{}" : u.argsJson());
+            }
+        }
+        return node;
+    }
+
+    private static String snippet(String s) {
+        if (s == null) {
+            return "";
+        }
+        s = s.replaceAll("\\s+", " ").trim();
+        return s.length() > 300 ? s.substring(0, 300) : s;
+    }
+
+    private static String readSmall(InputStream in) {
+        try (in) {
+            byte[] b = in.readNBytes(4096);
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static String rootMsg(Throwable t) {
+        Throwable cur = t;
+        while (cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+        }
+        return cur.getClass().getSimpleName() + (cur.getMessage() == null ? "" : ":" + cur.getMessage());
+    }
+
+    /**
+     * 单次调用尝试：负责超时调度、终态一次性收敛、对外派发事件。
+     */
+    private final class Attempt implements ChatCallHandle {
+
+        final AtomicBoolean closed = new AtomicBoolean(false);
+        final OpenAiStreamAggregator aggregator = new OpenAiStreamAggregator();
+        private final ChatStreamHandler delegate;
+        private volatile ScheduledFuture<?> watchdogTask;
+        private boolean terminalDelivered;
+
+        Attempt(ChatStreamHandler delegate) {
+            this.delegate = delegate;
+        }
+
+        void armFirstTokenWatchdog(Duration timeout) {
+            scheduleTimeout(timeout, ProviderFailure.Kind.CONNECT, "first token timeout");
+        }
+
+        private void armIdleWatchdog() {
+            scheduleTimeout(idleTimeout, ProviderFailure.Kind.IDLE_TIMEOUT, "idle stream timeout");
+        }
+
+        private synchronized void scheduleTimeout(Duration d, ProviderFailure.Kind kind, String what) {
+            if (closed.get() || terminalDelivered) {
+                return;
+            }
+            if (watchdogTask != null) {
+                watchdogTask.cancel(false);
+            }
+            watchdogTask = TIMEOUT_SCHEDULER.schedule(() -> {
+                if (closed.compareAndSet(false, true)) {
+                    log.warn("[{}] {} after {}", descriptor.name(), what, d);
+                    deliverTerminalError(ProviderFailure.of(kind, descriptor.name(), what));
+                }
+            }, d.toMillis(), TimeUnit.MILLISECONDS);
+        }
+
+        void out(ChatEvent event) {
+            armIdleWatchdog(); // 每个事件重置静默计时
+            try {
+                delegate.onEvent(event);
+            } catch (RuntimeException consumerBroken) {
+                // 下游消费者异常不能拖垮供应商线程
+                log.debug("[{}] handler dropped event", descriptor.name(), consumerBroken);
+            }
+        }
+
+        synchronized void succeed(Usage usage) {
+            if (terminalDelivered || closed.get()) {
+                return;
+            }
+            terminalDelivered = true;
+            disarm();
+            try {
+                delegate.onComplete(descriptor, usage);
+            } catch (RuntimeException ignore) {
+                // 上层收尾异常不回传（避免破坏 one-terminal 契约）
+            }
+        }
+
+        synchronized void fail(Throwable t) {
+            if (terminalDelivered || closed.get()) {
+                return;
+            }
+            terminalDelivered = true;
+            disarm();
+            delegate.onError(t);
+        }
+
+        private void deliverTerminalError(Throwable t) {
+            try {
+                delegate.onError(t);
+            } catch (RuntimeException ignore) {
+                // 同上
+            }
+        }
+
+        private void disarm() {
+            if (watchdogTask != null) {
+                watchdogTask.cancel(false);
+                watchdogTask = null;
+            }
+        }
+
+        @Override
+        public synchronized void close() {
+            closed.set(true);
+            disarm();
+        }
+    }
+}

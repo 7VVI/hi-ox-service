@@ -1,0 +1,71 @@
+package com.hiox.agent.event;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.hiox.agent.dto.Attachment;
+import com.hiox.agent.dto.Citation;
+import com.hiox.agent.dto.ClarifyOption;
+
+import java.util.List;
+
+/**
+ * 回合事件协议：对内是唯一的事实总线，对外映射为 SSE 帧 / rollout jsonl 行。
+ * seq 由 EventChannel 统一分配在 SequencedEvent 信封上，payload 自身不携带序号。
+ */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+@JsonSubTypes({
+        @JsonSubTypes.Type(value = AgentEvent.TurnStarted.class, name = "turn.started"),
+        @JsonSubTypes.Type(value = AgentEvent.DeltaText.class, name = "delta.text"),
+        @JsonSubTypes.Type(value = AgentEvent.ToolStatus.class, name = "tool.status"),
+        @JsonSubTypes.Type(value = AgentEvent.AttachmentPushed.class, name = "attachment.pushed"),
+        @JsonSubTypes.Type(value = AgentEvent.CitationListed.class, name = "citation.listed"),
+        @JsonSubTypes.Type(value = AgentEvent.ClarifyRequested.class, name = "clarify.requested"),
+        @JsonSubTypes.Type(value = AgentEvent.UsageReported.class, name = "usage.reported"),
+        @JsonSubTypes.Type(value = AgentEvent.TurnDegraded.class, name = "turn.degraded"),
+        @JsonSubTypes.Type(value = AgentEvent.TurnCompleted.class, name = "turn.completed"),
+})
+public sealed interface AgentEvent permits
+        AgentEvent.TurnStarted,
+        AgentEvent.DeltaText,
+        AgentEvent.ToolStatus,
+        AgentEvent.AttachmentPushed,
+        AgentEvent.CitationListed,
+        AgentEvent.ClarifyRequested,
+        AgentEvent.UsageReported,
+        AgentEvent.TurnDegraded,
+        AgentEvent.TurnCompleted {
+
+    record TurnStarted(String turnId) implements AgentEvent {
+    }
+
+    /** 流式文本增量。占位符标记【产品:P102】按原样透出，由 AttachmentPushed 配合前端隐藏渲染。 */
+    record DeltaText(String text) implements AgentEvent {
+    }
+
+    record ToolStatus(String tool, String state, Long durationMs, String error) implements AgentEvent {
+    }
+
+    record AttachmentPushed(List<Attachment> items) implements AgentEvent {
+    }
+
+    record CitationListed(List<Citation> refs) implements AgentEvent {
+    }
+
+    /** 结构化澄清卡片：引擎挂起等待用户点选/自由输入后续轮。 */
+    record ClarifyRequested(String question, List<ClarifyOption> options) implements AgentEvent {
+    }
+
+    record UsageReported(String model, int promptTokens, int completionTokens) implements AgentEvent {
+    }
+
+    /**
+     * 降级通知。引擎保证"组件可以失败，回合必须闭环"——
+     * Degraded 之后总是跟随一条 TurnCompleted，客户端不会悬挂。
+     */
+    record TurnDegraded(String code, String userTip) implements AgentEvent {
+    }
+
+    /** finishReason: stop | clarify | human_handoff | degraded | timeout */
+    record TurnCompleted(String finishReason) implements AgentEvent {
+    }
+}

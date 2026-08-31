@@ -1,0 +1,12 @@
+target/
+data/
+logs/
+*.log
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+dependency-reduced-pom.xml
+tools/apache-maven-*/

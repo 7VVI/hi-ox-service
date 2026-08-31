@@ -1,0 +1,181 @@
+package com.hiox.server.service;
+
+import com.hiox.agent.event.AgentEvent;
+import com.hiox.agent.event.EventChannel;
+import com.hiox.agent.event.SequencedEvent;
+import com.hiox.agent.loop.TurnEngine;
+import com.hiox.agent.loop.UserInput;
+import com.hiox.agent.rollout.RolloutStore;
+import com.hiox.agent.session.SessionRepository;
+import com.hiox.common.ErrorCode;
+import com.hiox.common.HioxException;
+import com.hiox.common.Json;
+import com.hiox.media.asr.AsrDispatcher;
+import com.hiox.server.api.dto.MessageRequest;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 会话门面：把 {@link EventChannel} 事件流桥接到 SSE。
+ *
+ * 契约：先订阅、后跑回合（事件绝不丢失）；TurnCompleted 到达后由引擎语义收流；
+ * 入口错误转化为 `error` 事件帧而非 HTTP 5xx —— 保持流式协议统一。
+ */
+@Service
+public class ConversationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConversationService.class);
+
+    private final SessionRepository sessions;
+    private final TurnEngine engine;
+    private final EventChannel channel;
+    private final RolloutStore rollouts;
+    private final AsrDispatcher asr;
+    private final AssetStore assets;
+
+    private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+    public ConversationService(SessionRepository sessions, TurnEngine engine,
+                               EventChannel channel, RolloutStore rollouts,
+                               AsrDispatcher asr, AssetStore assets) {
+        this.sessions = sessions;
+        this.engine = engine;
+        this.channel = channel;
+        this.rollouts = rollouts;
+        this.asr = asr;
+        this.assets = assets;
+    }
+
+    public String createConversation(String userId, String channelName) {
+        var s = sessions.create(userId, channelName == null ? "web" : channelName);
+        sessions.save(s);
+        return s.id();
+    }
+
+    public void handleMessage(String conversationId, @Valid MessageRequest req, SseEmitter emitter) {
+        sessions.find(conversationId)
+                .orElseThrow(() -> HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND,
+                        "%s", conversationId));
+
+        executor.submit(() -> {
+            AtomicBoolean broken = new AtomicBoolean(false);
+            EventChannel.Subscription sub = channel.subscribe(conversationId,
+                    ev -> forward(emitter, ev, broken));
+            try {
+                engine.handle(conversationId, toUserInput(conversationId, req));
+            } catch (HioxException he) {
+                sendErrorFrame(emitter, broken, he.errorCode().code(), he.getMessage());
+            } catch (Exception unexpected) {
+                log.error("[sse] session {} handle failed", conversationId, unexpected);
+                sendErrorFrame(emitter, broken, ErrorCode.INTERNAL_ERROR.code(),
+                        "服务内部错误，请稍后重试");
+            } finally {
+                sub.close();
+                completeQuietly(emitter);
+            }
+        });
+    }
+
+    /** 断线重放：只回放历史序列，不发实时（前端补齐后再走正常消息通道）。 */
+    public void replay(String conversationId, long afterSeq, SseEmitter emitter) {
+        executor.submit(() -> {
+            List<SequencedEvent> backlog = rollouts.replayAfter(conversationId, afterSeq);
+            if (backlog.isEmpty() && !sessions.find(conversationId).isPresent()) {
+                sendErrorFrame(emitter, new AtomicBoolean(false),
+                        ErrorCode.CONVERSATION_NOT_FOUND.code(), "会话不存在");
+                completeQuietly(emitter);
+                return;
+            }
+            for (SequencedEvent ev : backlog) {
+                forward(emitter, ev, new AtomicBoolean(false));
+            }
+            completeQuietly(emitter);
+        });
+    }
+
+    // ------------------------------------------------------------- internals
+
+    private void forward(SseEmitter emitter, SequencedEvent ev, AtomicBoolean broken) {
+        if (broken.get()) {
+            return;
+        }
+        try {
+            emitter.send(SseEmitter.event()
+                    .id(Long.toString(ev.seq()))
+                    .name(protocolTypeOf(ev))
+                    .data(Json.toJson(ev.payload())));
+        } catch (IOException | IllegalStateException e) {
+            broken.set(true); // 客户端断开：静默停发，引擎继续跑完并落 rollout
+        }
+    }
+
+    /** 映射到对外的 SSE event 名（与架构文档 §14.2 一致）。 */
+    private static String protocolTypeOf(SequencedEvent ev) {
+        return switch (ev.payload()) {
+            case AgentEvent.TurnStarted ignored -> "turn.started";
+            case AgentEvent.DeltaText ignored -> "delta.text";
+            case AgentEvent.ToolStatus ignored -> "tool.status";
+            case AgentEvent.AttachmentPushed ignored -> "attachment.pushed";
+            case AgentEvent.CitationListed ignored -> "citation.listed";
+            case AgentEvent.ClarifyRequested ignored -> "clarify.requested";
+            case AgentEvent.UsageReported ignored -> "usage.reported";
+            case AgentEvent.TurnDegraded ignored -> "turn.degraded";
+            case AgentEvent.TurnCompleted ignored -> "turn.completed";
+        };
+    }
+
+    private void sendErrorFrame(SseEmitter emitter, AtomicBoolean broken, String code, String msg) {
+        if (broken.get()) {
+            return;
+        }
+        try {
+            emitter.send(SseEmitter.event().name("error")
+                    .data(Json.toJson(java.util.Map.of("code", code, "message", msg))));
+        } catch (Exception ignoreOnBrokenStream) {
+            // 流已断，静默
+        }
+    }
+
+    private UserInput toUserInput(String cid, MessageRequest req) {
+        MessageRequest.Kind kind = req.kind() == null ? MessageRequest.Kind.TEXT : req.kind();
+        return switch (kind) {
+            case CLARIFY_ANSWER -> UserInput.clarifyAnswer(req.clarifyOptionId(),
+                    req.text(), req.clientMsgId());
+            case AUDIO -> {
+                if (req.audioAssetId() == null || req.audioAssetId().isBlank()) {
+                    throw HioxException.of(ErrorCode.INVALID_ARGUMENT, "audioAssetId 必填");
+                }
+                byte[] audio = assets.readBytes(req.audioAssetId());
+                var res = asr.transcribe(audio,
+                        com.hiox.media.asr.AsrProvider.AudioMeta.wav(0),
+                        Duration.ofSeconds(10));
+                yield UserInput.text(res.text(), req.clientMsgId());
+            }
+            case IMAGE -> {
+                List<String> urls = req.imageAssetIds() == null ? List.of()
+                        : req.imageAssetIds().stream().map(id -> "/api/v1/assets/" + id).toList();
+                yield new UserInput(UserInput.Kind.IMAGE,
+                        req.text() == null || req.text().isBlank() ? "(图片咨询)" : req.text(),
+                        urls, null, req.clientMsgId());
+            }
+            case TEXT -> UserInput.text(req.text(), req.clientMsgId());
+        };
+    }
+
+    private static void completeQuietly(SseEmitter emitter) {
+        try {
+            emitter.complete();
+        } catch (Exception ignore) {
+        }
+    }
+}
