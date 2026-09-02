@@ -183,14 +183,19 @@ public final class TurnEngine {
                 if (run.error != null && !run.text.isEmpty()) {
                     // 中段失败：保留部分内容并体面收尾（架构 §7.3）
                     String partial = run.text.toString() + "\n\n（回答生成中断，以上为已完成部分。）";
-                    emit(sid, new AgentEvent.TurnDegraded(modelErrorCode(run.error), "回答生成中断"));
+                    log.warn("[turn] session {} mid-stream failure: {}", sid, run.error.toString());
+                    emit(sid, new AgentEvent.TurnDegraded(modelErrorCode(run.error), "回答生成中断",
+                            run.error.toString()));
                     rememberTurn(state, pc.rawText(), partial);
                     complete(state, "degraded");
                     return;
                 }
                 if (run.error != null) {
                     // 无产出失败：链已尽力，走静态应答兜底
-                    degradeAndComplete(state, modelErrorCode(run.error), safeTip(run.error));
+                    log.warn("[turn] session {} model round failed without output: {}",
+                            sid, run.error.toString());
+                    degradeAndComplete(state, modelErrorCode(run.error), safeTip(run.error),
+                            run.error.toString());
                     return;
                 }
 
@@ -206,7 +211,10 @@ public final class TurnEngine {
 
                     for (int i = 0; i < run.toolCalls.size(); i++) {
                         ChatEvent.ToolCallReady tc = run.toolCalls.get(i);
-                        String callId = "c" + round + "_" + i;
+                        // 优先回传模型流里的原始 tool_call id（DeepSeek 等对 id 校验严格）；
+                        // 个别供应商不下发 id 时退回引擎自造 id 保证协议内配对
+                        String callId = (tc.id() == null || tc.id().isBlank())
+                                ? "c" + round + "_" + i : tc.id();
                         uses.add(new ChatMessage.ToolUse(callId, tc.name(), tc.argsJson()));
 
                         // —— 特殊工具：不走沙箱，直接驱动回合控制流
@@ -396,7 +404,11 @@ public final class TurnEngine {
     }
 
     private void degradeAndComplete(SessionState s, String code, String tip) {
-        emit(s.id(), new AgentEvent.TurnDegraded(code, tip));
+        degradeAndComplete(s, code, tip, null);
+    }
+
+    private void degradeAndComplete(SessionState s, String code, String tip, String detail) {
+        emit(s.id(), new AgentEvent.TurnDegraded(code, tip, detail));
         emit(s.id(), new AgentEvent.DeltaText(tip));
         complete(s, "degraded");
     }

@@ -165,7 +165,7 @@ public final class OpenAiStreamAggregator {
                         return; // 协议不完整的工具调用直接丢弃
                     }
                     String args = acc.args.length() == 0 ? "{}" : acc.args.toString();
-                    var ev = new ChatEvent.ToolCallReady(e.getKey(), acc.name, args);
+                    var ev = new ChatEvent.ToolCallReady(e.getKey(), acc.id, acc.name, args);
                     emittedToolCalls.add(ev);
                     out.add(ev);
                 });

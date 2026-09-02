@@ -19,10 +19,11 @@ public sealed interface ChatEvent permits
 
     /**
      * @param index      模型输出的第几个工具调用（并行工具）
+     * @param id         模型流返回的 tool_call id（原样回传，供 tool 消息配对）
      * @param name       工具名
      * @param argsJson   完整 JSON 参数串
      */
-    record ToolCallReady(int index, String name, String argsJson) implements ChatEvent {
+    record ToolCallReady(int index, String id, String name, String argsJson) implements ChatEvent {
     }
 
     record Finish(FinishReason reason, Usage usage) implements ChatEvent {

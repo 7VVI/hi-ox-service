@@ -125,7 +125,7 @@ public final class FakeStreamingChatClient implements ChatModelClient {
     private void emitTool(ChatStreamHandler h, String name, String argsJson)
             throws InterruptedException {
         log.debug("[fake-model] tool -> {}", name);
-        h.onEvent(new ChatEvent.ToolCallReady(0, name, argsJson.replaceAll("\\s+", "")));
+        h.onEvent(new ChatEvent.ToolCallReady(0, "call_fake_0", name, argsJson.replaceAll("\\s+", "")));
         h.onEvent(new ChatEvent.Finish(FinishReason.TOOL_CALLS, new Usage(120, 8)));
         h.onComplete(descriptor(), new Usage(120, 8));
     }

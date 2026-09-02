@@ -48,6 +48,7 @@ class OpenAiStreamAggregatorTest {
         assertEquals(1, toolReady);
         var ready = (ChatEvent.ToolCallReady) all.stream()
                 .filter(e -> e instanceof ChatEvent.ToolCallReady).findFirst().orElseThrow();
+        assertEquals("c1", ready.id());
         assertEquals("product_catalog", ready.name());
         assertEquals("{\"sku\":\"HT-200", ready.argsJson());
 

@@ -220,6 +220,11 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
                 parts.addObject().put("type", "image_url")
                         .putObject("image_url").put("url", url);
             }
+        } else if (m.role() == ChatMessage.Role.ASSISTANT
+                && m.toolUses() != null && !m.toolUses().isEmpty()) {
+            // 协议要求：带 tool_calls 的 assistant 消息 content 为 null（OpenAI/DeepSeek 均如此；
+            // 空字符串会被部分供应商的消息校验直接拒绝）
+            node.putNull("content");
         } else {
             node.put("content", m.safeText());
         }

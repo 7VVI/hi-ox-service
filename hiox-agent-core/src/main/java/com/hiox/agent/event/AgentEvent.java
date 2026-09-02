@@ -61,8 +61,14 @@ public sealed interface AgentEvent permits
     /**
      * 降级通知。引擎保证"组件可以失败，回合必须闭环"——
      * Degraded 之后总是跟随一条 TurnCompleted，客户端不会悬挂。
+     *
+     * @param detail 底层组件失败原因（模型供应商原始错误等），面向运维/回放，不进前端话术
      */
-    record TurnDegraded(String code, String userTip) implements AgentEvent {
+    record TurnDegraded(String code, String userTip, String detail) implements AgentEvent {
+
+        public TurnDegraded(String code, String userTip) {
+            this(code, userTip, null);
+        }
     }
 
     /** finishReason: stop | clarify | human_handoff | degraded | timeout */

@@ -12,6 +12,7 @@ import com.hiox.agent.pipeline.steps.SlotCoreferenceRewriteStep;
 import com.hiox.agent.retrieve.Retriever;
 import com.hiox.agent.rollout.FileRolloutStore;
 import com.hiox.agent.rollout.RolloutStore;
+import com.hiox.agent.session.FileSessionRepository;
 import com.hiox.agent.session.SessionRepository;
 import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.Tool;
@@ -21,6 +22,7 @@ import com.hiox.media.asr.AliyunParaformerFileProvider;
 import com.hiox.media.asr.AsrDispatcher;
 import com.hiox.media.asr.AsrProvider;
 import com.hiox.media.asr.EchoMockAsrProvider;
+import com.hiox.media.asr.ZhiPuAsrProvider;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.embed.EmbeddingClient;
 import com.hiox.model.embed.OpenAiCompatEmbeddingClient;
@@ -53,6 +55,7 @@ import com.hiox.tools.kb.KnowledgeSearchTool;
 import com.hiox.tools.search.SearchEngineProvider;
 import com.hiox.tools.search.TavilySearchEngine;
 import com.hiox.tools.search.WebSearchTool;
+import com.hiox.tools.search.ZhiPuWebSearchEngine;
 import com.hiox.tools.service.AskClarifyTool;
 import com.hiox.tools.service.CreateTicketTool;
 import com.hiox.tools.service.TransferHumanTool;
@@ -168,6 +171,9 @@ public class HarnessConfig {
     @Value("${hiox.storage.uploads-dir}")
     private String uploadsDir;
 
+    @Value("${hiox.storage.sessions-dir:./data/sessions}")
+    private String sessionsDir;
+
     @Value("${hiox.store.mode:memory}")
     private String storeMode;
 
@@ -224,7 +230,8 @@ public class HarnessConfig {
             log.info("[store] 会话持久化：PostgreSQL");
             return new PgSessionRepository(pg);
         }
-        return new SessionRepository.InMemory();
+        log.info("[store] 会话持久化：文件快照 {}", sessionsDir);
+        return new FileSessionRepository(Path.of(sessionsDir));
     }
 
     @Bean
@@ -361,11 +368,13 @@ public class HarnessConfig {
                                      ProductRepository productRepo,
                                      SupportDocRepository docRepo) {
         SearchEngineProvider tavily = new TavilySearchEngine();
+        SearchEngineProvider zhiPu = new ZhiPuWebSearchEngine();
 
         safelyRegister(registry, new KnowledgeSearchTool(registry));
         safelyRegister(registry, new ProductCatalogTool(productRepo));
         safelyRegister(registry, new DocumentDeliveryTool(docRepo));
         safelyRegister(registry, tavily);
+        safelyRegister(registry, zhiPu);
         safelyRegister(registry, new AskClarifyTool());
         safelyRegister(registry, new TransferHumanTool());
         safelyRegister(registry, new CreateTicketTool());
@@ -374,7 +383,7 @@ public class HarnessConfig {
         for (Tool t : registry.all(Tool.class)) {
             tools.register(t);
         }
-        tools.register(new WebSearchTool(List.of(tavily), 5000));
+        tools.register(new WebSearchTool(List.of(tavily, zhiPu), 5000));
         log.info("[harness] 工具就绪: {}", tools.declarations().stream().map(d -> d.name()).toList());
         return tools;
     }
@@ -391,6 +400,7 @@ public class HarnessConfig {
     @Bean
     public AsrDispatcher asrDispatcher(ExtensionRegistry registry) {
         safelyRegister(registry, new AliyunParaformerFileProvider());
+        safelyRegister(registry, new ZhiPuAsrProvider());
         safelyRegister(registry, new EchoMockAsrProvider());
         return new AsrDispatcher(registry.all(AsrProvider.class));
     }

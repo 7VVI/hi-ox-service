@@ -38,9 +38,9 @@ hiox:
     #     role: FALLBACK
     #     cost-tier: LOW
     providers:
-       - name: qwen3.7-plus
-         base-url: https://coding.dashscope.aliyuncs.com/v1
-         api-key-env: QWEN_API_KEY
+       - name: deepseek-v4-flash
+         base-url: https://api.deepseek.com
+         api-key-env: DEEPSEEK_API_KEY
          priority: 10
          multimodal: true
          context-window: 131072
@@ -89,6 +89,7 @@ hiox:
   storage:
     uploads-dir: ./data/uploads
     rollouts-dir: ./data/rollouts
+    sessions-dir: ./data/sessions
 
 logging:
   level:

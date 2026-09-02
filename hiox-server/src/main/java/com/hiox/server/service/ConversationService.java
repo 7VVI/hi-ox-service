@@ -7,6 +7,7 @@ import com.hiox.agent.loop.TurnEngine;
 import com.hiox.agent.loop.UserInput;
 import com.hiox.agent.rollout.RolloutStore;
 import com.hiox.agent.session.SessionRepository;
+import com.hiox.agent.session.SessionState;
 import com.hiox.common.ErrorCode;
 import com.hiox.common.HioxException;
 import com.hiox.common.Json;
@@ -21,6 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -64,6 +66,7 @@ public class ConversationService {
 
     public void handleMessage(String conversationId, @Valid MessageRequest req, SseEmitter emitter) {
         sessions.find(conversationId)
+                .or(() -> recoverSession(conversationId))
                 .orElseThrow(() -> HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND,
                         "%s", conversationId));
 
@@ -84,6 +87,21 @@ public class ConversationService {
                 completeQuietly(emitter);
             }
         });
+    }
+
+    /**
+     * 恢复因服务重启而脱离内存的会话：rollout 事件日志里有记录即视为真实会话，
+     * 重建 SessionState 并登记（slot/历史等上下文从会话快照恢复，见 FileSessionRepository）；
+     * 完全没有记录的 ID 仍按"会话不存在"处理，避免任意串号凭空建会话。
+     */
+    private Optional<SessionState> recoverSession(String conversationId) {
+        if (rollouts.tailSeq(conversationId) <= 0) {
+            return Optional.empty();
+        }
+        log.info("[sse] 会话 {} 不在内存，按 rollout 记录恢复会话骨架", conversationId);
+        var s = new SessionState(conversationId, "anonymous", "web");
+        sessions.save(s);
+        return Optional.of(s);
     }
 
     /** 断线重放：只回放历史序列，不发实时（前端补齐后再走正常消息通道）。 */

@@ -92,7 +92,7 @@ class TurnEngineScriptedTest {
                 h.onComplete(descriptor(), new Usage(100, 20));
             } else {
                 ToolCall tc = (ToolCall) s;
-                h.onEvent(new ChatEvent.ToolCallReady(0, tc.name(), tc.argsJson()));
+                h.onEvent(new ChatEvent.ToolCallReady(0, "call_test_1", tc.name(), tc.argsJson()));
                 h.onEvent(new ChatEvent.Finish(FinishReason.TOOL_CALLS, new Usage(80, 5)));
                 h.onComplete(descriptor(), new Usage(80, 5));
             }
