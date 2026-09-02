@@ -17,6 +17,12 @@ hiox:
   models:
     # 真实链路配置示例（按 priority 升序构成兜底链；配齐环境变量后生效）：
     #
+    # thinking（可选）：该模型的思考/推理参数，原样合入请求体顶层，按模型协议书写：
+    #   - OpenAI 系   reasoning_effort: low|medium|high
+    #   - 通义 qwen3+ enable_thinking: true 且 thinking: {type: enabled, effort: high}
+    #   - 智谱 GLM    thinking: {type: enabled}
+    #   - DeepSeek 无思考参数，无需配置；未配则请求体不带任何附加参数。
+    #
     # providers:
     #   - name: qwen-max
     #     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
@@ -25,6 +31,9 @@ hiox:
     #     multimodal: true
     #     context-window: 131072
     #     cost-tier: HIGH
+    #     thinking:
+    #       enable_thinking: true
+    #       thinking: { type: enabled, effort: high }
     #   - name: deepseek-chat
     #     base-url: https://api.deepseek.com/v1
     #     api-key-env: DEEPSEEK_API_KEY
@@ -45,6 +54,9 @@ hiox:
          multimodal: true
          context-window: 131072
          cost-tier: HIGH
+         thinking:
+           enable_thinking: true
+           thinking: { type: enabled, effort: high }
     breaker:
       failure-rate-threshold: 0.5
       min-samples: 10

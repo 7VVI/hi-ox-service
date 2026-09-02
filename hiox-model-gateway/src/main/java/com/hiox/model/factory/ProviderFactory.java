@@ -50,7 +50,8 @@ public final class ProviderFactory {
                 parseTier(spec.costTier()), parseRole(spec.role()));
         // P1：兜底模型也必须实测具备 function calling 能力，上线前跑 hiox-eval 的工具冒烟用例
         return new OpenAiCompatChatClient(descriptor, spec.baseUrl(), spec.apiKey(),
-                Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()));
+                Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()),
+                spec.thinking());
     }
 
     private static ModelDescriptor.CostTier parseTier(String s) {

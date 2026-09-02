@@ -18,7 +18,6 @@ import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.Tool;
 import com.hiox.agent.tool.ToolRegistry;
 import com.hiox.common.spi.Capability;
-import com.hiox.media.asr.AliyunParaformerFileProvider;
 import com.hiox.media.asr.AsrDispatcher;
 import com.hiox.media.asr.AsrProvider;
 import com.hiox.media.asr.EchoMockAsrProvider;
@@ -399,7 +398,6 @@ public class HarnessConfig {
 
     @Bean
     public AsrDispatcher asrDispatcher(ExtensionRegistry registry) {
-        safelyRegister(registry, new AliyunParaformerFileProvider());
         safelyRegister(registry, new ZhiPuAsrProvider());
         safelyRegister(registry, new EchoMockAsrProvider());
         return new AsrDispatcher(registry.all(AsrProvider.class));

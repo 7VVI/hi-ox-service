@@ -27,6 +27,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -60,9 +61,17 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
     private final HttpClient http;
     private final Duration firstTokenTimeout;
     private final Duration idleTimeout;
+    /** 供应商侧思考/推理参数（reasoning_effort / thinking.effort 等），原样合入请求体。 */
+    private final Map<String, Object> thinking;
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout) {
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, Map.of());
+    }
+
+    public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
+                                  Duration firstTokenTimeout, Duration idleTimeout,
+                                  Map<String, Object> thinking) {
         this.descriptor = descriptor;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey == null ? "" : apiKey;
@@ -71,6 +80,7 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
                 .build();
         this.firstTokenTimeout = firstTokenTimeout;
         this.idleTimeout = idleTimeout;
+        this.thinking = thinking == null ? Map.of() : thinking;
     }
 
     @Override
@@ -183,6 +193,7 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         if (req.maxTokens() != null) {
             body.put("max_tokens", req.maxTokens());
         }
+        applyThinking(body, thinking);
         ArrayNode messages = body.putArray("messages");
         for (ChatMessage m : req.messages()) {
             messages.add(toProtocolMessage(m));
@@ -199,6 +210,19 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
             }
         }
         return body;
+    }
+
+    /**
+     * 供应商侧思考/推理参数合入：yaml 里的 thinking 子树按原样并入请求体顶层。
+     * 各厂商参数形状不一（OpenAI reasoning_effort、通义 enable_thinking/thinking.effort、
+     * 智谱 thinking.type），由配置按模型逐一书写，代码无需感知厂商差异。
+     */
+    static void applyThinking(ObjectNode body, Map<String, Object> thinking) {
+        if (thinking == null || thinking.isEmpty()) {
+            return;
+        }
+        ObjectNode extra = Json.MAPPER.valueToTree(thinking);
+        body.setAll(extra);
     }
 
     private ObjectNode toProtocolMessage(ChatMessage m) {

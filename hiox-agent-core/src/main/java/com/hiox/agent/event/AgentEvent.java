@@ -38,7 +38,10 @@ public sealed interface AgentEvent permits
     record TurnStarted(String turnId) implements AgentEvent {
     }
 
-    /** 流式文本增量。占位符标记【产品:P102】按原样透出，由 AttachmentPushed 配合前端隐藏渲染。 */
+    /**
+     * 流式文本增量。占位符标记【产品:P102】按原样透出，由 AttachmentPushed 配合前端隐藏渲染。
+     * 工具轮的解说词不产生本事件（引擎只回放最终纯文本轮）。
+     */
     record DeltaText(String text) implements AgentEvent {
     }
 

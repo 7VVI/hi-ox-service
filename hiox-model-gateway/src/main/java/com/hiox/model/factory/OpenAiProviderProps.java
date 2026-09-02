@@ -1,5 +1,7 @@
 package com.hiox.model.factory;
 
+import java.util.Map;
+
 /**
  * 模型供应商配置（由 server 模块从 yaml 松散绑定填充）。
  * apiKeyEnv 为环境变量名，运行时解析；两者都空则该成员视为未配置跳过。
@@ -18,6 +20,8 @@ public class OpenAiProviderProps {
     private String costTier = "MID";
     private long firstTokenTimeoutMs = 8000;
     private long idleTimeoutMs = 30_000;
+    /** 思考/推理参数（不同模型协议不同）：原样合入请求体，如 reasoning_effort、thinking.effort。 */
+    private Map<String, Object> thinking = Map.of();
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -41,6 +45,10 @@ public class OpenAiProviderProps {
     public void setFirstTokenTimeoutMs(long firstTokenTimeoutMs) { this.firstTokenTimeoutMs = firstTokenTimeoutMs; }
     public long getIdleTimeoutMs() { return idleTimeoutMs; }
     public void setIdleTimeoutMs(long idleTimeoutMs) { this.idleTimeoutMs = idleTimeoutMs; }
+    public Map<String, Object> getThinking() { return thinking; }
+    public void setThinking(Map<String, Object> thinking) {
+        this.thinking = thinking == null ? Map.of() : thinking;
+    }
 
     public String resolvedApiKey(java.util.function.Function<String, String> envLookup) {
         if (apiKey != null && !apiKey.isBlank()) {
@@ -51,12 +59,12 @@ public class OpenAiProviderProps {
 
     public ModelSpec toSpec(String resolvedKey) {
         return new ModelSpec(name, baseUrl, resolvedKey, priority, multimodal, contextWindow,
-                role, costTier, firstTokenTimeoutMs, idleTimeoutMs);
+                role, costTier, firstTokenTimeoutMs, idleTimeoutMs, thinking);
     }
 
     /** 不可变的最终规格。 */
     public record ModelSpec(String name, String baseUrl, String apiKey, int priority, boolean multimodal,
                             int contextWindow, String role, String costTier,
-                            long firstTokenTimeoutMs, long idleTimeoutMs) {
+                            long firstTokenTimeoutMs, long idleTimeoutMs, Map<String, Object> thinking) {
     }
 }

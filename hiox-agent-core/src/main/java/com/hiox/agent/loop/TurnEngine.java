@@ -173,7 +173,7 @@ public final class TurnEngine {
                 Duration firstToken = Duration.ofMillis(
                         Math.min(policies.firstTokenTimeout().toMillis(), remainingMs));
 
-                RoundRun run = new RoundRun(delta -> emit(sid, new AgentEvent.DeltaText(delta)));
+                RoundRun run = new RoundRun();
                 ChatRequest req = new ChatRequest(List.copyOf(convo), tools.declarations(), 0.3d, 2048);
                 ChatCallHandle callHandle = modelChain.stream(req, firstToken, run);
                 run.await(Math.min(remainingMs, policies.wallClock().toMillis()), () -> callHandle.close());
@@ -181,11 +181,15 @@ public final class TurnEngine {
                 usedModel = run.usedModel != null ? run.usedModel : usedModel;
 
                 if (run.error != null && !run.text.isEmpty()) {
-                    // 中段失败：保留部分内容并体面收尾（架构 §7.3）
+                    // 中段失败：保留部分内容并体面收尾（架构 §7.3）。
+                    // 纯文本轮才回放已生成部分；工具轮的解说词始终不外发。
                     String partial = run.text.toString() + "\n\n（回答生成中断，以上为已完成部分。）";
                     log.warn("[turn] session {} mid-stream failure: {}", sid, run.error.toString());
                     emit(sid, new AgentEvent.TurnDegraded(modelErrorCode(run.error), "回答生成中断",
                             run.error.toString()));
+                    if (run.toolCalls.isEmpty()) {
+                        emit(sid, new AgentEvent.DeltaText(partial));
+                    }
                     rememberTurn(state, pc.rawText(), partial);
                     complete(state, "degraded");
                     return;
@@ -274,12 +278,13 @@ public final class TurnEngine {
                     continue; // 带观察结果进入下一轮模型调用
                 }
 
-                // 纯文本终答
+                // 纯文本终答：整段生成完毕后按句分片回放（保留流式观感）
                 String text = run.text.toString();
                 if (run.finishReason == FinishReason.LENGTH) {
                     text += "\n\n[回复因长度截断]";
                 }
                 finalAnswer.append(text);
+                emitPaced(sid, text);
                 finishedByText = true;
             }
 
@@ -417,6 +422,48 @@ public final class TurnEngine {
         events.dispatch(sessionId, event);
     }
 
+    /**
+     * 终答分句回放：整段生成完毕后按句切分小步推送，保留打字机观感。
+     * 片段数有上限（合并超长列表），总节奏 ≤ ~1s，不显著拖慢回合闭环。
+     */
+    private void emitPaced(String sessionId, String text) {
+        List<String> pieces = splitForPacing(text);
+        for (int i = 0; i < pieces.size(); i++) {
+            emit(sessionId, new AgentEvent.DeltaText(pieces.get(i)));
+            if (i < pieces.size() - 1) {
+                try {
+                    Thread.sleep(25);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break; // 被打断：已发出的保留，剩余部分放弃（回合即将终止）
+                }
+            }
+        }
+    }
+
+    /** 按中英文句读切分；片段数超上限时等比合并。 */
+    private static List<String> splitForPacing(String text) {
+        if (text == null || text.isEmpty()) {
+            return List.of();
+        }
+        List<String> pieces = new ArrayList<>();
+        for (String p : text.split("(?<=。)|(?<=！)|(?<=？)|(?<=；)|(?<=\n)")) {
+            if (!p.isEmpty()) {
+                pieces.add(p);
+            }
+        }
+        int maxPieces = 40;
+        if (pieces.size() > maxPieces) {
+            List<String> merged = new ArrayList<>();
+            int perGroup = (int) Math.ceil(pieces.size() / (double) maxPieces);
+            for (int i = 0; i < pieces.size(); i += perGroup) {
+                merged.add(String.join("", pieces.subList(i, Math.min(i + perGroup, pieces.size()))));
+            }
+            return merged;
+        }
+        return pieces;
+    }
+
     private long remainingMs(long startNanos) {
         return policies.wallClock().toMillis()
                 - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
@@ -442,11 +489,11 @@ public final class TurnEngine {
     }
 
     // ------------------------------------------------------------------
-    // 一轮模型调用：即时转发增量、聚合工具调用与终态
+    // 一轮模型调用：只聚合不外发。工具轮的解说词永不进入客户端；
+    // 最终纯文本轮由引擎在轮结束后按句分片回放（emitPaced）。
 
     private final class RoundRun implements ChatStreamHandler {
 
-        final java.util.function.Consumer<String> liveForward;
         final StringBuffer text = new StringBuffer();
         final List<ChatEvent.ToolCallReady> toolCalls = Collections.synchronizedList(new ArrayList<>());
         volatile Usage usage;
@@ -455,20 +502,11 @@ public final class TurnEngine {
         volatile Throwable error;
         private final CompletableFuture<Void> done = new CompletableFuture<>();
 
-        RoundRun(java.util.function.Consumer<String> liveForward) {
-            this.liveForward = liveForward;
-        }
-
         @Override
         public void onEvent(ChatEvent event) {
             if (event instanceof ChatEvent.ContentDelta d) {
                 synchronized (text) {
                     text.append(d.text());
-                }
-                try {
-                    liveForward.accept(d.text());
-                } catch (RuntimeException ignore) {
-                    // 前端通道断开不影响引擎继续聚合
                 }
             } else if (event instanceof ChatEvent.ToolCallReady tc) {
                 toolCalls.add(tc);

@@ -57,11 +57,15 @@ class TurnEngineScriptedTest {
 
     static final class Script implements ChatModelClient {
 
-        sealed interface Step permits Text, ToolCall {
+        sealed interface Step permits Text, ToolCall, TextTool {
         }
         record Text(String content) implements Step {
         }
         record ToolCall(String name, String argsJson) implements Step {
+        }
+
+        /** 解说词与工具调用同轮（真实模型常见形态）：解说词应被回滚，不进最终回答 */
+        record TextTool(String narration, String name, String argsJson) implements Step {
         }
 
         private final List<Step> steps;
@@ -90,6 +94,11 @@ class TurnEngineScriptedTest {
                 h.onEvent(new ChatEvent.ContentDelta(tx.content()));
                 h.onEvent(new ChatEvent.Finish(FinishReason.STOP, new Usage(100, 20)));
                 h.onComplete(descriptor(), new Usage(100, 20));
+            } else if (s instanceof TextTool tt) {
+                h.onEvent(new ChatEvent.ContentDelta(tt.narration()));
+                h.onEvent(new ChatEvent.ToolCallReady(0, "call_test_t", tt.name(), tt.argsJson()));
+                h.onEvent(new ChatEvent.Finish(FinishReason.TOOL_CALLS, new Usage(80, 5)));
+                h.onComplete(descriptor(), new Usage(80, 5));
             } else {
                 ToolCall tc = (ToolCall) s;
                 h.onEvent(new ChatEvent.ToolCallReady(0, "call_test_1", tc.name(), tc.argsJson()));
@@ -189,6 +198,10 @@ class TurnEngineScriptedTest {
         return new Script.ToolCall(name, argsJson);
     }
 
+    static Script.TextTool textTool(String narration, String name, String argsJson) {
+        return new Script.TextTool(narration, name, argsJson);
+    }
+
     // ------------------------------ 用例 ------------------------------
 
     @TempDir
@@ -262,6 +275,33 @@ class TurnEngineScriptedTest {
         assertFalse(fx.session().pendingClarify() != null && !fx.session().history().isEmpty()
                         && fx.session().pendingClarify() != null,
                 "pendingClarify 应已被清空（若未清空后续轮会误消费）");
+    }
+
+    @Test
+    void toolRoundNarration_neverStreamed_clientReceivesFinalReplyOnly() {
+        var repo = new SessionRepository.InMemory();
+        String narration = "我先帮您检索一下相关信息。";
+        Fixture fx = build(tmp.resolve("r4"), repo, List.of(
+                textTool(narration, "product_catalog", "{\"sku\":\"P102\"}"),
+                text("HT-2000 续航约45分钟。")),
+                true, false,
+                new PreprocessPipeline(List.of(new NormalizeStep())));
+
+        currentEngine(fx).handle(fx.session().id(), UserInput.text("HT-2000 能飞多久？", "m-1"));
+
+        // 工具轮解说词从头到尾不外发：所有 DeltaText 拼起来 == 最后一轮纯文本
+        String streamed = fx.received().stream()
+                .map(SequencedEvent::payload)
+                .filter(p -> p instanceof AgentEvent.DeltaText)
+                .map(p -> ((AgentEvent.DeltaText) p).text())
+                .reduce("", String::concat);
+        assertFalse(streamed.contains(narration), "解说词不应推送: " + streamed);
+        assertEquals("HT-2000 续航约45分钟。", streamed);
+
+        // 工具状态与附件照常推送（ReAct 协议面完整）
+        assertTrue(types(fx.received()).contains("ToolStatus"));
+        assertTrue(types(fx.received()).contains("AttachmentPushed"));
+        assertEquals(1, fx.session().history().size());
     }
 
     @Test
