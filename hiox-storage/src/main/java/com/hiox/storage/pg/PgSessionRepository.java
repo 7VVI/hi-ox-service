@@ -59,7 +59,7 @@ public final class PgSessionRepository implements SessionRepository {
     public Optional<SessionState> find(String sessionId) {
         try (var c = db.conn();
              var ps = c.prepareStatement("""
-                 SELECT id,user_id,channel,title,rolling_summary,slot_memory,pending_clarify
+                 SELECT id,user_id,channel,title,skill_listing,rolling_summary,slot_memory,pending_clarify
                  FROM conversation WHERE id=?""")) {
             ps.setString(1, sessionId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -74,6 +74,7 @@ public final class PgSessionRepository implements SessionRepository {
     private SessionState hydrate(ResultSet rs) throws SQLException {
         var state = new SessionState(rs.getString("id"), rs.getString("user_id"), rs.getString("channel"));
         state.setTitle(rs.getString("title"));
+        state.setSkillListing(rs.getString("skill_listing"));
         state.setRollingSummary(rs.getString("rolling_summary"));
 
         JsonNode slots = Json.readTree(rs.getString("slot_memory"));
@@ -95,7 +96,7 @@ public final class PgSessionRepository implements SessionRepository {
                     p.path("allowFreeText").asBoolean(true)));
         }
 
-        // 近期历史（最多回填 MAX_HISTORY 条），含本轮注入消息正文（XML包裹Markdown）
+        // 近期历史（最多回填 MAX_HISTORY 条），含本轮注入消息（user/assistant 存根/tool）
         try (var ph = db.conn().prepareStatement("""
                 SELECT user_preview, assistant_digest, turn_seq, injected_messages
                 FROM conversation_history WHERE conversation_id=? ORDER BY turn_seq DESC LIMIT ?
@@ -115,18 +116,15 @@ public final class PgSessionRepository implements SessionRepository {
         return state;
     }
 
-    /** injected_messages JSONB 数组 → List&lt;String&gt;；空/损坏返回空列表。 */
-    private static List<String> readInjected(String raw) {
+    /** injected_messages JSONB 数组 → List&lt;ChatMessage&gt;；空/损坏返回空列表。 */
+    private static List<com.hiox.model.chat.ChatMessage> readInjected(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
         try {
-            var arr = Json.readTree(raw);
-            var out = new java.util.ArrayList<String>();
-            for (JsonNode n : arr) {
-                out.add(n.asText());
-            }
-            return out;
+            var type = Json.MAPPER.getTypeFactory()
+                    .constructCollectionType(List.class, com.hiox.model.chat.ChatMessage.class);
+            return Json.MAPPER.readValue(raw, type);
         } catch (Exception e) {
             return List.of();
         }
@@ -155,14 +153,15 @@ public final class PgSessionRepository implements SessionRepository {
                 }
 
                 try (var ps = c.prepareStatement("""
-                        UPDATE conversation SET title=?, rolling_summary=?, slot_memory=?::jsonb,
-                               pending_clarify=?::jsonb, last_active_at=now()
+                        UPDATE conversation SET title=?, skill_listing=?, rolling_summary=?,
+                               slot_memory=?::jsonb, pending_clarify=?::jsonb, last_active_at=now()
                         WHERE id=?""")) {
                     ps.setString(1, state.title());
-                    ps.setString(2, nz(state.rollingSummary()));
-                    ps.setString(3, Json.toJson(slots));
-                    ps.setString(4, pending == null ? null : Json.toJson(pending));
-                    ps.setString(5, state.id());
+                    ps.setString(2, state.skillListing());
+                    ps.setString(3, nz(state.rollingSummary()));
+                    ps.setString(4, Json.toJson(slots));
+                    ps.setString(5, pending == null ? null : Json.toJson(pending));
+                    ps.setString(6, state.id());
                     ps.executeUpdate();
                 }
 

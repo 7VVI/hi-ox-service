@@ -105,6 +105,7 @@ hiox:
     uploads-dir: ./data/uploads
     rollouts-dir: ./data/rollouts
     sessions-dir: ./data/sessions
+  skills-dir: ./skills    # 技能包目录：每个子目录一个 SKILL.md（frontmatter: name/description）
 
 logging:
   level:

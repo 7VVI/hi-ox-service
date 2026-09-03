@@ -86,10 +86,19 @@ public final class TurnEngine {
     private final Policies policies;
     private final ContextAssembler assembler;
     private final SystemPromptAssembler promptAssembler;
+    private final com.hiox.agent.skill.SkillRegistry skills;
 
     public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
                       ToolRegistry tools, SandboxedToolExecutor sandbox,
                       PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies) {
+        this(sessions, events, modelChain, tools, sandbox, pipeline, registry, policies,
+                com.hiox.agent.skill.SkillRegistry.empty());
+    }
+
+    public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
+                      ToolRegistry tools, SandboxedToolExecutor sandbox,
+                      PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies,
+                      com.hiox.agent.skill.SkillRegistry skills) {
         this.sessions = sessions;
         this.events = events;
         this.modelChain = modelChain;
@@ -100,6 +109,7 @@ public final class TurnEngine {
         this.policies = policies == null ? Policies.defaults() : policies;
         this.assembler = new ContextAssembler(this.policies.inputTokenBudget());
         this.promptAssembler = new SystemPromptAssembler(tools);
+        this.skills = skills == null ? com.hiox.agent.skill.SkillRegistry.empty() : skills;
     }
 
     /**
@@ -166,21 +176,35 @@ public final class TurnEngine {
                     new ClarifyPending(pc.clarifyQuestion(), pc.clarifyOptions(), true));
             return false;
         }
+        ensureSkillListing(t);
         t.convo = new Conversation(buildStablePrefix(t));
         return true;
     }
 
     /**
-     * 稳定前缀组装：system=纯静态三档（逐轮字节不变）→ 近期历史 → 追加式注入消息
-     * （会话状态/证据，XML 伪装 user 消息）→ 本次用户消息。除尾部追加外无任何中间插入。
-     * 本轮注入消息正文随轮持久化（rememberTurn），重放时停留在自己轮次的位置。
+     * 技能目录注入（幂等）：目录是会话级固定内容——首轮生成并写入会话状态，
+     * 恒定插在 system 消息之后第一位；后续轮原样复用，字节不变。
+     * 新会话才重新生成；skills 为空时置空串标记"已处理"。
+     */
+    private void ensureSkillListing(Turn t) {
+        if (t.state.skillListing() != null) {
+            return;
+        }
+        t.state.setSkillListing(skills.listing());
+    }
+
+    /**
+     * 稳定前缀组装：system=纯静态三档（逐轮字节不变）→ 技能目录（会话级固定）→
+     * 近期历史 → 追加式注入消息（会话状态/证据对）→ 本次用户消息。
+     * 除尾部追加外无任何中间插入。本轮注入消息随轮持久化（rememberTurn），
+     * 重放时停留在自己轮次的位置。
      */
     private List<ChatMessage> buildStablePrefix(Turn t) {
         ContextAssembler.Assembled assembled = assembler.assemble(t.state,
                 promptAssembler.assemble(),
+                t.state.skillListing(),
                 t.pc.evidence(), t.effectiveQuery, t.input.imageUrls());
-        t.injectedContents = assembled.injectedMessages().stream()
-                .map(ChatMessage::safeText).toList();
+        t.injectedContents.addAll(assembled.injectedMessages());
         return assembled.toRequest();
     }
 
@@ -296,6 +320,12 @@ public final class TurnEngine {
             if ("ask_clarify".equals(tc.name())) {
                 clarify = parseClarifyArgs(tc.argsJson());
                 break;
+            }
+            if ("skill".equals(tc.name())) {
+                // 渐进披露第二层：正文以伪装 user 消息追加进上下文（持久化），
+                // 工具结果只回占位符——与 Claude Code 的 Skill 语义一致
+                observations.add(ChatMessage.tool(callId, loadSkill(t, tc.argsJson())));
+                continue;
             }
             if ("transfer_human".equals(tc.name())) {
                 transferHuman = true;
@@ -429,6 +459,29 @@ public final class TurnEngine {
             }
         }
         return new ToolRun(observation, sink.events());
+    }
+
+    /**
+     * skill 工具的引擎特殊处理：技能正文以伪装 user 消息追加进上下文（持久化，
+     * 重放停在原位），工具结果只回"正在启动"占位符——正文不占 tool result。
+     */
+    private String loadSkill(Turn t, String argsJson) {
+        String name = "";
+        try {
+            name = Json.MAPPER.readTree(argsJson == null || argsJson.isBlank()
+                    ? "{}" : argsJson).path("name").asText("");
+        } catch (Exception e) {
+            log.warn("[turn] skill 参数解析失败: {}", e.toString());
+        }
+        String content = skills.contentMessage(name);
+        if (content == null) {
+            return "[skill] 没有名为 '" + name + "' 的技能。请核对可用技能目录中的名称后再试。";
+        }
+        var contentMsg = ChatMessage.user(content);
+        t.convo.append(contentMsg);
+        t.injectedContents.add(contentMsg);
+        log.info("[turn] skill '{}' loaded into context", name);
+        return "正在启动 Skill: " + name;
     }
 
     /** 纯文本终答：整段生成完毕后按句分片回放（保留流式观感）。 */
@@ -667,8 +720,8 @@ public final class TurnEngine {
         ModelDescriptor usedModel;
         Usage lastUsage;
         boolean finishedByText;
-        /** 本轮发给模型的注入消息正文（构建稳定前缀后捕获），随轮持久化用于重放。 */
-        List<String> injectedContents = List.of();
+        /** 本轮发给模型的注入消息（稳定前缀构建与 skill 加载时捕获），随轮持久化用于重放。 */
+        List<ChatMessage> injectedContents = new ArrayList<>();
 
         Turn(SessionState state, UserInput input) {
             this.state = state;

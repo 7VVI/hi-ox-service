@@ -31,7 +31,7 @@ public final class ProductCatalogTool implements Tool {
         JsonSchemaBuilder.property(schema, "sku", "string", "精确SKU，如 P102");
         JsonSchemaBuilder.property(schema, "keyword", "string", "名称/类别关键词，如 无人机、RTK、全站仪");
         return new ToolSpec("product_catalog",
-                "查询海鸥测绘在售设备目录（无人机/GNSS RTK/全站仪等），"
+                "查询在售设备目录（无人机/GNSS RTK/全站仪等），"
                         + "命中后系统会向用户展示产品卡片。优先按 sku 精确查。",
                 schema, ToolSpec.Policy.parallel(3000, 8, 2000));
     }

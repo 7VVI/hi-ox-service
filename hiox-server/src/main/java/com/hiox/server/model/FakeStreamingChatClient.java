@@ -36,8 +36,12 @@ public final class FakeStreamingChatClient implements ChatModelClient {
     public ChatCallHandle stream(ChatRequest request, Duration firstTokenTimeout,
                                  ChatStreamHandler handler) {
         String query = lastUserText(request);
+        // 模型是否已发起过真实工具调用：看 assistant 的 tool_calls（排除引擎合成的
+        // evidence_prefetch 预取存根——那是注入的证据，不代表模型已调用过）
         boolean alreadyHasToolResult = request.messages().stream()
-                .anyMatch(m -> m.role() == ChatMessage.Role.TOOL);
+                .filter(m -> m.role() == ChatMessage.Role.ASSISTANT && m.toolUses() != null)
+                .flatMap(m -> m.toolUses().stream())
+                .anyMatch(u -> !"evidence_prefetch".equals(u.name()));
         boolean alreadyClarified = request.messages().stream()
                 .anyMatch(m -> m.safeText().contains("[已确认上下文]")) // placeholder guard
                 || query.startsWith("("); // 澄清选项回填后带 hint
@@ -151,6 +155,9 @@ public final class FakeStreamingChatClient implements ChatModelClient {
         for (int i = ms.size() - 1; i >= 0; i--) {
             if (ms.get(i).role() == ChatMessage.Role.USER) {
                 String t = ms.get(i).safeText();
+                if (t.startsWith("\n<")) {
+                    continue; // 注入的伪装消息（session_context/tool_evidence/skills），跳过
+                }
                 int at = t.indexOf("当前用户问题:");
                 return at >= 0 ? t.substring(at + "当前用户问题:".length()).trim() : t;
             }

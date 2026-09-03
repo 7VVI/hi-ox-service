@@ -22,6 +22,11 @@ public final class SessionState {
     private volatile ClarifyPending pendingClarify;
     /** 会话标题：首个 turn 后异步生成（LLM 优先，兜底为首条消息截断）。 */
     private volatile String title;
+    /**
+     * 可用技能目录消息（XML 包裹 Markdown）：会话首轮生成后固定不变，
+     * 恒定插在 system 消息之后第一位；null 表示尚未生成。
+     */
+    private volatile String skillListing;
 
     public SessionState(String id, String userId, String channel) {
         this.id = id;
@@ -73,6 +78,14 @@ public final class SessionState {
         this.title = title;
     }
 
+    public String skillListing() {
+        return skillListing;
+    }
+
+    public void setSkillListing(String skillListing) {
+        this.skillListing = skillListing;
+    }
+
     /** 追加一轮并维持容量上限。assistantDigest 截断防膨胀。 */
     public void addTurn(String userText, String assistantText, long turnSeq) {
         addTurn(userText, assistantText, turnSeq, java.util.List.of());
@@ -81,11 +94,12 @@ public final class SessionState {
     /**
      * 追加一轮（含本轮注入消息），维持容量上限。
      *
-     * @param injectedMessages 本轮发给模型的伪装 user 消息正文（XML 包裹 Markdown）；
-     *                         持久化后重放时停留在原轮次位置。展示路径勿使用。
+     * @param injectedMessages 本轮发给模型的注入消息（会话状态 user 消息、检索证据
+     *                         tool 消息等，按发送顺序）；持久化后重放时停留在原轮次
+     *                         位置。展示路径勿使用。
      */
     public void addTurn(String userText, String assistantText, long turnSeq,
-                        java.util.List<String> injectedMessages) {
+                        java.util.List<com.hiox.model.chat.ChatMessage> injectedMessages) {
         history.addLast(new TurnSnapshot(preview(userText), digest(assistantText), turnSeq,
                 injectedMessages));
         while (history.size() > MAX_HISTORY) {

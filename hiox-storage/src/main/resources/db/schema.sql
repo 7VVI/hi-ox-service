@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS conversation (
   user_id         VARCHAR(64) NOT NULL,
   channel         VARCHAR(32) NOT NULL DEFAULT 'web',
   title           VARCHAR(96),                             -- 会话标题（LLM 异步总结，兜底首条消息截断）
+  skill_listing   TEXT,                                    -- 可用技能目录（会话级固定，system 后第一位）
   busy            BOOLEAN     NOT NULL DEFAULT FALSE,      -- 回合互斥（跨副本 TurnLock）
   busy_since      TIMESTAMPTZ NOT NULL DEFAULT now(),      -- 超时可抢占（实例崩溃自愈）
   rolling_summary TEXT        NOT NULL DEFAULT '',
@@ -29,6 +30,7 @@ CREATE TABLE IF NOT EXISTS conversation (
 );
 -- 存量库平滑加列（幂等；全新库由上方建表语句覆盖）
 ALTER TABLE conversation ADD COLUMN IF NOT EXISTS title VARCHAR(96);
+ALTER TABLE conversation ADD COLUMN IF NOT EXISTS skill_listing TEXT;
 CREATE INDEX IF NOT EXISTS idx_conversation_user   ON conversation(user_id, last_active_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversation_active ON conversation(last_active_at DESC);
 

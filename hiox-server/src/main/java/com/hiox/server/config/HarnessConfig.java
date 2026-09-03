@@ -57,7 +57,7 @@ import com.hiox.tools.search.TavilySearchEngine;
 import com.hiox.tools.search.WebSearchTool;
 import com.hiox.tools.search.ZhiPuWebSearchEngine;
 import com.hiox.tools.service.AskClarifyTool;
-import com.hiox.tools.service.CreateTicketTool;
+// import com.hiox.tools.service.CreateTicketTool; // 一期不接工单系统
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -172,6 +172,9 @@ public class HarnessConfig {
 
     @Value("${hiox.storage.sessions-dir:./data/sessions}")
     private String sessionsDir;
+
+    @Value("${hiox.skills-dir:./skills}")
+    private String skillsDir;
 
     @Value("${hiox.store.mode:memory}")
     private String storeMode;
@@ -358,7 +361,8 @@ public class HarnessConfig {
 
     @Bean
     public ToolRegistry toolRegistry(ExtensionRegistry registry,
-                                     ProductRepository productRepo) {
+                                     ProductRepository productRepo,
+                                     com.hiox.agent.skill.SkillRegistry skills) {
         SearchEngineProvider tavily = new TavilySearchEngine();
         SearchEngineProvider zhiPu = new ZhiPuWebSearchEngine();
 
@@ -367,7 +371,8 @@ public class HarnessConfig {
         safelyRegister(registry, tavily);
         safelyRegister(registry, zhiPu);
         safelyRegister(registry, new AskClarifyTool());
-        safelyRegister(registry, new CreateTicketTool());
+        // 一期不接工单系统：create_ticket 停用，无法解决时引导服务热线（二期恢复注册即可）
+        // safelyRegister(registry, new CreateTicketTool());
         safelyRegister(registry, new AuditToolHook());
 
         var tools = new ToolRegistry();
@@ -375,8 +380,23 @@ public class HarnessConfig {
             tools.register(t);
         }
         tools.register(new WebSearchTool(List.of(tavily, zhiPu), 5000));
+        // 渐进披露：技能目录/加载/细则读取（无技能时不注册，避免幽灵工具）
+        if (!skills.isEmpty()) {
+            tools.register(new com.hiox.agent.skill.SkillTool(skills));
+            tools.register(new com.hiox.agent.skill.ReadSkillFileTool(skills));
+        }
         log.info("[harness] 工具就绪: {}", tools.declarations().stream().map(d -> d.name()).toList());
         return tools;
+    }
+
+    @Bean
+    public com.hiox.agent.skill.SkillRegistry skillRegistry() {
+        var reg = new com.hiox.agent.skill.SkillRegistry(Path.of(skillsDir));
+        if (!reg.isEmpty()) {
+            log.info("[harness] skills: {}", reg.all().stream()
+                    .map(com.hiox.agent.skill.Skill::name).toList());
+        }
+        return reg;
     }
 
     private static void safelyRegister(ExtensionRegistry reg, Object bean) {
@@ -415,6 +435,7 @@ public class HarnessConfig {
                                  ChatModelClient modelChain, ToolRegistry tools,
                                  ExtensionRegistry registry, ChunkStore chunkStore,
                                  ObjectProvider<PgDatabase> pg, EmbedSettings embedSettings,
+                                 com.hiox.agent.skill.SkillRegistry skills,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
                                  @Value("${hiox.turn.first-token-timeout-seconds:8}") long firstTokSec,
@@ -454,6 +475,6 @@ public class HarnessConfig {
         var policies = new TurnEngine.Policies(maxRounds,
                 Duration.ofSeconds(wallClockSec), Duration.ofSeconds(firstTokSec), inputBudget);
         return new TurnEngine(sessions, channel, modelChain, tools,
-                new SandboxedToolExecutor(tools), pipeline, registry, policies);
+                new SandboxedToolExecutor(tools), pipeline, registry, policies, skills);
     }
 }
