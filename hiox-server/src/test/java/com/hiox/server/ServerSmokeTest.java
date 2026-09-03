@@ -118,7 +118,8 @@ class ServerSmokeTest {
         StringBuilder out = new StringBuilder();
         http.send(req, handler(out));
         String body = out.toString();
-        assertTrue(body.contains("人工服务时间"), "应播报转人工话术: " + body);
+        assertTrue(body.contains("服务热线"), "应播报热线引导话术: " + body);
+        assertTrue(!body.contains("正在为您转接"), "一期无人工坐席，不得承诺转接: " + body);
         assertTrue(body.contains("human_handoff"), body);
     }
 

@@ -459,9 +459,9 @@ public final class TurnEngine {
         complete(t.state, "stop");
     }
 
-    /** 转人工话术 + 落历史 + 闭环（路由命中与工具触发共用）。 */
+    /** 转人工话术 + 落历史 + 闭环（路由命中与工具触发共用）。一期无人工坐席：如实引导服务热线。 */
     private void cannedHumanHandoff(Turn t, String userText) {
-        String canned = SystemPrompts.transferHumanCanned();
+        String canned = promptAssembler.transferHumanCanned();
         emit(t.sid, new AgentEvent.DeltaText(canned));
         rememberTurn(t, userText, canned);
         complete(t.state, "human_handoff");
@@ -639,9 +639,9 @@ public final class TurnEngine {
 
     private static String safeTip(Throwable t) {
         if (t instanceof com.hiox.model.failover.NoProviderAvailableException) {
-            return "AI 服务暂时全部繁忙。您可以稍后再试，或点击\"转人工\"获取帮助。";
+            return "AI 服务暂时全部繁忙。您可以稍后再试。";
         }
-        return "服务出现波动，本条回答未能完成。请稍后重试或转人工。";
+        return "服务出现波动，本条回答未能完成。请稍后重试。";
     }
 
     private static String ellipsis(String s, int max) {

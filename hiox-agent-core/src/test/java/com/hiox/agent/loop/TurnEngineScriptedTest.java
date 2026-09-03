@@ -322,6 +322,15 @@ class TurnEngineScriptedTest {
         var finished = fx.received().get(fx.received().size() - 1).payload();
         assertTrue(finished instanceof AgentEvent.TurnCompleted t
                 && "human_handoff".equals(t.finishReason()));
+
+        // 一期无人工坐席：话术不承诺"已转接"，而是给出服务热线
+        String streamed = fx.received().stream()
+                .map(SequencedEvent::payload)
+                .filter(p -> p instanceof AgentEvent.DeltaText)
+                .map(p -> ((AgentEvent.DeltaText) p).text())
+                .reduce("", String::concat);
+        assertTrue(streamed.contains("服务热线"), "应引导拨打服务热线: " + streamed);
+        assertFalse(streamed.contains("正在为您转接"), "不得谎称已转接人工");
     }
 
     /** 取当前 fixture 的引擎（多个用例共享静态结构时的直取方式）。 */

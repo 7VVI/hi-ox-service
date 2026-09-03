@@ -51,9 +51,6 @@ import com.hiox.server.service.TitleService;
 import com.hiox.tools.catalog.InMemoryProductRepository;
 import com.hiox.tools.catalog.ProductCatalogTool;
 import com.hiox.tools.catalog.ProductRepository;
-import com.hiox.tools.docs.DocumentDeliveryTool;
-import com.hiox.tools.docs.InMemorySupportDocRepository;
-import com.hiox.tools.docs.SupportDocRepository;
 import com.hiox.tools.kb.KnowledgeSearchTool;
 import com.hiox.tools.search.SearchEngineProvider;
 import com.hiox.tools.search.TavilySearchEngine;
@@ -61,7 +58,6 @@ import com.hiox.tools.search.WebSearchTool;
 import com.hiox.tools.search.ZhiPuWebSearchEngine;
 import com.hiox.tools.service.AskClarifyTool;
 import com.hiox.tools.service.CreateTicketTool;
-import com.hiox.tools.service.TransferHumanTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -323,14 +319,8 @@ public class HarnessConfig {
         return new InMemoryProductRepository().seedDefaults();
     }
 
-    @Bean
-    public SupportDocRepository supportDocRepository(ObjectProvider<PgDatabase> db) {
-        PgDatabase pg = db.getIfAvailable();
-        if (pg != null) {
-            return new PgCatalogRepositories.Docs(pg);
-        }
-        return new InMemorySupportDocRepository().seedDefaults();
-    }
+    // 一期不做技术文档推送：DocumentDeliveryTool / DocumentPlaceholderResolver /
+    // SupportDocRepository 未装配（类保留，二期恢复注册即可）。
 
     // ---------- 模型链 / fake ----------
 
@@ -368,18 +358,15 @@ public class HarnessConfig {
 
     @Bean
     public ToolRegistry toolRegistry(ExtensionRegistry registry,
-                                     ProductRepository productRepo,
-                                     SupportDocRepository docRepo) {
+                                     ProductRepository productRepo) {
         SearchEngineProvider tavily = new TavilySearchEngine();
         SearchEngineProvider zhiPu = new ZhiPuWebSearchEngine();
 
         safelyRegister(registry, new KnowledgeSearchTool(registry));
         safelyRegister(registry, new ProductCatalogTool(productRepo));
-        safelyRegister(registry, new DocumentDeliveryTool(docRepo));
         safelyRegister(registry, tavily);
         safelyRegister(registry, zhiPu);
         safelyRegister(registry, new AskClarifyTool());
-        safelyRegister(registry, new TransferHumanTool());
         safelyRegister(registry, new CreateTicketTool());
         safelyRegister(registry, new AuditToolHook());
 

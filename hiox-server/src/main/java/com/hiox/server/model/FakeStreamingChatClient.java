@@ -100,12 +100,11 @@ public final class FakeStreamingChatClient implements ChatModelClient {
         if (containsAny(query, "续航", "电池") || containsAny(query, "HT-2000")) {
             return "HT-2000 标配 5200mAh 智能电池，正常作业条件下续航约 45 分钟；"
                     + "抗风 5 级时续航会下降约 20%。建议低温环境作业前将电池预热到 15℃ 以上 [E1]。\n"
-                    + "详细参数与购买信息：【产品:P102】\n完整操作手册：【文档:D55】";
+                    + "详细参数与购买信息：【产品:P102】";
         }
         if (query.contains("固件") || query.contains("升级") || query.contains("R90")
                 || query.contains("RTK")) {
-            return "R90 固件升级请务必先备份配置，再按手册步骤操作，过程中切勿断电 [E1]。"
-                    + "\n升级说明文档：【文档:D56】";
+            return "R90 固件升级请务必先备份配置，再按手册步骤操作，过程中切勿断电 [E1]。";
         }
         if (query.contains("CORS") || query.contains("cors") || query.contains("账号")) {
             return "申请 CORS 账号需要营业执照、测绘资质证书和经办人身份证，发送至我们支持邮箱后 "
@@ -113,11 +112,11 @@ public final class FakeStreamingChatClient implements ChatModelClient {
         }
         if (query.contains("安装") || query.contains("说明书") || query.contains("手册")) {
             return "以 HT-2000 为例：先安装机臂并锁紧 → 接入云台与镜头 → 校准指南针，"
-                    + "首飞前执行返航点标定 [E1]。\n图文详情见【文档:D55】。";
+                    + "首飞前执行返航点标定 [E1]。";
         }
         return "您好，我是海鸥测绘智能客服小鸥。关于「" + firstN(query, 24)
                 + "」，我这边整理的信息有限；您可以问我产品参数、操作方法或售后服务政策，"
-                + "也可以随时说\"转人工\"联系工程师。";
+                + "也可以随时说\"转人工\"获取服务热线。";
     }
 
     // ---------------- 流式模拟 ----------------
