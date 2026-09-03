@@ -33,7 +33,7 @@ public final class DocumentDeliveryTool implements Tool {
         return new ToolSpec("document_delivery",
                 "查找并向用户推送官方技术资料下载（操作手册/固件/驱动/案例）。"
                         + "用户要资料、说明书时调用；返回后系统展示下载卡片。",
-                schema, new ToolSpec.Policy(3000, 8, 2000));
+                schema, ToolSpec.Policy.parallel(3000, 8, 2000));
     }
 
     @Override

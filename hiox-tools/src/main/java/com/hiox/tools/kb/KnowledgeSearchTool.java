@@ -36,7 +36,7 @@ public final class KnowledgeSearchTool implements Tool {
         return new ToolSpec("knowledge_search",
                 "在海鸥测绘知识库（产品手册/FAQ/售后政策）中检索证据。"
                         + "回答参数、政策类问题前应先调用本工具。",
-                schema, new ToolSpec.Policy(3000, 12, 4000));
+                schema, ToolSpec.Policy.parallel(3000, 12, 4000));
     }
 
     @Override

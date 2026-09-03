@@ -44,18 +44,20 @@ public class ConversationService {
     private final RolloutStore rollouts;
     private final AsrDispatcher asr;
     private final AssetStore assets;
+    private final TitleService titles;
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ConversationService(SessionRepository sessions, TurnEngine engine,
                                EventChannel channel, RolloutStore rollouts,
-                               AsrDispatcher asr, AssetStore assets) {
+                               AsrDispatcher asr, AssetStore assets, TitleService titles) {
         this.sessions = sessions;
         this.engine = engine;
         this.channel = channel;
         this.rollouts = rollouts;
         this.asr = asr;
         this.assets = assets;
+        this.titles = titles;
     }
 
     public String createConversation(String userId, String channelName) {
@@ -76,6 +78,7 @@ public class ConversationService {
                     ev -> forward(emitter, ev, broken));
             try {
                 engine.handle(conversationId, toUserInput(conversationId, req));
+                titles.onFirstTurnCompleted(conversationId); // 首个 turn 后异步生成标题（LLM 优先，熔断滑落截断策略）
             } catch (HioxException he) {
                 sendErrorFrame(emitter, broken, he.errorCode().code(), he.getMessage());
             } catch (Exception unexpected) {

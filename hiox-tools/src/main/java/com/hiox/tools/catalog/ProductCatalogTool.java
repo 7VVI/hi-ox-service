@@ -33,7 +33,7 @@ public final class ProductCatalogTool implements Tool {
         return new ToolSpec("product_catalog",
                 "查询海鸥测绘在售设备目录（无人机/GNSS RTK/全站仪等），"
                         + "命中后系统会向用户展示产品卡片。优先按 sku 精确查。",
-                schema, new ToolSpec.Policy(3000, 8, 2000));
+                schema, ToolSpec.Policy.parallel(3000, 8, 2000));
     }
 
     @Override

@@ -164,11 +164,11 @@ public final class FileSessionRepository implements SessionRepository {
     /** SessionState → 可序列化投影（Jackon 原生支持 record）。 */
     record SessionSnapshot(String id, String userId, String channel, String rollingSummary,
                            Map<String, String> slots, ClarifyPending pendingClarify,
-                           List<TurnSnapshot> history) {
+                           List<TurnSnapshot> history, String title) {
 
         static SessionSnapshot of(SessionState s) {
             return new SessionSnapshot(s.id(), s.userId(), s.channel(), s.rollingSummary(),
-                    s.slots().snapshot(), s.pendingClarify(), List.copyOf(s.history()));
+                    s.slots().snapshot(), s.pendingClarify(), List.copyOf(s.history()), s.title());
         }
 
         SessionState restore() {
@@ -179,6 +179,7 @@ public final class FileSessionRepository implements SessionRepository {
             if (history != null) {
                 history.forEach(t -> s.history().addLast(t));
             }
+            s.setTitle(title);
             return s;
         }
     }

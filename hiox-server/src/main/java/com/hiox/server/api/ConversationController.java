@@ -4,6 +4,7 @@ import com.hiox.common.ErrorCode;
 import com.hiox.common.HioxException;
 import com.hiox.server.api.dto.MessageRequest;
 import com.hiox.server.service.ConversationService;
+import com.hiox.server.service.TitleService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,9 +27,11 @@ import java.util.Map;
 public class ConversationController {
 
     private final ConversationService conversations;
+    private final TitleService titles;
 
-    public ConversationController(ConversationService conversations) {
+    public ConversationController(ConversationService conversations, TitleService titles) {
         this.conversations = conversations;
+        this.titles = titles;
     }
 
     public record CreateConversationRequest(String userId, String channel) {
@@ -60,5 +63,12 @@ public class ConversationController {
         emitter.onTimeout(emitter::complete);
         conversations.replay(cid, afterSeq, emitter);
         return emitter;
+    }
+
+    /** 会话标题：首个 turn 后由 LLM 异步总结；未升级前为首条消息截断（兜底策略）。 */
+    @GetMapping("/conversations/{cid}/title")
+    public Map<String, Object> title(@PathVariable String cid) {
+        String title = titles.titleOf(cid);
+        return Map.of("title", title == null ? "" : title);
     }
 }

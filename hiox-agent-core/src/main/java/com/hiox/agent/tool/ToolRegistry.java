@@ -10,12 +10,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 工具注册表：按名查找 + 一次性转译全部工具声明给模型网关。 */
+/** 工具注册表：按名查找 + 一次性转译工具声明给模型网关。 */
 public final class ToolRegistry {
 
     private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
 
+    /** 即时工具：随每次请求的 tools 数组下发，模型可直接调用。 */
     private final Map<String, Tool> tools = new LinkedHashMap<>();
+    /** 延迟工具：不进请求的 tools 数组，只在系统提示词目录中列出（按需 reveal 后才可调用）。 */
+    private final Map<String, Tool> deferredTools = new LinkedHashMap<>();
 
     public synchronized void register(Tool tool) {
         var spec = tool.spec();
@@ -28,18 +31,47 @@ public final class ToolRegistry {
         }
     }
 
+    /** 注册延迟工具：只进系统提示词的延迟目录，不随请求下发。 */
+    public synchronized void registerDeferred(Tool tool) {
+        var spec = tool.spec();
+        if (tools.containsKey(spec.name())) {
+            throw new IllegalArgumentException("工具 '" + spec.name() + "' 已注册为即时工具");
+        }
+        var prev = deferredTools.put(spec.name(), tool);
+        if (prev != null) {
+            log.warn("[tools] deferred '{}' 已被新实现覆盖", spec.name());
+        } else {
+            log.info("[tools] registered deferred '{}'", spec.name());
+        }
+    }
+
     public Optional<Tool> find(String name) {
         return Optional.ofNullable(tools.get(name));
+    }
+
+    /** 该工具是否为只读并行安全（同轮多个此类调用可并发执行）；未知工具视为否。 */
+    public synchronized boolean isParallelSafe(String name) {
+        Tool t = tools.get(name);
+        return t != null && t.spec().policy().parallelSafe();
     }
 
     public boolean isEmpty() {
         return tools.isEmpty();
     }
 
-    /** 转译为模型协议的工具声明。 */
+    /** 即时工具声明（随请求下发）。延迟工具不在其中。 */
     public List<ToolDeclaration> declarations() {
+        return declarationsOf(tools.values());
+    }
+
+    /** 延迟工具全量声明（渲染系统提示词目录用；注册序即展示序，恒定不重排）。 */
+    public List<ToolDeclaration> deferredDeclarations() {
+        return declarationsOf(deferredTools.values());
+    }
+
+    private static List<ToolDeclaration> declarationsOf(Iterable<Tool> list) {
         List<ToolDeclaration> out = new ArrayList<>();
-        for (Tool t : tools.values()) {
+        for (Tool t : list) {
             var s = t.spec();
             out.add(new ToolDeclaration(s.name(), s.description(), s.parametersSchema()));
         }

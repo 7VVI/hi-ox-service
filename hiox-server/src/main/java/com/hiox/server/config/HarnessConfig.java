@@ -1,6 +1,7 @@
 package com.hiox.server.config;
 
 import com.hiox.agent.event.EventChannel;
+import com.hiox.agent.hook.AuditToolHook;
 import com.hiox.agent.kernel.ExtensionRegistry;
 import com.hiox.agent.loop.TurnEngine;
 import com.hiox.agent.pipeline.PreprocessPipeline;
@@ -44,6 +45,9 @@ import com.hiox.storage.pg.PgDatabase;
 import com.hiox.storage.pg.PgRolloutStore;
 import com.hiox.storage.pg.PgSessionRepository;
 import com.hiox.storage.vec.PgHybridRetriever;
+import com.hiox.agent.title.LlmTitleGenerator;
+import com.hiox.agent.title.TruncateTitleGenerator;
+import com.hiox.server.service.TitleService;
 import com.hiox.tools.catalog.InMemoryProductRepository;
 import com.hiox.tools.catalog.ProductCatalogTool;
 import com.hiox.tools.catalog.ProductRepository;
@@ -377,6 +381,7 @@ public class HarnessConfig {
         safelyRegister(registry, new AskClarifyTool());
         safelyRegister(registry, new TransferHumanTool());
         safelyRegister(registry, new CreateTicketTool());
+        safelyRegister(registry, new AuditToolHook());
 
         var tools = new ToolRegistry();
         for (Tool t : registry.all(Tool.class)) {
@@ -401,6 +406,19 @@ public class HarnessConfig {
         safelyRegister(registry, new ZhiPuAsrProvider());
         safelyRegister(registry, new EchoMockAsrProvider());
         return new AsrDispatcher(registry.all(AsrProvider.class));
+    }
+
+    // ---------- 会话标题 ----------
+
+    @Bean
+    public TitleService titleService(SessionRepository sessions, ChatModelClient modelChain,
+                                     ExtensionRegistry registry) {
+        var llm = new LlmTitleGenerator(modelChain);
+        var truncate = new TruncateTitleGenerator();
+        safelyRegister(registry, llm);
+        safelyRegister(registry, truncate);
+        log.info("[harness] 标题生成: {} → {}（失败/熔断滑落）", llm.name(), truncate.name());
+        return new TitleService(sessions, List.of(llm, truncate));
     }
 
     // ---------- 引擎（含混合检索注册） ----------

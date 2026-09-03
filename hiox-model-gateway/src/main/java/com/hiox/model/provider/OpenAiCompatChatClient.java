@@ -63,15 +63,23 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
     private final Duration idleTimeout;
     /** 供应商侧思考/推理参数（reasoning_effort / thinking.effort 等），原样合入请求体。 */
     private final Map<String, Object> thinking;
+    /** 思考 token 预算上限（thinking_budget）；仅当思考已启用（thinking 配置非空）时下发。 */
+    private final int thinkingBudget;
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout) {
-        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, Map.of());
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, Map.of(), 4096);
     }
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout,
                                   Map<String, Object> thinking) {
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, thinking, 4096);
+    }
+
+    public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
+                                  Duration firstTokenTimeout, Duration idleTimeout,
+                                  Map<String, Object> thinking, int thinkingBudget) {
         this.descriptor = descriptor;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey == null ? "" : apiKey;
@@ -81,6 +89,7 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         this.firstTokenTimeout = firstTokenTimeout;
         this.idleTimeout = idleTimeout;
         this.thinking = thinking == null ? Map.of() : thinking;
+        this.thinkingBudget = thinkingBudget;
     }
 
     @Override
@@ -92,6 +101,7 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
     public ChatCallHandle stream(ChatRequest request, Duration perCallFirstTokenTimeout, ChatStreamHandler handler) {
         Attempt attempt = new Attempt(handler);
         ObjectNode body = buildBody(request);
+        logRequest(body);
 
         HttpRequest httpRequest;
         try {
@@ -193,7 +203,14 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         if (req.maxTokens() != null) {
             body.put("max_tokens", req.maxTokens());
         }
-        applyThinking(body, thinking);
+        // 按调用覆盖：请求自带 thinking 参数时完全替代供应商配置（如标题调用关闭思考）；
+        // 覆盖时思考已按需禁用，不再附带预算
+        if (req.thinkingOverride() != null) {
+            applyThinking(body, req.thinkingOverride());
+        } else {
+            applyThinking(body, thinking);
+            applyThinkingBudget(body, thinking, thinkingBudget);
+        }
         ArrayNode messages = body.putArray("messages");
         for (ChatMessage m : req.messages()) {
             messages.add(toProtocolMessage(m));
@@ -213,6 +230,19 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
     }
 
     /**
+     * DEBUG 级别打印最终发往模型的完整请求体（消息序列 + 工具定义 + thinking 参数）。
+     * 日志级别调到 DEBUG 自动开启；isDebugEnabled 守卫避免生产环境序列化大请求体的开销。
+     * 打点在 OpenAiCompatChatClient 层——兜底链每次换供应商重试都会各自打印一次真实外发内容。
+     */
+    private void logRequest(ObjectNode body) {
+        if (!log.isDebugEnabled()) {
+            return;
+        }
+        log.debug("[llm-request] model={} url={} body={}",
+                body.path("model").asText(""), baseUrl + "/chat/completions", body);
+    }
+
+    /**
      * 供应商侧思考/推理参数合入：yaml 里的 thinking 子树按原样并入请求体顶层。
      * 各厂商参数形状不一（OpenAI reasoning_effort、通义 enable_thinking/thinking.effort、
      * 智谱 thinking.type），由配置按模型逐一书写，代码无需感知厂商差异。
@@ -223,6 +253,20 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         }
         ObjectNode extra = Json.MAPPER.valueToTree(thinking);
         body.setAll(extra);
+    }
+
+    /**
+     * 思考预算上限：仅当思考已启用（thinking 配置非空，即请求体带有思考参数）时，
+     * 以顶层 {@code thinking_budget} 下发；body 已有显式 thinking_budget 时以显式为准。
+     * 未配置思考参数的供应商不附带该字段——避免对不识别此参数的厂商（如 OpenAI 系）误发。
+     */
+    static void applyThinkingBudget(ObjectNode body, Map<String, Object> thinking, int thinkingBudget) {
+        if (thinking == null || thinking.isEmpty() || thinkingBudget <= 0) {
+            return;
+        }
+        if (!body.has("thinking_budget")) {
+            body.put("thinking_budget", thinkingBudget);
+        }
     }
 
     private ObjectNode toProtocolMessage(ChatMessage m) {

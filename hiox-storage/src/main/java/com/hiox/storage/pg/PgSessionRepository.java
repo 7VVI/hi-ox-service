@@ -59,7 +59,7 @@ public final class PgSessionRepository implements SessionRepository {
     public Optional<SessionState> find(String sessionId) {
         try (var c = db.conn();
              var ps = c.prepareStatement("""
-                 SELECT id,user_id,channel,rolling_summary,slot_memory,pending_clarify
+                 SELECT id,user_id,channel,title,rolling_summary,slot_memory,pending_clarify
                  FROM conversation WHERE id=?""")) {
             ps.setString(1, sessionId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -73,6 +73,7 @@ public final class PgSessionRepository implements SessionRepository {
 
     private SessionState hydrate(ResultSet rs) throws SQLException {
         var state = new SessionState(rs.getString("id"), rs.getString("user_id"), rs.getString("channel"));
+        state.setTitle(rs.getString("title"));
         state.setRollingSummary(rs.getString("rolling_summary"));
 
         JsonNode slots = Json.readTree(rs.getString("slot_memory"));
@@ -94,9 +95,9 @@ public final class PgSessionRepository implements SessionRepository {
                     p.path("allowFreeText").asBoolean(true)));
         }
 
-        // 近期历史（最多回填 MAX_HISTORY 条）
+        // 近期历史（最多回填 MAX_HISTORY 条），含本轮注入消息正文（XML包裹Markdown）
         try (var ph = db.conn().prepareStatement("""
-                SELECT user_preview, assistant_digest, turn_seq
+                SELECT user_preview, assistant_digest, turn_seq, injected_messages
                 FROM conversation_history WHERE conversation_id=? ORDER BY turn_seq DESC LIMIT ?
                 """)) {
             ph.setString(1, state.id());
@@ -104,13 +105,31 @@ public final class PgSessionRepository implements SessionRepository {
             try (ResultSet hrs = ph.executeQuery()) {
                 var list = new java.util.ArrayList<TurnSnapshot>();
                 while (hrs.next()) {
-                    list.add(new TurnSnapshot(hrs.getString(1), hrs.getString(2), hrs.getLong(3)));
+                    list.add(new TurnSnapshot(hrs.getString(1), hrs.getString(2), hrs.getLong(3),
+                            readInjected(hrs.getString(4))));
                 }
                 java.util.Collections.reverse(list);
                 list.forEach(t -> state.history().addLast(t));
             }
         }
         return state;
+    }
+
+    /** injected_messages JSONB 数组 → List&lt;String&gt;；空/损坏返回空列表。 */
+    private static List<String> readInjected(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        try {
+            var arr = Json.readTree(raw);
+            var out = new java.util.ArrayList<String>();
+            for (JsonNode n : arr) {
+                out.add(n.asText());
+            }
+            return out;
+        } catch (Exception e) {
+            return List.of();
+        }
     }
 
     /** 保存：覆盖状态列 + 重建本会话历史快照（简单可靠；量级上来再换增量写）。 */
@@ -136,13 +155,14 @@ public final class PgSessionRepository implements SessionRepository {
                 }
 
                 try (var ps = c.prepareStatement("""
-                        UPDATE conversation SET rolling_summary=?, slot_memory=?::jsonb,
+                        UPDATE conversation SET title=?, rolling_summary=?, slot_memory=?::jsonb,
                                pending_clarify=?::jsonb, last_active_at=now()
                         WHERE id=?""")) {
-                    ps.setString(1, nz(state.rollingSummary()));
-                    ps.setString(2, Json.toJson(slots));
-                    ps.setString(3, pending == null ? null : Json.toJson(pending));
-                    ps.setString(4, state.id());
+                    ps.setString(1, state.title());
+                    ps.setString(2, nz(state.rollingSummary()));
+                    ps.setString(3, Json.toJson(slots));
+                    ps.setString(4, pending == null ? null : Json.toJson(pending));
+                    ps.setString(5, state.id());
                     ps.executeUpdate();
                 }
 
@@ -151,13 +171,15 @@ public final class PgSessionRepository implements SessionRepository {
                     del.executeUpdate();
                 }
                 try (var ins = c.prepareStatement("""
-                        INSERT INTO conversation_history(conversation_id,turn_seq,user_preview,assistant_digest)
-                        VALUES (?,?,?,?)""")) {
+                        INSERT INTO conversation_history(conversation_id,turn_seq,user_preview,assistant_digest,injected_messages)
+                        VALUES (?,?,?,?,?::jsonb)""")) {
                     for (TurnSnapshot t : state.history()) {
                         ins.setString(1, state.id());
                         ins.setLong(2, t.turnSeq());
                         ins.setString(3, nz(t.userPreview()));
                         ins.setString(4, nz(t.assistantDigest()));
+                        ins.setString(5, t.injectedMessages().isEmpty()
+                                ? null : Json.toJson(t.injectedMessages()));
                         ins.addBatch();
                     }
                     ins.executeBatch();

@@ -22,6 +22,8 @@ public class OpenAiProviderProps {
     private long idleTimeoutMs = 30_000;
     /** 思考/推理参数（不同模型协议不同）：原样合入请求体，如 reasoning_effort、thinking.effort。 */
     private Map<String, Object> thinking = Map.of();
+    /** 思考 token 预算上限：仅当 thinking 配置非空（思考已启用）时以 thinking_budget 合入请求体；默认 4096。 */
+    private int thinkingBudget = 4096;
 
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
@@ -49,6 +51,8 @@ public class OpenAiProviderProps {
     public void setThinking(Map<String, Object> thinking) {
         this.thinking = thinking == null ? Map.of() : thinking;
     }
+    public int getThinkingBudget() { return thinkingBudget; }
+    public void setThinkingBudget(int thinkingBudget) { this.thinkingBudget = thinkingBudget; }
 
     public String resolvedApiKey(java.util.function.Function<String, String> envLookup) {
         if (apiKey != null && !apiKey.isBlank()) {
@@ -59,12 +63,13 @@ public class OpenAiProviderProps {
 
     public ModelSpec toSpec(String resolvedKey) {
         return new ModelSpec(name, baseUrl, resolvedKey, priority, multimodal, contextWindow,
-                role, costTier, firstTokenTimeoutMs, idleTimeoutMs, thinking);
+                role, costTier, firstTokenTimeoutMs, idleTimeoutMs, thinking, thinkingBudget);
     }
 
     /** 不可变的最终规格。 */
     public record ModelSpec(String name, String baseUrl, String apiKey, int priority, boolean multimodal,
                             int contextWindow, String role, String costTier,
-                            long firstTokenTimeoutMs, long idleTimeoutMs, Map<String, Object> thinking) {
+                            long firstTokenTimeoutMs, long idleTimeoutMs,
+                            Map<String, Object> thinking, int thinkingBudget) {
     }
 }

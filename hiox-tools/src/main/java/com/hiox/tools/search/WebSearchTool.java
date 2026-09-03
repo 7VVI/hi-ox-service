@@ -50,7 +50,7 @@ public final class WebSearchTool implements Tool {
         return new ToolSpec("web_search",
                 "联网搜索行业规范、政策更新、公开资料。回答时效性问题前调用；"
                         + "引用结果时向用户说明来源与日期。",
-                schema, new ToolSpec.Policy(6000, 6, 4000));
+                schema, ToolSpec.Policy.parallel(6000, 6, 4000));
     }
 
     @Override

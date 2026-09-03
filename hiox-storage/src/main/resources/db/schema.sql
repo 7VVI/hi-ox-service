@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS conversation (
   id              VARCHAR(64) PRIMARY KEY,
   user_id         VARCHAR(64) NOT NULL,
   channel         VARCHAR(32) NOT NULL DEFAULT 'web',
+  title           VARCHAR(96),                             -- 会话标题（LLM 异步总结，兜底首条消息截断）
   busy            BOOLEAN     NOT NULL DEFAULT FALSE,      -- 回合互斥（跨副本 TurnLock）
   busy_since      TIMESTAMPTZ NOT NULL DEFAULT now(),      -- 超时可抢占（实例崩溃自愈）
   rolling_summary TEXT        NOT NULL DEFAULT '',
@@ -26,6 +27,8 @@ CREATE TABLE IF NOT EXISTS conversation (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_active_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- 存量库平滑加列（幂等；全新库由上方建表语句覆盖）
+ALTER TABLE conversation ADD COLUMN IF NOT EXISTS title VARCHAR(96);
 CREATE INDEX IF NOT EXISTS idx_conversation_user   ON conversation(user_id, last_active_at DESC);
 CREATE INDEX IF NOT EXISTS idx_conversation_active ON conversation(last_active_at DESC);
 
@@ -35,9 +38,12 @@ CREATE TABLE IF NOT EXISTS conversation_history (
   turn_seq        BIGINT      NOT NULL,
   user_preview    TEXT        NOT NULL,
   assistant_digest TEXT       NOT NULL,
+  injected_messages JSONB,                                -- 本轮注入消息正文（XML包裹Markdown），重放保持原位
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (conversation_id, turn_seq)
 );
+-- 存量库平滑加列（幂等）
+ALTER TABLE conversation_history ADD COLUMN IF NOT EXISTS injected_messages JSONB;
 
 -- --------------------------------------------------------------- 事件流水(Rollout)
 CREATE TABLE IF NOT EXISTS rollout_event (

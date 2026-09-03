@@ -20,6 +20,8 @@ public final class SessionState {
     /** LLM 摘要压缩后的历史事实清单（P0 阶段为空串，P1 接小模型摘要）。 */
     private String rollingSummary = "";
     private volatile ClarifyPending pendingClarify;
+    /** 会话标题：首个 turn 后异步生成（LLM 优先，兜底为首条消息截断）。 */
+    private volatile String title;
 
     public SessionState(String id, String userId, String channel) {
         this.id = id;
@@ -63,9 +65,29 @@ public final class SessionState {
         this.pendingClarify = p;
     }
 
+    public String title() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
     /** 追加一轮并维持容量上限。assistantDigest 截断防膨胀。 */
     public void addTurn(String userText, String assistantText, long turnSeq) {
-        history.addLast(new TurnSnapshot(preview(userText), digest(assistantText), turnSeq));
+        addTurn(userText, assistantText, turnSeq, java.util.List.of());
+    }
+
+    /**
+     * 追加一轮（含本轮注入消息），维持容量上限。
+     *
+     * @param injectedMessages 本轮发给模型的伪装 user 消息正文（XML 包裹 Markdown）；
+     *                         持久化后重放时停留在原轮次位置。展示路径勿使用。
+     */
+    public void addTurn(String userText, String assistantText, long turnSeq,
+                        java.util.List<String> injectedMessages) {
+        history.addLast(new TurnSnapshot(preview(userText), digest(assistantText), turnSeq,
+                injectedMessages));
         while (history.size() > MAX_HISTORY) {
             history.removeFirst();
         }

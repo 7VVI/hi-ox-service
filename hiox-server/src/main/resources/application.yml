@@ -22,6 +22,8 @@ hiox:
     #   - 通义 qwen3+ enable_thinking: true 且 thinking: {type: enabled, effort: high}
     #   - 智谱 GLM    thinking: {type: enabled}
     #   - DeepSeek 无思考参数，无需配置；未配则请求体不带任何附加参数。
+    # thinking-budget（可选，默认 4096）：思考 token 上限，仅在配置了 thinking 时
+    #   以 thinking_budget 合入请求体；请求级覆盖关闭思考时不附带。
     #
     # providers:
     #   - name: qwen-max
@@ -31,6 +33,7 @@ hiox:
     #     multimodal: true
     #     context-window: 131072
     #     cost-tier: HIGH
+    #     thinking-budget: 4096
     #     thinking:
     #       enable_thinking: true
     #       thinking: { type: enabled, effort: high }
@@ -105,7 +108,8 @@ hiox:
 
 logging:
   level:
-    com.hiox: INFO
+    # 调到 DEBUG 后自动打印最终发往模型的完整请求体（[llm-request]，含消息/工具/thinking）
+    com.hiox: DEBUG
 
 management:
   endpoints.web.exposure.include: health,info

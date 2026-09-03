@@ -118,14 +118,16 @@ class TurnEngineScriptedTest {
             ObjectNode schema = JsonSchemaBuilder.object();
             JsonSchemaBuilder.property(schema, "sku", "string", "产品SKU");
             JsonSchemaBuilder.required(schema, "sku");
-            return new ToolSpec("product_catalog", "查询测绘设备目录", schema, ToolSpec.Policy.of(2000));
+            // 只读目录查询：标记 parallelSafe，供同轮多工具并行编排
+            return new ToolSpec("product_catalog", "查询测绘设备目录",
+                    schema, ToolSpec.Policy.parallel(2000, 8, 2000));
         }
 
         @Override
         public ToolResult execute(ToolContext ctx, com.fasterxml.jackson.databind.JsonNode args) {
             String sku = args.path("sku").asText("P102");
             ctx.session().slots().put(SlotMemory.LAST_PRODUCT_SKU, sku);
-            return ToolResult.withAttachments("在目录中找到该产品。",
+            return ToolResult.withAttachments("在目录中找到该产品(" + sku + ")。",
                     List.of(Attachment.productCard(sku, "航测无人机 HT-2000", "/img/ht2000.svg",
                             "https://shop.example.com/p/" + sku, Map.of("续航", "45min"))));
         }
