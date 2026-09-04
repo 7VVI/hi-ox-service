@@ -14,7 +14,7 @@ import java.util.Map;
  * <p><b>消息布局（严格 append-only：按对话时间顺序只往后追加，任何内容不得插入已有消息之间，
  * system 组装后禁止再改写）：</b></p>
  * <pre>
- * [system]    静态三档（SystemPromptAssembler 产出，进程内逐字节不变 → KV cache 前缀稳定）
+ * [system]    静态区（SystemPromptAssembler 产出，进程内逐字节不变 → KV cache 前缀稳定）
  * [history…]  近期历史，按轮重放：注入消息 → 用户消息 → 助手消息（注入已持久化，
  *             停留在自己轮次的位置，不会漂移到后续轮次）
  * [context?]  本轮会话状态注入：role=user，&lt;session_context&gt; 包裹 Markdown（槽位/摘要）

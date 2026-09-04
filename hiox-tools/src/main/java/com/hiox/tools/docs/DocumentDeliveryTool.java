@@ -16,6 +16,7 @@ import java.util.List;
  * document_delivery（R2）：推送说明书/固件/驱动下载附件。
  * 只允许引用库内 docId —— 杜绝模型外链幻觉的最后一道闸。
  */
+@Deprecated
 @Capability(com.hiox.agent.tool.Tool.class)
 public final class DocumentDeliveryTool implements Tool {
 

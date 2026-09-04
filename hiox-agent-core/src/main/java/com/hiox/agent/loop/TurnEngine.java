@@ -108,7 +108,7 @@ public final class TurnEngine {
         this.registry = registry;
         this.policies = policies == null ? Policies.defaults() : policies;
         this.assembler = new ContextAssembler(this.policies.inputTokenBudget());
-        this.promptAssembler = new SystemPromptAssembler(tools);
+        this.promptAssembler = new SystemPromptAssembler();
         this.skills = skills == null ? com.hiox.agent.skill.SkillRegistry.empty() : skills;
     }
 

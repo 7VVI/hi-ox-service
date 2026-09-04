@@ -49,13 +49,16 @@ class SkillRegistryTest {
         assertTrue(reg.find("no-frontmatter").description().contains("description"));
 
         String listing = reg.listing();
-        assertTrue(listing.startsWith("\n<available_skills"));
-        assertTrue(listing.contains("- **troubleshoot**：设备故障排查流程"));
-        assertTrue(listing.endsWith("</available_skills>\n"));
+        assertTrue(listing.startsWith("\n<system-reminder>"));
+        assertTrue(listing.contains(
+                "The following skills are available for use with the Skill tool:"));
+        assertTrue(listing.contains("- troubleshoot: 设备故障排查流程"));
+        assertTrue(listing.contains("(file: " + dir.resolve("troubleshoot/SKILL.md") + ")"));
+        assertTrue(listing.endsWith("</system-reminder>\n"));
     }
 
     @Test
-    void contentMessage_wrapsBodyWithXml() throws Exception {
+    void contentMessage_wrapsBodyWithSystemReminder() throws Exception {
         writeSkill("s1", """
                 ---
                 name: s1
@@ -69,9 +72,10 @@ class SkillRegistryTest {
         var reg = new SkillRegistry(dir);
 
         String msg = reg.contentMessage("s1");
-        assertTrue(msg.startsWith("\n<skill_content name=\"s1\""));
+        assertTrue(msg.startsWith("\n<system-reminder>"));
+        assertTrue(msg.contains("技能 's1' 的完整操作指引"));
         assertTrue(msg.contains("# 测试技能正文"));
-        assertTrue(msg.endsWith("</skill_content>\n"));
+        assertTrue(msg.endsWith("</system-reminder>\n"));
         assertNull(reg.contentMessage("missing"));
     }
 

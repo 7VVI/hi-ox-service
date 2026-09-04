@@ -7,7 +7,7 @@ import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
 import com.hiox.common.spi.Capability;
-
+@Deprecated
 /** transfer_human：声明给模型可见；实际转移动作由引擎特殊处理并播报固定话术。 */
 @Capability(com.hiox.agent.tool.Tool.class)
 public final class TransferHumanTool implements Tool {

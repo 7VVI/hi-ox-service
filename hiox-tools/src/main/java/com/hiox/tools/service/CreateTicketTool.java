@@ -12,6 +12,7 @@ import com.hiox.common.spi.Capability;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Deprecated
 /** create_ticket（售后兜底）：工单入库，幂等键防重复建单。 */
 @Capability(com.hiox.agent.tool.Tool.class)
 public final class CreateTicketTool implements Tool {

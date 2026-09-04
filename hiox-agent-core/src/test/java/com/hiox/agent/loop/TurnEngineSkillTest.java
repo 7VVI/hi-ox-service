@@ -128,7 +128,7 @@ class TurnEngineSkillTest {
         // 请求 1（首轮）：目录固定在 system 之后第一位
         List<ChatMessage> r1 = script.requests.get(0).messages();
         assertEquals(ChatMessage.Role.SYSTEM, r1.get(0).role());
-        assertTrue(r1.get(1).safeText().startsWith("\n<available_skills"),
+        assertTrue(r1.get(1).safeText().startsWith("\n<system-reminder>"),
                 "目录应固定在 system 之后第一位");
         assertTrue(r1.get(2).role() == ChatMessage.Role.USER
                         && r1.get(2).safeText().equals("设备无法固定"),
@@ -143,22 +143,24 @@ class TurnEngineSkillTest {
                         .findFirst().orElseThrow().safeText(),
                 "工具结果只回占位符");
         ChatMessage contentMsg = r2.stream()
-                .filter(m -> m.safeText().startsWith("\n<skill_content name=\"troubleshoot\""))
+                .filter(m -> m.safeText().contains("技能 'troubleshoot' 的完整操作指引"))
                 .findFirst().orElseThrow();
         assertTrue(contentMsg.safeText().contains("设备故障排查流程"));
 
         // 目录只在会话中出现一次（不再追加第二轮）
         assertEquals(1, r2.stream()
-                        .filter(m -> m.safeText().startsWith("\n<available_skills")).count(),
+                        .filter(m -> m.safeText().contains(
+                                "The following skills are available for use with the Skill tool"))
+                        .count(),
                 "目录只在首轮注入一次");
 
         // 持久化：目录存会话级字段，不在轮次注入里；轮次注入只有 skill 正文
         assertEquals("after-sales 的描述".isEmpty() ? state.skillListing() : state.skillListing(),
                 state.skillListing());
-        assertTrue(state.skillListing().startsWith("\n<available_skills"));
+        assertTrue(state.skillListing().startsWith("\n<system-reminder>"));
         var injected = state.history().getFirst().injectedMessages();
         assertEquals(1, injected.size());
-        assertTrue(injected.get(0).safeText().startsWith("\n<skill_content"));
+        assertTrue(injected.get(0).safeText().contains("技能 'troubleshoot' 的完整操作指引"));
 
         assertTrue(received.stream().anyMatch(e -> e.payload() instanceof AgentEvent.TurnCompleted));
     }
@@ -167,7 +169,9 @@ class TurnEngineSkillTest {
     void secondTurn_listingStillFixedAfterSystem() throws Exception {
         var repo = new SessionRepository.InMemory();
         var state = repo.create("u1", "web");
-        state.setSkillListing("\n<available_skills note=\"固定目录\">\n\n- **troubleshoot**：x\n\n</available_skills>\n");
+        state.setSkillListing("\n<system-reminder>\n"
+                + "The following skills are available for use with the Skill tool:\n\n"
+                + "- troubleshoot: x (file: x)\n</system-reminder>\n");
         state.addTurn("第一轮问题", "第一轮回答", 1);
 
         var received = new CopyOnWriteArrayList<SequencedEvent>();
@@ -187,7 +191,7 @@ class TurnEngineSkillTest {
         // 第二轮：目录仍在 system 之后第一位，且在第一轮历史之前（位置不漂移）
         List<ChatMessage> msgs = script.requests.get(0).messages();
         assertEquals(ChatMessage.Role.SYSTEM, msgs.get(0).role());
-        assertTrue(msgs.get(1).safeText().startsWith("\n<available_skills"),
+        assertTrue(msgs.get(1).safeText().startsWith("\n<system-reminder>"),
                 "目录固定在 system 之后第一位，不随轮次漂移");
         assertEquals("第一轮问题", msgs.get(2).safeText());
         assertEquals("第二轮问题", msgs.get(msgs.size() - 1).safeText());
