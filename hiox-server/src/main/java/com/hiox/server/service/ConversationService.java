@@ -187,9 +187,11 @@ public class ConversationService {
                         : req.imageAssetIds().stream().map(id -> "/api/v1/assets/" + id).toList();
                 yield new UserInput(UserInput.Kind.IMAGE,
                         req.text() == null || req.text().isBlank() ? "(图片咨询)" : req.text(),
-                        urls, null, req.clientMsgId());
+                        urls, null, req.clientMsgId(), false);
             }
-            case TEXT -> UserInput.text(req.text(), req.clientMsgId());
+            case TEXT -> req.regenerate()
+                    ? UserInput.regenerated(req.text(), req.clientMsgId())
+                    : UserInput.text(req.text(), req.clientMsgId());
         };
     }
 

@@ -107,6 +107,14 @@ public final class SessionState {
         }
     }
 
+    /**
+     * 丢弃最后一轮问答（重新生成场景）：LLM 上下文不再包含该轮的问题与回答。
+     * 历史为空返回 false。
+     */
+    public boolean dropLastTurn() {
+        return history.pollLast() != null;
+    }
+
     private static String preview(String s) {
         if (s == null) {
             return "";

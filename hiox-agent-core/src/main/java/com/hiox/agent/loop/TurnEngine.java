@@ -127,6 +127,11 @@ public final class TurnEngine {
             return;
         }
         try {
+            // 重新生成：先丢弃最后一轮问答（内存+持久化），旧回答不再进入本轮上下文
+            if (input.regenerate() && state.dropLastTurn()) {
+                sessions.save(state);
+                log.info("[turn] regenerate: session {} 最后一轮已丢弃", sessionId);
+            }
             runTurn(new Turn(state, input));
         } finally {
             sessions.unlockTurn(sessionId);
@@ -536,7 +541,11 @@ public final class TurnEngine {
                 String label = chosen.get().label();
                 String hint = chosen.get().hint();
                 state.slots().put(SlotMemory.PENDING_TOPIC, label);
-                return label + (hint == null || hint.isBlank() ? "" : " (" + hint + ")");
+                String query = label + (hint == null || hint.isBlank() ? "" : " (" + hint + ")");
+                if (input.text() != null && !input.text().isBlank()) {
+                    query += "\n补充：" + input.text().strip();
+                }
+                return query;
             }
         }
         return input.text() == null ? "" : input.text();
@@ -547,6 +556,10 @@ public final class TurnEngine {
         sessions.save(t.state);
     }
 
+    /** 兜底选项特征：澄清界面自带自由输入行，"其他/不确定"类选项与之重复。 */
+    private static final java.util.regex.Pattern CATCHALL_OPTION = java.util.regex.Pattern.compile(
+            "其他|其它|不确定|不知道|other|unknown|not\\s*sure", java.util.regex.Pattern.CASE_INSENSITIVE);
+
     /** ask_clarify 工具参数 → 挂起的澄清请求。 */
     private ClarifyPending parseClarifyArgs(String argsJson) {
         List<ClarifyOption> options = new ArrayList<>();
@@ -556,9 +569,14 @@ public final class TurnEngine {
             question = root.path("question").asText(question);
             int i = 1;
             for (var o : root.path("options")) {
+                String label = o.path("label").asText("");
+                if (CATCHALL_OPTION.matcher(label).find()) {
+                    log.info("[turn] 丢弃澄清兜底选项 '{}'（自由输入行已覆盖）", label);
+                    continue;
+                }
                 options.add(new ClarifyOption(
                         o.path("id").asText(String.valueOf(i)),
-                        o.path("label").asText(""),
+                        label,
                         o.hasNonNull("hint") ? o.get("hint").asText() : null));
                 i++;
             }

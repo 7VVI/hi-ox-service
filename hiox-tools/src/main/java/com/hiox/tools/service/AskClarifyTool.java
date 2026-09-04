@@ -30,13 +30,15 @@ public final class AskClarifyTool implements Tool {
 
         var optionsProp = schema.withObjectProperty("properties").putObject("options");
         optionsProp.put("type", "array");
-        optionsProp.put("description", "2-4个候选项");
+        optionsProp.put("description",
+                "2-4个候选项；只列具体、互斥的选项，禁止添加\"其他/不确定\"类兜底项"
+                        + "（澄清界面自带自由输入行，兜底项与之重复）");
         optionsProp.set("items", items);
 
         JsonSchemaBuilder.property(schema, "question", "string", "要向用户确认的问题");
         return new ToolSpec("ask_clarify",
                 "当用户问题含糊、无法定位具体产品或故障环节时，向用户发出选择题式澄清；"
-                        + "系统会把选项渲染为按钮，最多追问两轮。",
+                        + "选项渲染为编号列表并自带自由输入行，最多追问两轮。",
                 schema, ToolSpec.Policy.of(1000));
     }
 
