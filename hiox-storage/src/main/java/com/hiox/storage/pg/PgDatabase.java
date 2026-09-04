@@ -1,10 +1,9 @@
 package com.hiox.storage.pg;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -13,30 +12,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hikari 数据源工厂 + 幂等 Schema 安装。
- * SQL 单文件 resources/db/schema.sql；按“$..$ 引用块感知的 ; 行尾”切分逐条执行，
- * pgvector 缺失等场景的错误在 DO 块内自吞，不阻塞建表。
+ * PostgreSQL 门面：共享 HikariCP 连接池（连接池统一由 Spring DataSource Bean 托管）
+ * + 幂等 Schema 安装。SQL 单文件 resources/db/schema.sql；按"$..$ 引用块感知的 ; 行尾"
+ * 切分逐条执行，pgvector 缺失等场景的错误在 DO 块内自吞，不阻塞建表。
  */
 public final class PgDatabase {
 
     private static final Logger log = LoggerFactory.getLogger(PgDatabase.class);
 
-    private final HikariDataSource ds;
+    private final DataSource ds;
     private final boolean vectorCapable;
 
-    public PgDatabase(String url, String user, String password, int maxPool) {
-        HikariConfig cfg = new HikariConfig();
-        cfg.setJdbcUrl(url);
-        cfg.setUsername(user);
-        cfg.setPassword(password);
-        cfg.setMaximumPoolSize(Math.max(2, maxPool));
-        cfg.setMinimumIdle(1);
-        cfg.setConnectionTimeout(5_000);
-        cfg.setPoolName("hiox-pg");
-        this.ds = new HikariDataSource(cfg);
+    public PgDatabase(DataSource ds) {
+        this.ds = ds;
         this.vectorCapable = probeVector();
-        log.info("[pg] pool ready: {} (max={}, vector={})",
-                url.replaceAll("\\?.*$", ""), cfg.getMaximumPoolSize(), vectorCapable ? "yes" : "no");
+        log.info("[pg] pool ready (shared HikariDataSource, vector={})", vectorCapable ? "yes" : "no");
     }
 
     public Connection conn() throws SQLException {

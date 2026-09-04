@@ -74,9 +74,9 @@ hiox:
     prefetch-budget-ms: 1500
   embed:
     # 配置后 PgHybridRetriever 的向量路自动启用（bge-m3 等兼容 /embeddings 服务）
-    base-url: ""
-    model: ""
-    api-key-env: ""
+    base-url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    model: "qwen3.7-text-embedding"
+    api-key-env: "sk-e5e1bfb5bace4f95812b40d28d4cdc1e"
     dims: 1024
   ocr:
     # 扫描件识别：留空则未配置；亦可由环境变量 PADDLE_OCR_URL 提供
@@ -85,9 +85,9 @@ hiox:
     # memory = 进程内实现（开发/演示默认）；postgres = 生产持久化（会话/事件/知识库/目录入库）
     mode: memory
     postgres:
-      url: jdbc:postgresql://localhost:5432/hiox
-      username: hiox
-      password: hiox_secret
+      url: jdbc:postgresql://172.16.36.45:5432/hiox
+      username: root
+      password: zhdgps@123
       max-pool: 10
       auto-schema: true      # 首启幂等执行 db/schema.sql；生产可关闭改迁移工具
       seed-demo-data: true   # 空库时灌入演示数据，保证开箱体验一致
@@ -105,6 +105,15 @@ hiox:
     uploads-dir: ./data/uploads
     rollouts-dir: ./data/rollouts
     sessions-dir: ./data/sessions
+  milvus:
+    host: 172.16.36.45      # Milvus gRPC 地址
+    port: 19530
+    collection: faq_knowledge
+    username: "admin"            # 预留鉴权参数（未开启鉴权留空）
+    password: "admin"
+  faq:
+    docs-dir: ./docs/faq    # FAQ 文档目录（docx），启动时自动解析灌库
+    auto-ingest: false       # 集合为空时启动自动灌库；重灌走 POST /admin/faq/reingest
   skills-dir: ./skills    # 技能包目录：每个子目录一个 SKILL.md（frontmatter: name/description）
 
 logging:

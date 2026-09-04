@@ -4,8 +4,9 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * 检索器扩展点。hiox-rag 提供词法混合实现（默认可用）与向量实现（配置 embedding 后启用）；
- * EvidencePrefetchStep 并行调用多个 retriever 后归并去重。
+ * 检索器扩展点。实现按部署形态注册：pgvector 混合（store.mode=postgres）、Milvus 向量（规划中）等；
+ * EvidencePrefetchStep 并行调用多个 retriever 后归并去重；无可用检索器时证据为空，
+ * 回合按"无相关资料"话术降级。
  *
  * 实现约定：任何失败返回空列表而不是抛异常——证据缺失允许降级，
  * 但绝不允许拖死回合（无崩溃原则）。

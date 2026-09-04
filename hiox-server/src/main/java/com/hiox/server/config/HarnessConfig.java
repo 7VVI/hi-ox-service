@@ -1,6 +1,9 @@
 package com.hiox.server.config;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import com.hiox.agent.event.EventChannel;
+import org.mybatis.spring.annotation.MapperScan;
 import com.hiox.agent.hook.AuditToolHook;
 import com.hiox.agent.kernel.ExtensionRegistry;
 import com.hiox.agent.loop.TurnEngine;
@@ -35,7 +38,6 @@ import com.hiox.storage.oss.ObjectStorage;
 import com.hiox.rag.ChunkStore;
 import com.hiox.rag.InMemoryChunkStore;
 import com.hiox.rag.IngestService;
-import com.hiox.rag.LexicalHybridRetriever;
 import com.hiox.rag.parse.OcrClient;
 import com.hiox.rag.parse.PaddleOcrClient;
 import com.hiox.server.model.FakeStreamingChatClient;
@@ -47,7 +49,10 @@ import com.hiox.storage.pg.PgSessionRepository;
 import com.hiox.storage.vec.PgHybridRetriever;
 import com.hiox.agent.title.LlmTitleGenerator;
 import com.hiox.agent.title.TruncateTitleGenerator;
+import com.hiox.server.service.FaqIngestService;
 import com.hiox.server.service.TitleService;
+import com.hiox.storage.milvus.MilvusFaqStore;
+import com.hiox.storage.milvus.MilvusFaqRetriever;
 import com.hiox.tools.catalog.InMemoryProductRepository;
 import com.hiox.tools.catalog.ProductCatalogTool;
 import com.hiox.tools.catalog.ProductRepository;
@@ -79,6 +84,7 @@ import java.util.List;
  * 上层端口不变 —— 业务代码对部署形态完全无感。
  */
 @Configuration
+@MapperScan("com.hiox.storage.pg.mapper")
 public class HarnessConfig {
 
     private static final Logger log = LoggerFactory.getLogger(HarnessConfig.class);
@@ -188,15 +194,30 @@ public class HarnessConfig {
 
     // ---------- PG（仅 postgres 模式装配） ----------
 
+    /** PG 连接池（HikariCP 统一托管；内存模式惰性建连，不阻塞启动）。 */
     @Bean(destroyMethod = "close")
-    @ConditionalOnProperty(name = "hiox.store.mode", havingValue = "postgres")
-    public PgDatabase pgDatabase(
+    public HikariDataSource hioxPgDataSource(
             @Value("${hiox.store.postgres.url}") String url,
             @Value("${hiox.store.postgres.username}") String user,
             @Value("${hiox.store.postgres.password}") String password,
-            @Value("${hiox.store.postgres.max-pool:10}") int maxPool,
+            @Value("${hiox.store.postgres.max-pool:10}") int maxPool) {
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(url);
+        cfg.setUsername(user);
+        cfg.setPassword(password);
+        cfg.setMaximumPoolSize(Math.max(2, maxPool));
+        cfg.setMinimumIdle(1);
+        cfg.setConnectionTimeout(5_000);
+        cfg.setInitializationFailTimeout(-1);   // 惰性：首连失败不阻塞启动（内存模式不连 PG）
+        cfg.setPoolName("hiox-pg");
+        return new HikariDataSource(cfg);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "hiox.store.mode", havingValue = "postgres")
+    public PgDatabase pgDatabase(HikariDataSource hioxPgDataSource,
             @Value("${hiox.store.postgres.auto-schema:true}") boolean autoSchema) {
-        var db = new PgDatabase(url, user, password, maxPool);
+        var db = new PgDatabase(hioxPgDataSource);
         if (autoSchema) {
             db.installBuiltinSchema(PgDatabase.class);
         }
@@ -226,22 +247,26 @@ public class HarnessConfig {
     // ---------- 会话 / 事件流水 ----------
 
     @Bean
-    public SessionRepository sessionRepository(ObjectProvider<PgDatabase> db) {
+    public SessionRepository sessionRepository(ObjectProvider<PgDatabase> db,
+                                               com.hiox.storage.pg.mapper.ConversationMapper conversationMapper,
+                                               com.hiox.storage.pg.mapper.ConversationHistoryMapper historyMapper,
+                                               org.springframework.transaction.support.TransactionTemplate tx) {
         PgDatabase pg = db.getIfAvailable();
         if (pg != null) {
-            log.info("[store] 会话持久化：PostgreSQL");
-            return new PgSessionRepository(pg);
+            log.info("[store] 会话持久化：PostgreSQL（MyBatis-Plus）");
+            return new PgSessionRepository(conversationMapper, historyMapper, tx);
         }
         log.info("[store] 会话持久化：文件快照 {}", sessionsDir);
         return new FileSessionRepository(Path.of(sessionsDir));
     }
 
     @Bean
-    public RolloutStore rolloutStore(ObjectProvider<PgDatabase> db) {
+    public RolloutStore rolloutStore(ObjectProvider<PgDatabase> db,
+                                     com.hiox.storage.pg.mapper.RolloutEventMapper rolloutMapper) {
         PgDatabase pg = db.getIfAvailable();
         if (pg != null) {
-            log.info("[store] 事件流水：PostgreSQL rollout_event");
-            return new PgRolloutStore(pg);
+            log.info("[store] 事件流水：PostgreSQL rollout_event（MyBatis-Plus）");
+            return new PgRolloutStore(rolloutMapper);
         }
         return new FileRolloutStore(Path.of(rolloutsDir));
     }
@@ -279,11 +304,61 @@ public class HarnessConfig {
         };
     }
 
+    /** Milvus 连接与集合配置。鉴权参数预留：未开启鉴权时 username/password 留空。 */
+    public static class MilvusSettings {
+        private String host = "";
+        private int port = 19530;
+        private String collection = "faq_knowledge";
+        private String username = "";
+        private String password = "";
+
+        public String getHost() { return host; }
+        public void setHost(String host) { this.host = host; }
+        public int getPort() { return port; }
+        public void setPort(int port) { this.port = port; }
+        public String getCollection() { return collection; }
+        public void setCollection(String collection) { this.collection = collection; }
+        public String getUsername() { return username; }
+        public void setUsername(String username) { this.username = username; }
+        public String getPassword() { return password; }
+        public void setPassword(String password) { this.password = password; }
+
+        boolean configured() {
+            return host != null && !host.isBlank();
+        }
+    }
+
+    @Bean
+    @ConfigurationProperties(prefix = "hiox.milvus")
+    public MilvusSettings milvusSettings() { return new MilvusSettings(); }
+
+    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（host 与 hiox.embed 均就绪才可用）。 */
+    @Bean
+    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus, EmbedSettings embed) {
+        EmbeddingClient embedding = embed.configured()
+                ? new OpenAiCompatEmbeddingClient(embed.getBaseUrl(),
+                        embed.getApiKeyEnv() == null ? ""
+                                : java.util.Objects.requireNonNullElse(
+                                        System.getenv(embed.getApiKeyEnv()), ""),
+                        embed.getModel())
+                : null;
+        if (milvus.configured() && embedding == null) {
+            log.warn("[milvus] 已配置 hiox.milvus 但缺少 hiox.embed（base-url/model）——FAQ 检索不可用");
+        }
+        return new MilvusFaqStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
+                milvus.getPassword(), embed.getDims(), embedding);
+    }
+
     @Bean
     public ChunkStore chunkStore(ObjectProvider<PgDatabase> db,
+                                 com.hiox.storage.pg.mapper.KbChunkMapper kbChunkMapper,
+                                 com.hiox.storage.pg.mapper.KbDocumentMapper kbDocumentMapper,
+                                 org.springframework.transaction.support.TransactionTemplate tx,
                                  @Value("${hiox.store.postgres.seed-demo-data:true}") boolean seedDemo) {
         PgDatabase pg = db.getIfAvailable();
-        ChunkStore store = pg != null ? new PgChunkStore(pg) : new InMemoryChunkStore();
+        ChunkStore store = pg != null
+                ? new PgChunkStore(kbChunkMapper, kbDocumentMapper, tx)
+                : new InMemoryChunkStore();
 
         boolean emptySeedable = seedDemo && store.count() == 0;
         if (emptySeedable || pg == null) {
@@ -314,10 +389,11 @@ public class HarnessConfig {
     // ---------- 目录白名单（产品卡片/文档下载的数据源） ----------
 
     @Bean
-    public ProductRepository productRepository(ObjectProvider<PgDatabase> db) {
+    public ProductRepository productRepository(ObjectProvider<PgDatabase> db,
+                                               com.hiox.storage.pg.mapper.ProductMapper productMapper) {
         PgDatabase pg = db.getIfAvailable();
         if (pg != null) {
-            return new PgCatalogRepositories.Products(pg);
+            return new PgCatalogRepositories.Products(productMapper);
         }
         return new InMemoryProductRepository().seedDefaults();
     }
@@ -428,12 +504,22 @@ public class HarnessConfig {
         return new TitleService(sessions, List.of(llm, truncate));
     }
 
+    // ---------- FAQ 知识库（Milvus） ----------
+
+    @Bean
+    public FaqIngestService faqIngestService(MilvusFaqStore store,
+            @Value("${hiox.faq.docs-dir:./docs/faq}") String docsDir,
+            @Value("${hiox.faq.auto-ingest:true}") boolean autoIngest) {
+        return new FaqIngestService(store, docsDir, autoIngest);
+    }
+
     // ---------- 引擎（含混合检索注册） ----------
 
     @Bean
     public TurnEngine turnEngine(SessionRepository sessions, EventChannel channel,
                                  ChatModelClient modelChain, ToolRegistry tools,
-                                 ExtensionRegistry registry, ChunkStore chunkStore,
+                                 ExtensionRegistry registry,
+                                 MilvusFaqStore milvusFaqStore,
                                  ObjectProvider<PgDatabase> pg, EmbedSettings embedSettings,
                                  com.hiox.agent.skill.SkillRegistry skills,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
@@ -443,9 +529,12 @@ public class HarnessConfig {
                                  @Value("${hiox.rag.prefetch-top-n:5}") int ragTopN,
                                  @Value("${hiox.rag.prefetch-budget-ms:1500}") long ragBudgetMs) {
 
-        // 词法检索器全模式可用（pgvector 缺失时的保底）
-        registry.registerExplicit(new LexicalHybridRetriever(chunkStore),
-                Retriever.class, 40, "*", "rag.lexical-hybrid");
+        // 一期检索主力：Milvus FAQ 向量检索（Retriever 扩展点，优先级 20 高于 pg-hybrid）
+        if (milvusFaqStore.available()) {
+            registry.registerExplicit(new MilvusFaqRetriever(milvusFaqStore),
+                    Retriever.class, 20, "*", "rag.milvus-faq");
+            log.info("[harness] Milvus FAQ 检索器已注册（一期主力）");
+        }
 
         // PostgreSQL + 向量能力 → 注册混合检索器（向量路在 embed 配置齐全时激活）
         PgDatabase database = pg.getIfAvailable();

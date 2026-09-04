@@ -1,17 +1,22 @@
+// PROBE_MARKER_20260904
 package com.hiox.storage.pg;
 
 import com.hiox.common.Json;
+import com.hiox.storage.pg.entity.ProductEntity;
+import com.hiox.storage.pg.mapper.ProductMapper;
+import com.hiox.storage.pg.entity.SupportDocEntity;
+import com.hiox.storage.pg.mapper.SupportDocMapper;
 import com.hiox.tools.catalog.ProductRepository;
 import com.hiox.tools.docs.SupportDocRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** 产品目录与支持文档的 PostgreSQL 仓储实现（卡片白名单数据源入库持久化）。 */
+/** 产品目录与支持文档的 PostgreSQL 仓储实现（MyBatis-Plus Mapper；卡片白名单数据源入库持久化）。 */
 public final class PgCatalogRepositories {
 
     private PgCatalogRepositories() {
@@ -30,87 +35,52 @@ public final class PgCatalogRepositories {
                         Map.of("静态精度", "2.5mm+1ppm"))
         };
 
-        private final PgDatabase db;
+        private final ProductMapper products;
 
-        public Products(PgDatabase db) {
-            this.db = db;
+        public Products(ProductMapper products) {
+            this.products = products;
             ensureSeed();
         }
 
         /** 首启播种演示 SKU（幂等；ON CONFLICT 保留运营侧改动）。 */
         void ensureSeed() {
             for (Product p : DEMO) {
-                try (var c = db.conn();
-                     var ps = c.prepareStatement("""
-                             INSERT INTO product(sku,name,category,specs,image_url,detail_url)
-                             VALUES (?,?,?,?,?,?)
-                             ON CONFLICT (sku) DO NOTHING""")) {
-                    ps.setString(1, p.sku());
-                    ps.setString(2, p.name());
-                    ps.setString(3, p.category());
-                    var specs = Json.MAPPER.createObjectNode();
-                    p.specs().forEach(specs::put);
-                    ps.setString(4, Json.toJson(specs));
-                    ps.setString(5, p.imageUrl());
-                    ps.setString(6, p.detailUrl());
-                    ps.executeUpdate();
-                } catch (SQLException e) {
-                    // 播种失败不影响服务（比如表尚未建好）
-                }
+                var e = new ProductEntity();
+                e.setSku(p.sku());
+                e.setName(p.name());
+                e.setCategory(p.category());
+                var specs = Json.MAPPER.createObjectNode();
+                p.specs().forEach(specs::put);
+                e.setSpecs(Json.toJson(specs));
+                e.setImageUrl(p.imageUrl());
+                e.setDetailUrl(p.detailUrl());
+                products.insertIgnoreConflict(e);
             }
         }
 
         @Override
         public Optional<Product> bySku(String sku) {
-            try (var c = db.conn();
-                 var ps = c.prepareStatement("""
-                         SELECT sku,name,category,specs,image_url,detail_url
-                         FROM product WHERE sku=? AND status='ONSALE'""")) {
-                ps.setString(1, sku);
-                try (var rs = ps.executeQuery()) {
-                    return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-                }
-            } catch (SQLException e) {
-                return Optional.empty();
-            }
+            ProductEntity e = products.selectOnSaleBySku(sku);
+            return e == null ? Optional.empty() : Optional.of(toProductDomain(e));
         }
 
         @Override
         public List<Product> search(String keyword, int limit) {
-            String k = keyword == null ? "" : keyword.trim();
-            String sql = """
-                    SELECT sku,name,category,specs,image_url,detail_url FROM product
-                    WHERE status='ONSALE'
-                      AND (?='' OR name ILIKE '%'||?||'%' OR category ILIKE '%'||?||'%'
-                           OR specs::text ILIKE '%'||?||'%' OR sku ILIKE ?)
-                    ORDER BY sku LIMIT ?""";
-            var out = new ArrayList<Product>();
-            try (var c = db.conn(); var ps = c.prepareStatement(sql)) {
-                ps.setString(1, k);
-                ps.setString(2, k);
-                ps.setString(3, k);
-                ps.setString(4, k);
-                ps.setString(5, "%" + k + "%");
-                ps.setInt(6, Math.max(1, limit));
-                try (var rs = ps.executeQuery()) {
-                    while (rs.next()) out.add(map(rs));
-                }
-            } catch (SQLException ignored) {
-            }
-            return out;
+            return products.searchOnSale(keyword == null ? "" : keyword.trim(),
+                    Math.max(1, limit)).stream().map(Products::toProductDomain).toList();
         }
 
-        private static Product map(java.sql.ResultSet rs) throws SQLException {
+        private static Product toProductDomain(ProductEntity e) {
             LinkedHashMap<String, String> specs = new LinkedHashMap<>();
             try {
-                Json.MAPPER.readValue(rs.getString("specs"),
-                        new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {})
+                Json.MAPPER.readValue(e.getSpecs(),
+                        new TypeReference<Map<String, Object>>() {})
                         .forEach((k, v) -> specs.put(k, String.valueOf(v)));
             } catch (Exception ignoreJsonBroken) {
                 // 规格列损坏视为空，主字段仍可返回
             }
-            return new Product(rs.getString("sku"), rs.getString("name"), rs.getString("category"),
-                    rs.getString("image_url"), rs.getString("detail_url"), specs);
+            return new Product(e.getSku(), e.getName(), e.getCategory(),
+                    e.getImageUrl(), e.getDetailUrl(), specs);
         }
     }
 
@@ -118,53 +88,28 @@ public final class PgCatalogRepositories {
 
     public static final class Docs implements SupportDocRepository {
 
-        private final PgDatabase db;
+        private final SupportDocMapper docs;
 
-        public Docs(PgDatabase db) {
-            this.db = db;
+        public Docs(SupportDocMapper docs) {
+            this.docs = docs;
         }
 
         @Override
         public Optional<SupportDoc> byId(String docId) {
-            try (var c = db.conn();
-                 var ps = c.prepareStatement("""
-                         SELECT doc_id,title,doc_type,version,format,size_label,download_url
-                         FROM support_doc WHERE doc_id=? AND status='PUBLISHED'""")) {
-                ps.setString(1, docId);
-                try (var rs = ps.executeQuery()) {
-                    return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-                }
-            } catch (SQLException e) {
-                return Optional.empty();
-            }
+            SupportDocEntity e = docs.selectPublishedById(docId);
+            return e == null ? Optional.empty() : Optional.of(toDomain(e));
         }
 
         @Override
         public List<SupportDoc> search(String keyword, int limit) {
-            String k = keyword == null ? "" : keyword.trim();
-            var out = new ArrayList<SupportDoc>();
-            try (var c = db.conn();
-                 var ps = c.prepareStatement("""
-                         SELECT doc_id,title,doc_type,version,format,size_label,download_url
-                         FROM support_doc WHERE status='PUBLISHED'
-                           AND (?='' OR title ILIKE '%'||?||'%')
-                         ORDER BY doc_id LIMIT ?""")) {
-                ps.setString(1, k);
-                ps.setString(2, k);
-                ps.setInt(3, Math.max(1, limit));
-                try (var rs = ps.executeQuery()) {
-                    while (rs.next()) out.add(map(rs));
-                }
-            } catch (SQLException ignored) {
-            }
-            return out;
+            return docs.searchPublished(keyword == null ? "" : keyword.trim(),
+                    Math.max(1, limit)).stream().map(Docs::toDomain).toList();
         }
 
-        private static SupportDoc map(java.sql.ResultSet rs) throws SQLException {
-            return new SupportDoc(rs.getString("doc_id"), rs.getString("title"),
-                    SupportDoc.DocType.valueOf(rs.getString("doc_type")),
-                    rs.getString("version"), rs.getString("download_url"),
-                    rs.getString("format"), rs.getString("size_label"));
+        private static SupportDoc toDomain(SupportDocEntity e) {
+            return new SupportDoc(e.getDocId(), e.getTitle(),
+                    SupportDoc.DocType.valueOf(e.getDocType()),
+                    e.getVersion(), e.getDownloadUrl(), e.getFormat(), e.getSizeLabel());
         }
     }
 }

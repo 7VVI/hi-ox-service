@@ -35,11 +35,13 @@ public class AdminController {
     private final ChunkStore kbChunks;
     private final IngestService ingest;
     private final com.hiox.storage.oss.ObjectStorage storage;
+    private final com.hiox.server.service.FaqIngestService faqIngest;
 
     public AdminController(ExtensionRegistry registry, ToolRegistry tools,
                            ChatModelClient modelChain, AsrDispatcher asr,
                            ChunkStore kbChunks, IngestService ingest,
-                           com.hiox.storage.oss.ObjectStorage storage) {
+                           com.hiox.storage.oss.ObjectStorage storage,
+                           com.hiox.server.service.FaqIngestService faqIngest) {
         this.registry = registry;
         this.tools = tools;
         this.modelChain = modelChain;
@@ -47,6 +49,13 @@ public class AdminController {
         this.kbChunks = kbChunks;
         this.ingest = ingest;
         this.storage = storage;
+        this.faqIngest = faqIngest;
+    }
+
+    /** 手动重灌 FAQ 知识库（docs/faq 全量 docx，按 source 幂等覆盖）。 */
+    @PostMapping("/faq/reingest")
+    public Map<String, Object> reingestFaq() {
+        return Map.of("status", "started", "counts", faqIngest.ingestAll());
     }
 
     @GetMapping("/plugins")

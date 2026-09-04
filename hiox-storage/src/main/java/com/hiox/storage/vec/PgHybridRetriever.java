@@ -3,7 +3,7 @@ package com.hiox.storage.vec;
 import com.hiox.agent.retrieve.RetrievedChunk;
 import com.hiox.common.spi.Capability;
 import com.hiox.model.embed.EmbeddingClient;
-import com.hiox.rag.LexicalHybridRetriever;
+import com.hiox.rag.Tokenizers;
 import com.hiox.storage.pg.PgDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,7 +102,7 @@ public final class PgHybridRetriever implements com.hiox.agent.retrieve.Retrieve
     private Map<String, Double> keywordLane(String query, int k, long deadlineNanos) {
         var out = new HashMap<String, Double>();
         if (System.nanoTime() > deadlineNanos) return out;
-        String tokens = String.join(" ", LexicalHybridRetriever.tokenize(query));
+        String tokens = String.join(" ", Tokenizers.tokenize(query));
         if (tokens.isBlank()) return out;
         String sql = """
                 SELECT document_id,title,page_no,content,
