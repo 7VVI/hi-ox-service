@@ -53,7 +53,8 @@ public class ConsoleKbDocumentServiceImpl implements ConsoleKbDocumentService {
             kbChunks.all().forEach(c -> counts.merge(c.docId(), 1, Integer::sum));
             return counts.entrySet().stream()
                     .map(e -> new KbDocVO(e.getKey(), kbChunks.titleOf(e.getKey()).orElse(""),
-                            null, null, e.getValue(), SliceMode.AUTO.name(), null))
+                            null, null, null, null, e.getValue(), SliceMode.AUTO.name(),
+                            "READY", 0, null))
                     .sorted((a, b) -> Integer.compare(b.chunks(), a.chunks()))
                     .toList();
         }

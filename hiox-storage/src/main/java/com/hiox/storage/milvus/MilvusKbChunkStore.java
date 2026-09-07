@@ -215,7 +215,7 @@ public final class MilvusKbChunkStore {
             Chunk ch = chunkList.get(i);
             docIdCol.add(ch.docId());
             titleCol.add(clamp(ch.title(), 512));
-            pageNoCol.add(ch.pageNo() <= 0 ? 0 : ch.pageNo());
+            pageNoCol.add((long) (ch.pageNo() <= 0 ? 0 : ch.pageNo())); // Int64 字段 SDK 严格要求 Long，Integer 会拒绝
             contentCol.add(clamp(ch.text(), MAX_CONTENT_CHARS));
             embeddingCol.add(toFloats(vectors.get(i)));
         }

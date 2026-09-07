@@ -8,6 +8,7 @@
 <script src="https://cdn.tailwindcss.com"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <script>
 tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d9','app-bg':'#f0f2f5',sidebar:'#001529'},fontFamily:{sans:['Inter','Noto Sans SC','PingFang SC','Microsoft YaHei','sans-serif']}}}}
 </script>
@@ -31,12 +32,12 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
 .table-wrap tr:hover td{background:#fafcff}
 .toolbar-icon-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d9d9d9;border-radius:6px;background:#fff;color:#595959;cursor:pointer;transition:.2s}
 .toolbar-icon-btn:hover{border-color:#1677ff;color:#1677ff;background:#e6f4ff}
-.btn-primary{height:32px;padding:0 16px;background:#1677ff;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s}
+.btn-primary{height:32px;padding:0 16px;background:#1677ff;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s;white-space:nowrap}
 .btn-primary:hover{background:#4096ff}
 .btn-primary:disabled{background:#a8c6ff;cursor:not-allowed}
-.btn-ghost{height:32px;padding:0 12px;background:#fff;border:1px solid #d9d9d9;border-radius:6px;font-size:13px;color:#595959;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s}
+.btn-ghost{height:32px;padding:0 12px;background:#fff;border:1px solid #d9d9d9;border-radius:6px;font-size:13px;color:#595959;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s;white-space:nowrap}
 .btn-ghost:hover{border-color:#1677ff;color:#1677ff}
-.btn-danger-mini{height:26px;padding:0 10px;background:#fff;border:1px solid #ffccc7;border-radius:5px;font-size:12px;color:#ff4d4f;display:inline-flex;align-items:center;gap:4px;cursor:pointer;transition:.2s}
+.btn-danger-mini{height:26px;padding:0 10px;background:#fff;border:1px solid #ffccc7;border-radius:5px;font-size:12px;color:#ff4d4f;display:inline-flex;align-items:center;gap:4px;cursor:pointer;transition:.2s;white-space:nowrap}
 .btn-danger-mini:hover{background:#ff4d4f;color:#fff}
 .text-input{height:32px;padding:0 10px;background:#f5f5f5;border:1px solid transparent;border-radius:6px;font-size:13px;outline:none;transition:.2s}
 .text-input:focus{background:#fff;border-color:#1677ff;box-shadow:0 0 0 3px #e6f4ff}
@@ -44,6 +45,29 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
 .form-area{width:100%;padding:8px 10px;background:#fafafa;border:1px solid #d9d9d9;border-radius:8px;font-size:13px;outline:none;transition:.2s;line-height:1.6}
 .form-area:focus{background:#fff;border-color:#1677ff;box-shadow:0 0 0 3px #e6f4ff}
 .stat-card{background:#fff;border:1px solid #f0f0f0;border-radius:12px;padding:18px}
+/* ===== 原型风格扩展（参考 336 设计稿） ===== */
+.shadow-card{box-shadow:0 1px 2px rgba(16,24,40,.04),0 10px 24px -14px rgba(16,24,40,.18)}
+.card-r{background:#fff;border:1px solid rgba(226,232,240,.8);border-radius:16px;box-shadow:0 1px 2px rgba(16,24,40,.04),0 10px 24px -14px rgba(16,24,40,.18)}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:3px 9px;border-radius:999px;font-weight:500;white-space:nowrap}
+.pill-green{background:#ecfdf5;color:#059669}
+.pill-amber{background:#fffbeb;color:#d97706}
+.pill-red{background:#fef2f2;color:#dc2626}
+.pill-blue{background:#eff6ff;color:#2563eb}
+.pill-slate{background:#f1f5f9;color:#64748b}
+.pill-violet{background:#f5f3ff;color:#7c3aed}
+.sw{position:relative;display:inline-block;width:38px;height:21px;flex:none}
+.sw input{opacity:0;width:0;height:0}
+.sw i{position:absolute;inset:0;background:#cbd5e1;border-radius:999px;transition:.2s;cursor:pointer}
+.sw i::after{content:'';position:absolute;left:2px;top:2px;width:17px;height:17px;background:#fff;border-radius:50%;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.sw input:checked + i{background:linear-gradient(90deg,#3b82f6,#6366f1)}
+.sw input:checked + i::after{transform:translateX(17px)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.anim-up{animation:fadeUp .25s ease-out both}
+/* 列表刷新时的加载态：变暗 + 不可交互 */
+.table-wrap{transition:opacity .15s}
+.tbl-loading{opacity:.45;pointer-events:none}
+@keyframes barIn{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.anim-bar{transform-origin:left;animation:barIn .6s cubic-bezier(.4,0,.2,1) both}
 .toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #f0f0f0;box-shadow:0 6px 16px rgba(0,0,0,.12);border-radius:8px;padding:12px 16px;display:flex;align-items:center;gap:10px;z-index:5000;min-width:280px;animation:slideDown .3s ease;font-size:13px}
 @keyframes slideDown{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
 .modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:4000;display:flex;align-items:center;justify-content:center}
@@ -62,7 +86,7 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
 #sidebar.is-collapsed + main .top-breadcrumb{display:none !important}
 </style>
 </head>
-<body class="bg-[#f0f2f5] text-[#1f2329] antialiased">
+<body class="bg-[#f4f6fb] text-[#1f2329] antialiased">
 <div class="h-screen flex overflow-hidden">
 
   <!-- ======= 左侧菜单（纯菜单，无分组文字/无顶部栏） ======= -->
@@ -77,16 +101,16 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
     <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-1" id="sideNav">
       <a href="#" data-view="overview" onclick="switchView('overview');return false"
          class="nav-item nav-active flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
-        <i data-lucide="layout-dashboard" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">概览</span></a>
+        <i data-lucide="layout-dashboard" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">数据概览</span></a>
       <a href="#" data-view="conversations" onclick="switchView('conversations');return false"
          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
         <i data-lucide="messages-square" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">对话审计</span></a>
       <a href="#" data-view="faq" onclick="switchView('faq');return false"
          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
-        <i data-lucide="help-circle" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">FAQ 管理</span></a>
+        <i data-lucide="help-circle" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">问答管理</span></a>
       <a href="#" data-view="kb" onclick="switchView('kb');return false"
          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
-        <i data-lucide="book-open" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">知识库</span></a>
+        <i data-lucide="book-open" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">知识中心</span></a>
       <a href="#" data-view="models" onclick="switchView('models');return false"
          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
         <i data-lucide="cpu" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">模型管理</span></a>
@@ -105,194 +129,258 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
       <div class="top-breadcrumb flex items-center gap-1.5 text-[13px] min-w-0">
         <span class="text-[#8c8c8c]">运营后台</span>
         <span class="text-[#d9d9d9]">/</span>
-        <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">概览</span>
-      </div>
-      <div class="ml-auto flex items-center gap-1.5 text-[11px] text-[#8c8c8c]">
-        <span class="w-2 h-2 rounded-full bg-[#52c41a]"></span> 服务运行中
+        <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">数据概览</span>
       </div>
     </header>
 
     <!-- 概览 -->
-    <div id="view-overview" class="flex-1 flex flex-col overflow-y-auto p-5">
-      <h1 class="text-[18px] font-bold mb-1">概览</h1>
-      <p class="text-xs text-[#8c8c8c] mb-4">会话、FAQ 与知识库的实时规模</p>
+    <div id="view-overview" class="flex-1 flex flex-col overflow-y-auto p-6">
+      <div class="space-y-5">
+        <!-- 指标卡：原型风格（值 + 彩色图标块 + 状态 pill） -->
+        <div class="grid grid-cols-2 xl:grid-cols-4 gap-5">
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">知识库总数</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="statLibs">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i data-lucide="book-open" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-green"><i data-lucide="trending-up" class="w-3 h-3"></i>持续运营中</span>
+              <span class="text-slate-400" id="statLibsSub">—</span>
+            </div>
+          </div>
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">文档总数</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="statKbDocs">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center"><i data-lucide="file-text" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-blue"><i data-lucide="database" class="w-3 h-3"></i>MySQL</span>
+              <span class="text-slate-400">文档元数据实时统计</span>
+            </div>
+          </div>
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">切片总数</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="statKbChunks">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center"><i data-lucide="layers" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-violet"><i data-lucide="sparkles" class="w-3 h-3"></i>Milvus</span>
+              <span class="text-slate-400">向量检索 · 全文双路召回</span>
+            </div>
+          </div>
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">会话总数</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="statConversations">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="messages-square" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span id="statPgBadge" class="pill pill-slate">检测中</span>
+              <span class="text-slate-400">对话持久化 · MySQL</span>
+            </div>
+          </div>
+        </div>
 
-      <!-- 指标卡：图标块 + 指标 + 底部状态行 -->
-      <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
-        <div class="stat-card">
-          <div class="flex items-start justify-between">
-            <div class="w-10 h-10 rounded-xl bg-[#e6f7ff] flex items-center justify-center text-[#1677ff]"><i data-lucide="messages-square" class="w-5 h-5"></i></div>
-            <span id="statPgBadge" class="text-[11px] px-2 py-0.5 rounded-full border bg-[#f4f4f5] text-[#8c8c8c] border-[#e4e7ed]">检测中</span>
-          </div>
-          <div class="text-xs text-[#8c8c8c] mt-3">会话总数</div>
-          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statConversations">-</div>
-          <div class="text-[11px] text-[#bfbfbf] mt-2">对话持久化 · PostgreSQL</div>
+        <!-- 图表行：对话趋势 + 知识库文档分布 -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+          <section class="xl:col-span-2 card-r p-5">
+            <div class="flex items-center justify-between mb-1">
+              <div><h3 class="text-[14px] font-bold text-slate-800">近 14 天会话趋势</h3>
+                <p class="text-[11px] text-slate-400 mt-1">按会话创建日聚合（最近会话采样）</p></div>
+              <span class="pill pill-blue"><i data-lucide="activity" class="w-3 h-3"></i>实时</span>
+            </div>
+            <div id="cvTrend" class="w-full" style="height:230px"></div>
+          </section>
+          <section class="card-r p-5">
+            <h3 class="text-[14px] font-bold text-slate-800">知识库文档分布</h3>
+            <p class="text-[11px] text-slate-400 mt-1 mb-2">各知识库收录文档数量</p>
+            <div id="cvDonut" class="w-full" style="height:190px"></div>
+            <div id="donutLegend" class="mt-3 space-y-2"></div>
+          </section>
         </div>
-        <div class="stat-card">
-          <div class="flex items-start justify-between">
-            <div class="w-10 h-10 rounded-xl bg-[#e6fffb] flex items-center justify-center text-[#13c2c2]"><i data-lucide="help-circle" class="w-5 h-5"></i></div>
-            <span id="statFaqBadge" class="text-[11px] px-2 py-0.5 rounded-full border bg-[#f4f4f5] text-[#8c8c8c] border-[#e4e7ed]">检测中</span>
-          </div>
-          <div class="text-xs text-[#8c8c8c] mt-3">FAQ 问答对</div>
-          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statFaq">-</div>
-          <div class="text-[11px] text-[#bfbfbf] mt-2">向量检索 · Milvus</div>
-        </div>
-        <div class="stat-card">
-          <div class="flex items-start justify-between">
-            <div class="w-10 h-10 rounded-xl bg-[#f9f0ff] flex items-center justify-center text-[#722ed1]"><i data-lucide="book-open" class="w-5 h-5"></i></div>
-          </div>
-          <div class="text-xs text-[#8c8c8c] mt-3">知识库文档</div>
-          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statKbDocs">-</div>
-          <div class="text-[11px] text-[#bfbfbf] mt-2">解析入库 · pgvector</div>
-        </div>
-        <div class="stat-card">
-          <div class="flex items-start justify-between">
-            <div class="w-10 h-10 rounded-xl bg-[#fff7e6] flex items-center justify-center text-[#fa8c16]"><i data-lucide="layers" class="w-5 h-5"></i></div>
-          </div>
-          <div class="text-xs text-[#8c8c8c] mt-3">知识库分块</div>
-          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statKbChunks">-</div>
-          <div class="text-[11px] text-[#bfbfbf] mt-2">混合检索池 · 全文 + 向量</div>
-        </div>
-      </div>
 
-      <!-- 第二行：系统状态 + 快捷操作 -->
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mt-4">
-        <div class="stat-card xl:col-span-2">
-          <div class="font-bold text-[14px] mb-3">系统状态</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5" id="statusGrid">
-            <div class="flex items-center gap-2.5 text-[13px]">
-              <span id="dotPg" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
-              <span class="text-[#595959] w-[88px] flex-shrink-0">对话存储</span>
-              <span class="text-[#8c8c8c] text-xs" id="statusPg">检测中…</span>
+        <!-- 最近动态 + 右列（助手卡 / FAQ / 系统状态） -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+          <section class="xl:col-span-2 card-r p-5">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="text-[14px] font-bold text-slate-800">最近会话动态</h3>
+              <button class="text-[12px] text-slate-400 hover:text-indigo-600" onclick="switchView('conversations')">查看全部</button>
             </div>
-            <div class="flex items-center gap-2.5 text-[13px]">
-              <span id="dotMilvus" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
-              <span class="text-[#595959] w-[88px] flex-shrink-0">FAQ 检索</span>
-              <span class="text-[#8c8c8c] text-xs" id="statusMilvus">检测中…</span>
+            <div id="ovActivity" class="space-y-0"><p class="text-[13px] text-slate-400 py-6 text-center">加载中…</p></div>
+          </section>
+
+          <div class="space-y-5">
+            <section class="relative rounded-2xl overflow-hidden p-5 text-white" style="background:linear-gradient(135deg,#4f46e5,#2563eb 60%,#0ea5e9)">
+              <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center shrink-0"><i data-lucide="bot" class="w-7 h-7"></i></div>
+                <div>
+                  <h3 class="text-[15px] font-bold">小达助手</h3>
+                  <p class="text-[11.5px] text-white/75 mt-1 leading-relaxed">帮你巡检知识库与模型、<br/>维护 FAQ 与知识文档</p>
+                </div>
+              </div>
+              <div class="mt-4 grid grid-cols-2 gap-2">
+                <button class="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-[12px] font-medium transition" onclick="switchView('kb');setTimeout(()=>document.getElementById('kbFile').click(),150)">上传文档</button>
+                <button class="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-[12px] font-medium transition" onclick="switchView('faq');setTimeout(openFaqModal,150)">新建 FAQ</button>
+                <button class="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-[12px] font-medium transition" onclick="switchView('models');setTimeout(()=>openModelModal('CHAT'),150)">接入模型</button>
+                <button class="h-9 rounded-xl bg-white/15 hover:bg-white/25 text-[12px] font-medium transition" onclick="loadOverview()">一键巡检</button>
+              </div>
+            </section>
+
+            <section class="card-r p-5">
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-[14px] font-bold text-slate-800">最新 FAQ</h3>
+                <button class="text-[12px] text-slate-400 hover:text-indigo-600" onclick="switchView('faq')">全部</button>
+              </div>
+              <div id="ovHotFaq" class="space-y-3"><p class="text-[12px] text-slate-400">加载中…</p></div>
+            </section>
+
+            <div class="stat-card">
+              <div class="font-bold text-[14px] mb-3">系统状态</div>
+              <div class="grid grid-cols-1 gap-y-2.5" id="statusGrid">
+                <div class="flex items-center gap-2.5 text-[13px]">
+                  <span id="dotPg" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+                  <span class="text-[#595959] w-[88px] flex-shrink-0">对话存储</span>
+                  <span class="text-[#8c8c8c] text-xs" id="statusPg">检测中…</span>
+                </div>
+                <div class="flex items-center gap-2.5 text-[13px]">
+                  <span id="dotMilvus" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+                  <span class="text-[#595959] w-[88px] flex-shrink-0">FAQ 检索</span>
+                  <span class="text-[#8c8c8c] text-xs" id="statusMilvus">检测中…</span>
+                </div>
+                <div class="flex items-center gap-2.5 text-[13px]">
+                  <span id="dotKb" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+                  <span class="text-[#595959] w-[88px] flex-shrink-0">知识库</span>
+                  <span class="text-[#8c8c8c] text-xs" id="statusKb">检测中…</span>
+                </div>
+                <div class="flex items-center gap-2.5 text-[13px]">
+                  <span id="dotModel" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+                  <span class="text-[#595959] w-[88px] flex-shrink-0">主模型</span>
+                  <span class="text-[#8c8c8c] text-xs" id="statusModel">检测中…</span>
+                </div>
+              </div>
             </div>
-            <div class="flex items-center gap-2.5 text-[13px]">
-              <span id="dotKb" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
-              <span class="text-[#595959] w-[88px] flex-shrink-0">知识库</span>
-              <span class="text-[#8c8c8c] text-xs" id="statusKb">检测中…</span>
-            </div>
-            <div class="flex items-center gap-2.5 text-[13px]">
-              <span id="dotModel" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
-              <span class="text-[#595959] w-[88px] flex-shrink-0">主模型</span>
-              <span class="text-[#8c8c8c] text-xs" id="statusModel">检测中…</span>
-            </div>
-          </div>
-        </div>
-        <div class="stat-card">
-          <div class="font-bold text-[14px] mb-3">快捷操作</div>
-          <div class="grid grid-cols-2 gap-3">
-            <button onclick="switchView('conversations')" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#1677ff] hover:bg-[#e6f4ff] transition text-left">
-              <div class="w-9 h-9 rounded-lg bg-[#e6f7ff] flex items-center justify-center text-[#1677ff] flex-shrink-0"><i data-lucide="messages-square" class="w-4 h-4"></i></div>
-              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">审计</div><div class="font-bold text-[13px]">对话记录</div></div>
-            </button>
-            <button onclick="switchView('faq');setTimeout(openFaqModal,150)" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#13c2c2] hover:bg-[#e6fffb] transition text-left">
-              <div class="w-9 h-9 rounded-lg bg-[#e6fffb] flex items-center justify-center text-[#13c2c2] flex-shrink-0"><i data-lucide="plus" class="w-4 h-4"></i></div>
-              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">新增</div><div class="font-bold text-[13px]">FAQ 问答</div></div>
-            </button>
-            <button onclick="switchView('kb');setTimeout(()=>document.getElementById('kbFile').click(),150)" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#722ed1] hover:bg-[#f9f0ff] transition text-left">
-              <div class="w-9 h-9 rounded-lg bg-[#f9f0ff] flex items-center justify-center text-[#722ed1] flex-shrink-0"><i data-lucide="upload" class="w-4 h-4"></i></div>
-              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">上传</div><div class="font-bold text-[13px]">知识文档</div></div>
-            </button>
-            <button onclick="switchView('kb')" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#fa8c16] hover:bg-[#fff7e6] transition text-left">
-              <div class="w-9 h-9 rounded-lg bg-[#fff7e6] flex items-center justify-center text-[#fa8c16] flex-shrink-0"><i data-lucide="book-open" class="w-4 h-4"></i></div>
-              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">管理</div><div class="font-bold text-[13px]">知识库</div></div>
-            </button>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 对话审计 -->
-    <div id="view-conversations" class="hidden flex-1 flex flex-col overflow-hidden">
-      <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
-            <h1 class="text-[18px] font-bold">对话审计</h1>
-            <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="convTotal">-</span> 条</span>
+    <div id="view-conversations" class="hidden flex-1 flex flex-col overflow-y-auto p-6">
+      <div class="card-r flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100">
+          <h1 class="text-[16px] font-bold text-slate-800">对话审计</h1>
+          <span class="pill pill-blue">共 <span id="convTotal">-</span> 条</span>
+          <div class="ml-auto flex items-center gap-2">
+            <div class="relative w-[280px]">
+              <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
+              <input id="convSearch" onkeydown="if(event.key==='Enter')loadConversations(1)" type="text" placeholder="搜索会话 ID / 标题 / 用户"
+                     class="text-input w-full pl-9">
+            </div>
+            <button class="btn-ghost" onclick="loadConversations(1)"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
+            <button class="btn-ghost" onclick="resetConvSearch()">重置</button>
+            <div class="flex items-center gap-1.5">
+              <button id="convPrev" class="toolbar-icon-btn" title="上一页" onclick="if(convPage>1)loadConversations(convPage-1)"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+              <span class="text-xs text-[#8c8c8c]">第 <b id="convPage">1</b> 页</span>
+              <button id="convNext" class="toolbar-icon-btn" title="下一页" onclick="if(convHasMore)loadConversations(convPage+1)"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+            </div>
           </div>
-          <span class="text-xs text-[#8c8c8c]">点击会话查看完整对话内容</span>
         </div>
-      </div>
-      <div class="bg-white px-5 py-2.5 border-b border-[#f0f0f0] flex items-center gap-2">
-        <div class="relative w-[320px]">
-          <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
-          <input id="convSearch" onkeydown="if(event.key==='Enter')loadConversations(1)" type="text" placeholder="搜索会话 ID / 标题 / 用户"
-                 class="text-input w-full pl-9">
-        </div>
-        <button class="btn-ghost" onclick="loadConversations(1)"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
-        <div class="ml-auto flex items-center gap-2">
-          <button class="toolbar-icon-btn" title="上一页" onclick="loadConversations(convPage-1)"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
-          <span class="text-xs text-[#8c8c8c]">第 <b id="convPage">1</b> 页</span>
-          <button class="toolbar-icon-btn" title="下一页" onclick="loadConversations(convPage+1)"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
-        </div>
-      </div>
-      <div class="flex-1 overflow-y-auto bg-white mx-0">
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th><th style="width:120px">操作</th>
-            </tr></thead>
-            <tbody id="convTbody"></tbody>
-          </table>
-          <div id="convEmpty" class="empty-tip hidden">暂无会话数据</div>
+        <div class="flex-1 overflow-y-auto">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th><th style="width:120px">操作</th>
+              </tr></thead>
+              <tbody id="convTbody"></tbody>
+            </table>
+            <div id="convEmpty" class="empty-tip hidden">暂无会话数据</div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- FAQ 管理 -->
-    <div id="view-faq" class="hidden flex-1 flex flex-col overflow-hidden">
-      <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex items-center gap-3">
-            <h1 class="text-[18px] font-bold">FAQ 管理</h1>
-            <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="faqTotal">-</span> 条</span>
-          </div>
-          <div class="flex items-center gap-2">
-            <button class="btn-ghost" onclick="reingestFaq()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 从文档重灌</button>
+    <div id="view-faq" class="hidden flex-1 flex flex-col overflow-y-auto p-6">
+      <div id="faqUnavailable" class="hidden mb-4 bg-[#fffbe6] border border-[#ffe58f] text-[#8c6c00] text-[13px] rounded-xl px-4 py-2.5 flex items-center gap-2 shrink-0">
+        <i data-lucide="alert-triangle" class="w-4 h-4"></i> Milvus 或嵌入服务未配置，FAQ 功能不可用
+      </div>
+      <div class="card-r flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100">
+          <h1 class="text-[16px] font-bold text-slate-800">问答管理</h1>
+          <span class="pill pill-blue">共 <span id="faqTotal">-</span> 条</span>
+          <div class="ml-auto flex items-center gap-2">
+            <div class="relative w-[280px]">
+              <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
+              <input id="faqSearch" onkeydown="if(event.key==='Enter')loadFaq()" type="text" placeholder="搜索问题 / 答案"
+                     class="text-input w-full pl-9">
+            </div>
+            <button class="btn-ghost" onclick="loadFaq()"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
+            <button class="btn-ghost" onclick="resetFaqSearch()">重置</button>
+            <input type="file" id="faqImportFile" class="hidden" accept=".doc,.docx,.md,.txt" onchange="importFaq(this.files)">
+            <button class="btn-ghost" onclick="document.getElementById('faqImportFile').click()"><i data-lucide="file-up" class="w-3.5 h-3.5"></i> 导入</button>
             <button class="btn-primary" onclick="openFaqModal()"><i data-lucide="plus" class="w-4 h-4"></i> 新建问答</button>
           </div>
         </div>
-        <div class="text-xs text-[#8c8c8c] mt-1">手工新增的条目来源标记为 manual；重灌只覆盖文档解析条目，不影响手工数据</div>
-      </div>
-      <div id="faqUnavailable" class="hidden mx-5 mt-3 bg-[#fffbe6] border border-[#ffe58f] text-[#8c6c00] text-[13px] rounded-lg px-4 py-2.5 flex items-center gap-2">
-        <i data-lucide="alert-triangle" class="w-4 h-4"></i> Milvus 或嵌入服务未配置，FAQ 功能不可用
-      </div>
-      <div class="bg-white px-5 py-2.5 border-b border-[#f0f0f0] flex items-center gap-2">
-        <div class="relative w-[320px]">
-          <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
-          <input id="faqSearch" onkeydown="if(event.key==='Enter')loadFaq()" type="text" placeholder="搜索问题 / 答案"
-                 class="text-input w-full pl-9">
-        </div>
-        <button class="btn-ghost" onclick="loadFaq()"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
-      </div>
-      <div class="flex-1 overflow-y-auto bg-white">
-        <div class="table-wrap">
-          <table>
-            <thead><tr>
-              <th style="width:30%">问题</th><th style="width:34%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
-            </tr></thead>
-            <tbody id="faqTbody"></tbody>
-          </table>
-          <div id="faqEmpty" class="empty-tip hidden">暂无 FAQ 数据</div>
+        <div class="flex-1 overflow-y-auto">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th style="width:30%">问题</th><th style="width:34%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
+              </tr></thead>
+              <tbody id="faqTbody"></tbody>
+            </table>
+            <div id="faqEmpty" class="empty-tip hidden">暂无 FAQ 数据</div>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- 知识库 -->
-    <div id="view-kb" class="hidden flex-1 flex flex-col overflow-hidden">
+    <div id="view-kb" class="hidden flex-1 flex flex-col overflow-y-auto">
       <!-- 库列表态 -->
-      <div id="kbListPane" class="flex-1 flex flex-col overflow-hidden">
-        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
-          <div class="flex items-center justify-between gap-4">
+      <div id="kbListPane" class="flex-1 flex flex-col overflow-hidden p-6 space-y-5">
+        <!-- 原型风格渐变横幅 -->
+        <div class="rounded-2xl overflow-hidden px-7 py-6 flex items-center justify-between shrink-0" style="background:linear-gradient(105deg,#eef2ff,#e8ecfd 45%,#dde8fd)">
+          <div>
             <div class="flex items-center gap-3">
-              <h1 class="text-[18px] font-bold">知识库</h1>
-              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="kbLibTotal">-</span> 个</span>
+              <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-300/60"><i data-lucide="folder" class="w-5 h-5 text-white"></i></div>
+              <div>
+                <h2 class="text-[17px] font-bold text-slate-800">知识中心</h2>
+                <p class="text-[12.5px] text-slate-500 mt-0.5">先创建知识库，在其中上传文档，每个文档可单独设置切片策略</p>
+              </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="mt-4 flex flex-wrap gap-3">
+                <div class="flex items-center gap-2.5 bg-white/70 rounded-xl px-3 py-2">
+                  <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-indigo-500 shadow-sm"><i data-lucide="file-text" class="w-4 h-4"></i></div>
+                  <div class="leading-tight"><div class="text-[12.5px] font-bold text-slate-700">支持多种文件格式</div><div class="text-[10.5px] text-slate-400 mt-0.5">PDF / Word / Excel / TXT</div></div>
+                </div>
+                <div class="flex items-center gap-2.5 bg-white/70 rounded-xl px-3 py-2">
+                  <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-indigo-500 shadow-sm"><i data-lucide="shuffle" class="w-4 h-4"></i></div>
+                  <div class="leading-tight"><div class="text-[12.5px] font-bold text-slate-700">智能切片处理</div><div class="text-[10.5px] text-slate-400 mt-0.5">支持自定义切片策略</div></div>
+                </div>
+                <div class="flex items-center gap-2.5 bg-white/70 rounded-xl px-3 py-2">
+                  <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-indigo-500 shadow-sm"><i data-lucide="layers" class="w-4 h-4"></i></div>
+                  <div class="leading-tight"><div class="text-[12.5px] font-bold text-slate-700">向量化检索</div><div class="text-[10.5px] text-slate-400 mt-0.5">提升内容检索效率</div></div>
+                </div>
+            </div>
+          </div>
+          <div class="hidden lg:block text-right">
+            <div class="text-[12px] text-slate-500">当前共有</div>
+            <div class="text-[34px] font-bold text-indigo-600 leading-tight" id="kbHeroTotal">0</div>
+            <div class="text-[12px] text-slate-500">个知识库 · <span id="kbHeroChunks">0</span> 切片</div>
+          </div>
+        </div>
+
+        <div class="card-r flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-[#f0f0f0]">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[16px] font-bold text-slate-800">全部知识库</h1>
+              <span class="pill pill-blue">共 <span id="kbLibTotal">-</span> 个</span>
+            </div>
+            <div class="ml-auto flex items-center gap-2">
               <div class="relative w-[240px]">
                 <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
                 <input id="kbLibSearch" oninput="renderKbLibs()" type="text" placeholder="搜索知识库名称 / 描述"
@@ -304,12 +392,10 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
               </div>
               <button class="btn-primary" onclick="openLibModal()"><i data-lucide="plus" class="w-4 h-4"></i> 新建知识库</button>
             </div>
-          </div>
-          <div class="text-xs text-[#8c8c8c] mt-1">先创建知识库，再在库中上传文档；每个文档可单独设置切片策略</div>
         </div>
         <!-- 卡片视图（默认） -->
         <div id="kbLibCards" class="flex-1 overflow-y-auto p-5">
-          <div id="kbLibCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+          <div id="kbLibCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5"></div>
           <div id="kbLibEmpty" class="empty-tip hidden">还没有知识库，点击右上角「新建知识库」创建</div>
         </div>
         <!-- 列表视图 -->
@@ -317,71 +403,178 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
           <div class="table-wrap">
             <table>
               <thead><tr>
-                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>创建时间</th><th style="width:200px">操作</th>
+                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>创建时间</th><th style="width:250px">操作</th>
               </tr></thead>
               <tbody id="kbLibTbody"></tbody>
             </table>
           </div>
         </div>
+        </div>
       </div>
       <!-- 库内文档态 -->
-      <div id="kbDocsPane" class="hidden flex-1 flex flex-col overflow-hidden">
-        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
-          <div class="flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3 min-w-0">
-              <button class="toolbar-icon-btn" title="返回知识库列表" onclick="kbBackToList()"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
-              <h1 class="text-[18px] font-bold truncate" id="kbDocsTitle">知识库</h1>
-              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full whitespace-nowrap"><span id="kbDocTotal">-</span> 文档 / <span id="kbChunkTotal">-</span> 分块</span>
+      <div id="kbDocsPane" class="hidden flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
+        <button class="inline-flex items-center gap-2 text-[13px] text-slate-500 hover:text-indigo-600 w-fit" onclick="kbBackToList()">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>返回知识库列表
+        </button>
+
+        <!-- 库信息卡（对照 336 原型详情头） -->
+        <div class="card-r p-6 flex flex-wrap items-center gap-5 shrink-0">
+          <div class="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-200 shrink-0" style="background:linear-gradient(135deg,#6366f1,#3b82f6)">
+            <i data-lucide="book-marked" class="w-7 h-7"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2.5">
+              <h2 class="text-[19px] font-bold text-slate-800 truncate" id="kbDocsTitle">知识库</h2>
+              <span class="pill pill-green">已启用</span>
             </div>
-            <div class="flex items-center gap-2 flex-shrink-0">
+            <p class="text-[12.5px] text-slate-400 mt-1.5 truncate">
+              <span id="kbiDesc">暂无描述</span> · ID：<span class="font-mono" id="kbiId">-</span>
+            </p>
+          </div>
+          <div class="flex items-center gap-6 pr-2" id="kbiStats"></div>
+        </div>
+
+        <!-- tab 卡 -->
+        <div class="card-r flex-1 flex flex-col overflow-hidden">
+          <!-- 三小 tab（对照 336 原型） -->
+          <div class="px-5 pt-3 flex items-center gap-1 border-b border-slate-100 shrink-0">
+            <button class="kb-doc-tab active" data-ktab="docs" onclick="setKbDocTab('docs')"><i data-lucide="file-text" class="w-3.5 h-3.5 mr-1.5"></i>文档管理</button>
+            <button class="kb-doc-tab" data-ktab="set" onclick="setKbDocTab('set')"><i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 mr-1.5"></i>参数设置</button>
+            <button class="kb-doc-tab" data-ktab="test" onclick="setKbDocTab('test')"><i data-lucide="wand-sparkles" class="w-3.5 h-3.5 mr-1.5"></i>检索测试</button>
+          </div>
+
+          <!-- Tab 1：文档管理 -->
+          <div id="kbTabDocs" class="flex-1 flex flex-col overflow-hidden">
+            <div class="px-5 py-3 flex items-center gap-2.5 border-b border-slate-50 shrink-0">
               <input type="file" id="kbFile" class="hidden" multiple onchange="uploadKb(this.files)">
-              <button class="btn-ghost" onclick="openLibModal(currentKbLibId)"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> 库设置</button>
-              <button class="btn-primary" onclick="document.getElementById('kbFile').click()"><i data-lucide="upload" class="w-4 h-4"></i> 导入知识</button>
+              <button class="btn-primary" onclick="document.getElementById('kbFile').click()"><i data-lucide="cloud-upload" class="w-4 h-4"></i> 上传文档</button>
+              <span class="ml-auto text-[12px] text-slate-400">共 <b id="kbDocTotal2" class="text-slate-600">-</b> 文档 · <b id="kbChunkTotal2" class="text-slate-600">-</b> 切片</span>
+            </div>
+            <div class="flex-1 overflow-y-auto">
+              <div class="table-wrap">
+                <table>
+                  <thead><tr>
+                    <th>文件名</th><th>文件大小</th><th>切片数</th><th>状态</th><th>更新时间</th><th style="width:230px">操作</th>
+                  </tr></thead>
+                  <tbody id="kbTbody"></tbody>
+                </table>
+                <div id="kbEmpty" class="empty-tip hidden">库内暂无文档，点击「上传文档」开始</div>
+              </div>
             </div>
           </div>
-          <div class="text-xs text-[#8c8c8c] mt-1">不指定切片策略时动态解析（表格类按行切片，其余按标题段落）；文档可单独覆盖策略后重传生效</div>
-        </div>
-        <div class="flex-1 overflow-y-auto bg-white">
-          <div class="table-wrap">
-            <table>
-              <thead><tr>
-                <th>文档 ID</th><th>标题</th><th>切片策略</th><th>分块数</th><th>摄取时间</th><th style="width:230px">操作</th>
-              </tr></thead>
-              <tbody id="kbTbody"></tbody>
-            </table>
-            <div id="kbEmpty" class="empty-tip hidden">库内暂无文档，点击右上角「导入知识」上传</div>
+
+          <!-- Tab 2：参数设置 -->
+          <div id="kbTabSet" class="hidden flex-1 overflow-y-auto">
+            <form id="kbSetForm" class="p-6 grid grid-cols-1 lg:grid-cols-2 gap-5" onsubmit="return false">
+              <div><label class="form-label">知识库名称</label><input id="kbSetName" type="text" class="text-input w-full" maxlength="128"></div>
+              <div><label class="form-label">向量化模型</label><select id="kbSetEmbed" class="text-input w-full"><option value="">默认（hiox.embed 配置）</option></select></div>
+              <div class="lg:col-span-2"><label class="form-label">描述</label><textarea id="kbSetDesc" rows="3" class="form-area" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
+              <div><label class="form-label">默认切片策略</label>
+                <select id="kbSetSlice" class="text-input w-full" onchange="document.getElementById('kbSetCustom').classList.toggle('hidden', this.value!=='CUSTOM')">
+                  <option value="AUTO">动态解析（推荐）</option>
+                  <option value="HEADING_TITLE">按标题段落切</option>
+                  <option value="QA_PAIR">按问答对切片</option>
+                  <option value="BY_LINE">按行切片（表格）</option>
+                  <option value="CUSTOM">自定义切片</option>
+                  <option value="BY_PAGE">按页切片（pdf/ppt）</option>
+                  <option value="SINGLE">按单个切片（表格）</option>
+                </select>
+              </div>
+              <div id="kbSetCustom" class="hidden border border-[#f0f0f0] rounded-lg p-4 bg-[#fafafa] lg:col-span-2">
+                <div class="text-[13px] font-medium mb-3">自定义切片参数</div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div><label class="form-label">分隔符</label><input id="kbSetSep" type="text" class="text-input w-full" value="\n"></div>
+                  <div><label class="form-label">切片重叠</label><input id="kbSetOverlap" type="number" class="text-input w-full" value="50" min="0"></div>
+                  <div><label class="form-label">切片最小长度</label><input id="kbSetMin" type="number" class="text-input w-full" value="1" min="1"></div>
+                  <div><label class="form-label">切片最大长度</label><input id="kbSetMax" type="number" class="text-input w-full" value="500" min="1"></div>
+                </div>
+              </div>
+              <div class="lg:col-span-2 flex items-center justify-between pt-4 border-t border-slate-100">
+                <span class="text-[12px] text-slate-400">保存后热生效；新策略对之后上传/重新切片的文档生效</span>
+                <button type="button" class="btn-primary" onclick="saveKbSettings()"><i data-lucide="save" class="w-4 h-4"></i> 保存设置</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Tab 3：检索测试 -->
+          <div id="kbTabTest" class="hidden flex-1 overflow-y-auto">
+            <div class="p-6">
+              <div class="flex gap-2.5">
+                <input id="kbTestQ" class="text-input flex-1" placeholder="输入问题，验证知识库召回效果，例如：HT-2000 续航多久？">
+                <button class="btn-primary" onclick="runKbTest()"><i data-lucide="search" class="w-4 h-4"></i> 检索</button>
+              </div>
+              <p class="text-[11.5px] text-slate-400 mt-2">走与线上问答相同的混合检索链；结果已按当前知识库过滤</p>
+              <div id="kbTestResult" class="mt-4 space-y-3">
+                <p class="text-[13px] text-slate-400 text-center py-10">输入问题开始体验混合检索（全文 + 向量）</p>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
     <!-- 模型管理 -->
-    <div id="view-models" class="hidden flex-1 flex flex-col overflow-hidden">
-        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
-          <div class="flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3">
-              <h1 class="text-[18px] font-bold">模型管理</h1>
-              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">保存即热生效，无需重启</span>
+    <div id="view-models" class="hidden flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 shrink-0">
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">已接入模型</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="msTotal">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i data-lucide="cpu" class="w-5 h-5"></i></div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-violet">对话 / 向量</span>
+              <span class="text-slate-400" id="msTotalSub">—</span>
+            </div>
+          </div>
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">启用中</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="msEnabled">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center"><i data-lucide="circle-check" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-green">热生效</span>
+              <span class="text-slate-400">保存即生效，无需重启</span>
+            </div>
+          </div>
+          <div class="card-r p-5 anim-up">
+            <div class="flex items-start justify-between">
+              <div><p class="text-[12px] text-slate-400">故障转移链</p>
+                <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none" id="msChain">-</p></div>
+              <div class="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center"><i data-lucide="git-branch" class="w-5 h-5"></i></div>
+            </div>
+            <div class="mt-3.5 flex items-center gap-2 text-[11px]">
+              <span class="pill pill-blue">按优先级升序</span>
+              <span class="text-slate-400">FALLBACK 角色排链尾</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-r flex-1 flex flex-col overflow-hidden">
+          <div class="px-5 py-3 flex items-center gap-3 border-b border-slate-100">
+            <div class="flex items-center gap-2 text-[13px] text-slate-600 font-medium"><i data-lucide="server" class="w-4 h-4 text-slate-400"></i>模型服务列表</div>
+            <span class="pill pill-slate">保存即热生效，无需重启</span>
+            <div class="ml-auto flex items-center gap-2">
               <button class="btn-primary" onclick="openModelModal('CHAT')"><i data-lucide="plus" class="w-4 h-4"></i> 新增对话模型</button>
               <button class="btn-primary" onclick="openModelModal('EMBED')"><i data-lucide="plus" class="w-4 h-4"></i> 新增向量模型</button>
             </div>
           </div>
-          <div class="text-xs text-[#8c8c8c] mt-1">对话模型按优先级升序构成兜底链（FALLBACK 角色排链尾）；向量模型仅一条生效（优先级最小者），dims 修改后需重启</div>
-        </div>
-        <div class="flex-1 overflow-y-auto bg-white">
-          <div class="table-wrap">
-            <table>
-              <thead><tr>
-                <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>状态</th><th style="width:210px">操作</th>
-              </tr></thead>
-              <tbody id="modelTbody"></tbody>
-            </table>
-            <div id="modelEmpty" class="empty-tip hidden">暂无模型配置</div>
+          <div class="flex-1 overflow-y-auto">
+            <div class="table-wrap">
+              <table>
+                <thead><tr>
+                  <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>状态</th><th>启用</th><th style="width:170px">操作</th>
+                </tr></thead>
+                <tbody id="modelTbody"></tbody>
+              </table>
+              <div id="modelEmpty" class="empty-tip hidden">暂无模型配置</div>
+            </div>
+          </div>
+          <div class="px-5 py-3 text-[12px] text-slate-400 border-t border-slate-100">
+            <i data-lucide="info" class="w-3.5 h-3.5 inline-block mr-1 align-[-2px]"></i>提示：向量模型仅一条生效（优先级最小者），dims 修改后需重启；对话模型按优先级升序构成兜底链。
           </div>
         </div>
-      </div>
     </div>
 
     <!-- 会话详情弹窗（右侧内容区域内居中，不遮盖左侧菜单） -->
@@ -502,14 +695,16 @@ tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d
 .kb-view-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#8c8c8c;border:none;cursor:pointer;transition:.15s}
 .kb-view-btn:first-child{border-right:1px solid #f0f0f0}
 .kb-view-btn.active{background:#e6f4ff;color:#1677ff}
-.kb-lib-card{background:#fff;border:1px solid #f0f0f0;border-radius:14px;padding:18px;cursor:pointer;transition:box-shadow .2s,border-color .2s,transform .2s;display:flex;flex-direction:column;gap:12px}
-.kb-lib-card:hover{border-color:#91caff;box-shadow:0 6px 20px rgba(22,119,255,.10);transform:translateY(-2px)}
-.kb-lib-icon{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#e6f4ff,#f0f5ff);display:flex;align-items:center;justify-content:center;color:#1677ff;flex-shrink:0}
-.kb-lib-stat{text-align:center}
-.kb-lib-stat .num{font-size:17px;font-weight:700;color:#262626}
-.kb-lib-stat .lbl{font-size:11px;color:#8c8c8c;margin-top:2px}
-.kb-card-setting{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:6px;background:transparent;color:#bfbfbf;cursor:pointer;transition:.15s;flex-shrink:0}
-.kb-card-setting:hover{background:#e6f4ff;color:#1677ff}
+/* 库内三小 tab（对照 336 原型） */
+.kb-doc-tab{display:inline-flex;align-items:center;padding:0 16px;height:44px;margin-bottom:-1px;border-bottom:2px solid transparent;font-size:13.5px;color:#64748b;background:none;border-top:none;border-left:none;border-right:none;cursor:pointer;transition:.15s}
+.kb-doc-tab:hover{color:#0f172a}
+.kb-doc-tab.active{border-bottom-color:#4f46e5;color:#4f46e5;font-weight:500}
+.kb-lib-card{position:relative;background:#fff;border:1px solid #e9edf3;border-radius:16px;padding:20px;cursor:pointer;transition:box-shadow .2s,border-color .2s,transform .2s;display:flex;flex-direction:column;gap:12px}
+.kb-lib-card:hover{box-shadow:0 8px 24px rgba(31,50,99,.10);transform:translateY(-2px)}
+.kb-open-btn{display:flex;align-items:center;justify-content:center;gap:7px;flex:1;height:34px;background:#fff;border:1px solid #e5e7eb;border-radius:9px;font-size:13px;color:#4b5563;cursor:pointer;transition:.15s}
+.kb-open-btn:hover{border-color:#a5b4fc;color:#4f46e5;background:#f8faff}
+.kb-del-btn{display:flex;align-items:center;justify-content:center;width:40px;height:34px;background:#fff;border:1px solid #e5e7eb;border-radius:9px;color:#94a3b8;cursor:pointer;transition:.15s;flex-shrink:0}
+.kb-del-btn:hover{background:#fef2f2;border-color:#fecaca;color:#dc2626}
 .conv-tab:hover{color:#1677ff}
 .conv-tab.active{color:#1677ff;font-weight:600}
 .conv-tab.active::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#1677ff;border-radius:2px}
@@ -696,7 +891,7 @@ async function api(path, opts) {
 
 /* ===================== 视图切换 ===================== */
 let currentView = 'overview';
-const VIEW_NAMES = { overview: '概览', conversations: '对话审计', faq: 'FAQ 管理', kb: '知识库', models: '模型管理' };
+const VIEW_NAMES = { overview: '数据概览', conversations: '对话审计', faq: '问答管理', kb: '知识中心', models: '模型管理' };
 function switchView(name) {
   currentView = name;
   document.querySelectorAll('#sideNav .nav-item').forEach(a =>
@@ -720,6 +915,11 @@ function toggleSidebar() {
 }
 
 /* ===================== 概览 ===================== */
+/** 列表刷新加载态：表格区变暗且不可交互 */
+function tblLoading(viewId, on) {
+  const wrap = document.querySelector('#' + viewId + ' .table-wrap');
+  if (wrap) wrap.classList.toggle('tbl-loading', on);
+}
 function setBadge(id, ok, okText, badText) {
   const el = document.getElementById(id);
   el.textContent = ok ? (okText || '正常') : (badText || '不可用');
@@ -733,17 +933,26 @@ function setDot(id, state) {
     : state === 'warn' ? 'bg-[#faad14]' : state ? 'bg-[#52c41a]' : 'bg-[#d9d9d9]');
 }
 async function loadOverview() {
+  /* --- 知识库规模（独立 best-effort，失败不影响其他指标） --- */
+  let libs = [];
+  try {
+    const d = await api('/admin/api/kb/libraries');
+    libs = (Array.isArray(d) ? d : (d.items || [])).map(SQL_KEY);
+  } catch (ignore) { /* 知识库接口不可用时其余指标照常展示 */ }
+  const docSum = libs.reduce((t, l) => t + (l.docCount ?? 0), 0);
+  const chunkSum = libs.reduce((t, l) => t + (l.chunkCount ?? 0), 0);
+  document.getElementById('statLibs').textContent = libs.length;
+  document.getElementById('statLibsSub').textContent = libs.length ? '覆盖 ' + docSum + ' 篇文档' : '暂无知识库';
+
   try {
     const d = await api('/admin/api/overview');
     const pgOk = d.conversations >= 0;
     document.getElementById('statConversations').textContent = pgOk ? d.conversations : '—';
     setBadge('statPgBadge', pgOk);
     setDot('dotPg', pgOk ? 'ok' : 'bad');
-    document.getElementById('statusPg').textContent = pgOk ? 'PostgreSQL · 已连接' : '未接入（文件模式）';
+    document.getElementById('statusPg').textContent = pgOk ? 'MySQL · 已连接' : '未接入（文件模式）';
 
     const faqOk = !!d.faqAvailable && d.faqCount >= 0;
-    document.getElementById('statFaq').textContent = faqOk ? d.faqCount : '—';
-    setBadge('statFaqBadge', d.faqAvailable);
     setDot('dotMilvus', d.faqAvailable ? 'ok' : 'bad');
     document.getElementById('statusMilvus').textContent = d.faqAvailable
       ? 'Milvus · 已连接（' + d.faqCount + ' 条）' : 'Milvus / 嵌入服务未配置';
@@ -766,21 +975,187 @@ async function loadOverview() {
     document.getElementById('statusModel').textContent = '状态未知';
     setDot('dotModel', 'warn');
   }
+
+  /* --- 图表与动态（best-effort） --- */
+  const COLORS = ['#4f46e5', '#0ea5e9', '#8b5cf6', '#f59e0b', '#10b981', '#f43f5e'];
+  // 知识库文档分布环形图（真实分布）
+  try {
+    const donut = libs.map((l, i) => ({ name: l.name || l.libraryId, v: l.docCount ?? 0, color: COLORS[i % COLORS.length] }));
+    drawDonut(document.getElementById('cvDonut'), donut);
+    document.getElementById('donutLegend').innerHTML = donut.map(d => `
+      <div class="flex items-center gap-2 text-[12px]">
+        <span class="w-2.5 h-2.5 rounded-sm" style="background:${d.color}"></span>
+        <span class="text-slate-600 flex-1 truncate">${esc(d.name)}</span>
+        <span class="font-bold text-slate-700">${d.v}</span>
+      </div>`).join('') || '<p class="text-[12px] text-slate-400">暂无知识库</p>';
+  } catch (ignore) {}
+
+  // 近 14 天会话趋势（按创建日聚合，最近 200 条采样）
+  try {
+    const d = await api('/admin/api/conversations?query=&page=1&size=200');
+    const items = d.items || [];
+    const days = [];
+    for (let i = 13; i >= 0; i--) {
+      const t = new Date(Date.now() - i * 864e5);
+      days.push({ key: t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'),
+                  d: String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'), v: 0 });
+    }
+    const byKey = Object.fromEntries(days.map(x => [x.key, x]));
+    for (const c of items) {
+      const day = String(c.createdat || c.createdAt || '').slice(0, 10);
+      if (byKey[day]) byKey[day].v++;
+    }
+    drawLine(document.getElementById('cvTrend'), days);
+  } catch (ignore) {}
+
+  // 最近会话动态（真实列表前 6 条，图标行整齐对齐）
+  try {
+    const d = await api('/admin/api/conversations?query=&page=1&size=6');
+    const items = d.items || [];
+    document.getElementById('ovActivity').innerHTML = items.map(c => `
+      <div class="flex items-center gap-3 py-2 border-b border-slate-50 last:border-b-0">
+        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center shrink-0">
+          <i data-lucide="messages-square" class="w-3.5 h-3.5"></i>
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-[13px] text-slate-700 truncate cursor-pointer hover:text-indigo-600"
+             onclick="openConversation('${esc(c.id)}','${esc((c.title || '').replace(/'/g, ''))}','${esc(c.userid || c.userId || '-')}')">${esc(c.title || '（无标题）')}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5 truncate">${esc(c.userid || c.userId || '-')} · ${esc(c.createdat || c.createdAt || '')}</p>
+        </div>
+        <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300 shrink-0"></i>
+      </div>`).join('') || '<p class="text-[13px] text-slate-400 py-6 text-center">暂无会话</p>';
+  } catch (ignore) {}
+
+  // 最新 FAQ（真实列表前 5 条）
+  try {
+    const d = await api('/admin/api/faq?query=&limit=5');
+    const items = d.items || [];
+    document.getElementById('ovHotFaq').innerHTML = items.map((f, i) => `
+      <div class="flex items-center gap-3">
+        <span class="w-5 h-5 rounded-md ${i === 0 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-500'} text-[11px] font-bold flex items-center justify-center shrink-0">${i + 1}</span>
+        <span class="text-[13px] text-slate-600 flex-1 truncate" title="${esc(f.question)}">${esc(f.question)}</span>
+        <span class="pill pill-slate">${esc(f.productline || f.productLine || '-')}</span>
+      </div>`).join('') || '<p class="text-[12px] text-slate-400">暂无 FAQ</p>';
+  } catch (ignore) {}
+
+  lucide.createIcons();
 }
+
+/* ===================== 概览图表（ECharts，悬浮显示数值） ===================== */
+const echartsInstances = {};
+
+function drawLine(el, data) {
+  const dom = typeof el === 'string' ? document.getElementById(el) : el;
+  if (!dom || typeof echarts === 'undefined') return;
+  const chart = echartsInstances.trend && !echartsInstances.trend.isDisposed()
+    ? echartsInstances.trend : echarts.init(dom);
+  echartsInstances.trend = chart;
+  chart.setOption({
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: 'rgba(15,23,42,.92)',
+      borderWidth: 0,
+      padding: [8, 12],
+      textStyle: { color: '#e2e8f0', fontSize: 12 },
+      formatter: ps => {
+        const p = ps[0];
+        return `<b>${p.axisValue}</b><br/>会话数：<b style="color:#a5b4fc">${p.value}</b> 次`;
+      },
+    },
+    grid: { left: 40, right: 16, top: 18, bottom: 26 },
+    xAxis: {
+      type: 'category', boundaryGap: false,
+      data: data.map(d => d.d),
+      axisLine: { lineStyle: { color: '#e2e8f0' } },
+      axisTick: { show: false },
+      axisLabel: { color: '#94a3b8', fontSize: 10 },
+    },
+    yAxis: {
+      type: 'value', minInterval: 1,
+      splitLine: { lineStyle: { color: '#eef2f7' } },
+      axisLabel: { color: '#94a3b8', fontSize: 10 },
+    },
+    series: [{
+      type: 'line', smooth: true, symbol: 'circle', symbolSize: 7,
+      data: data.map(d => d.v),
+      lineStyle: { color: '#4f46e5', width: 2.4 },
+      itemStyle: { color: '#4f46e5', borderColor: '#fff', borderWidth: 2 },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        { offset: 0, color: 'rgba(79,70,229,.28)' },
+        { offset: 1, color: 'rgba(79,70,229,0)' },
+      ]) },
+    }],
+  });
+}
+
+function drawDonut(el, data) {
+  const dom = typeof el === 'string' ? document.getElementById(el) : el;
+  if (!dom || typeof echarts === 'undefined') return;
+  const chart = echartsInstances.donut && !echartsInstances.donut.isDisposed()
+    ? echartsInstances.donut : echarts.init(dom);
+  echartsInstances.donut = chart;
+  const total = data.reduce((t, d) => t + d.v, 0);
+  chart.setOption({
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: 'rgba(15,23,42,.92)',
+      borderWidth: 0,
+      padding: [8, 12],
+      textStyle: { color: '#e2e8f0', fontSize: 12 },
+      formatter: p => `<b>${esc(p.name)}</b><br/>文档数：<b style="color:#a5b4fc">${p.value}</b> 篇（${p.percent}%）`,
+    },
+    legend: { show: false },
+    series: [{
+      type: 'pie', radius: ['58%', '82%'], center: ['50%', '46%'],
+      data: data.map(d => ({ name: d.name, value: d.v, itemStyle: { color: d.color } })),
+      label: { show: false },
+      itemStyle: { borderColor: '#fff', borderWidth: 2 },
+      emphasis: { scaleSize: 6 },
+    }],
+    graphic: total ? [{
+      type: 'text', left: 'center', top: '40%',
+      style: { text: String(total), fontSize: 20, fontWeight: 'bold', fill: '#0f172a', textAlign: 'center' },
+    }, {
+      type: 'text', left: 'center', top: '52%',
+      style: { text: '文档总数', fontSize: 10, fill: '#94a3b8', textAlign: 'center' },
+    }] : [],
+  });
+}
+
+window.addEventListener('resize', () => {
+  Object.values(echartsInstances).forEach(c => { if (c && !c.isDisposed()) c.resize(); });
+});
 
 /* ===================== 对话审计 ===================== */
 let convPage = 1;
+let convHasMore = false;
 let currentConvUser = '-';
+const CONV_PAGE_SIZE = 20;
 async function loadConversations(page) {
+  page = Math.max(1, Number(page) || 1);
   const q = document.getElementById('convSearch').value.trim();
+  tblLoading('view-conversations', true);
   try {
-    const d = await api(`/admin/api/conversations?query=${encodeURIComponent(q)}&page=${page}&size=20`);
-    convPage = d.page;
+    const d = await api(`/admin/api/conversations?query=${encodeURIComponent(q)}&page=${page}&size=${CONV_PAGE_SIZE}`);
+    let items = d.items || [];
+    // 页码越界保护：空页且非首页 → 回退到最后一页（按 total 计算，total 未知则退一页）
+    if (items.length === 0 && page > 1) {
+      const totalPages = (d.total != null && d.total >= 0) ? Math.max(1, Math.ceil(d.total / CONV_PAGE_SIZE)) : page - 1;
+      const target = Math.min(page - 1, totalPages);
+      if (target >= 1 && target < page) return loadConversations(target);
+    }
+    convPage = d.page ?? page;
+    convHasMore = items.length >= CONV_PAGE_SIZE
+      && (d.total == null || d.total < 0 || convPage * CONV_PAGE_SIZE < d.total);
     document.getElementById('convTotal').textContent = d.total < 0 ? '不可用' : d.total;
-    document.getElementById('convPage').textContent = d.page;
+    document.getElementById('convPage').textContent = convPage;
     const tbody = document.getElementById('convTbody');
-    const items = d.items || [];
     document.getElementById('convEmpty').classList.toggle('hidden', items.length > 0);
+    // 翻页按钮态
+    const prev = document.getElementById('convPrev');
+    const next = document.getElementById('convNext');
+    if (prev) { prev.disabled = convPage <= 1; prev.style.opacity = convPage <= 1 ? '.35' : '1'; }
+    if (next) { next.disabled = !convHasMore; next.style.opacity = convHasMore ? '1' : '.35'; }
     tbody.innerHTML = items.map(c => `
       <tr class="cursor-pointer" onclick="openConversation('${esc(c.id)}','${esc(c.title || '')}','${esc(c.userid || c.userId || '-')}')">
         <td class="font-mono text-[12px] text-[#1677ff]">${esc(c.id)}</td>
@@ -791,12 +1166,21 @@ async function loadConversations(page) {
         <td class="text-[#8c8c8c] text-[12px]">${esc(c.createdat || c.createdAt || '-')}</td>
         <td class="text-[#8c8c8c] text-[12px]">${esc(c.lastactiveat || c.lastActiveAt || '-')}</td>
         <td onclick="event.stopPropagation()">
-          <button class="btn-danger-mini" onclick="deleteConversation('${esc(c.id)}')"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
+          <button class="btn-ghost !h-[28px] !px-3 !text-[12px]" onclick="openConversation('${esc(c.id)}','${esc(c.title || '')}','${esc(c.userid || c.userId || '-')}')"><i data-lucide="eye" class="w-3 h-3"></i> 详情</button>
         </td>
       </tr>`).join('');
     lucide.createIcons();
   } catch (e) { showToast('会话列表加载失败：' + e.message, 'error'); }
+  finally { tblLoading('view-conversations', false); }
 }
+/** 重置搜索条件并自动重新查询列表（列表带刷新变暗效果） */
+function resetConvSearch() {
+  const input = document.getElementById('convSearch');
+  if (!input) return;
+  input.value = '';
+  loadConversations(1);
+}
+
 /* ===================== 会话详情（居中弹窗：消息/轮次/事件回放） ===================== */
 let currentConvId = null;
 let convDetail = { turns: [] };
@@ -907,6 +1291,7 @@ async function deleteConversation(id) {
 async function loadFaq() {
   const q = document.getElementById('faqSearch').value.trim();
   const availableBox = document.getElementById('faqUnavailable');
+  tblLoading('view-faq', true);
   try {
     const d = await api('/admin/api/faq?query=' + encodeURIComponent(q) + '&limit=200');
     availableBox.classList.toggle('hidden', d.available !== false);
@@ -931,6 +1316,7 @@ async function loadFaq() {
       </tr>`).join('');
     lucide.createIcons();
   } catch (e) { showToast('FAQ 加载失败：' + e.message, 'error'); }
+  finally { tblLoading('view-faq', false); }
 }
 let editingFaq = null;
 function openFaqModal() {
@@ -987,10 +1373,35 @@ async function deleteFaq(source, btn) {
     loadFaq();
   } catch (e) { showToast('删除失败：' + e.message, 'error'); }
 }
-async function reingestFaq() {
-  if (!confirm('从 docs/faq 目录全量重灌文档解析条目？（不影响 manual 手工条目）')) return;
-  try { await api('/admin/faq/reingest', { method: 'POST' }); showToast('重灌任务已提交', 'success'); }
-  catch (e) { showToast('重灌提交失败：' + e.message, 'error'); }
+/** 重置问答搜索条件并自动重新查询列表（列表带刷新变暗效果） */
+function resetFaqSearch() {
+  const input = document.getElementById('faqSearch');
+  if (!input) return;
+  input.value = '';
+  loadFaq();
+}
+
+/** 导入 FAQ 文档（doc/docx/md/txt）：Tika 解析问答对后写入 Milvus */
+async function importFaq(files) {
+  if (!files || !files.length) return;
+  const file = files[0];
+  document.getElementById('faqImportFile').value = '';
+  const fd = new FormData();
+  fd.append('file', file);
+  const toastCard = uploadCard(file);
+  try {
+    toastCard.parsing();
+    const res = await fetch('/admin/faq/import', { method: 'POST', body: fd });
+    const env = await res.json().catch(() => null);
+    if (!res.ok || !env || env.code !== 200) {
+      throw new Error((env && env.msg) || ('HTTP ' + res.status));
+    }
+    toastCard.done(env.data.imported, `导入完成 · ${env.data.imported} 条问答`);
+    showToast(`「${file.name}」导入成功，共 ${env.data.imported} 条问答`, 'success');
+    loadFaq();
+  } catch (e) {
+    toastCard.fail(e.message);
+  }
 }
 
 /* ===================== 知识库（两级：库列表 → 库内文档） ===================== */
@@ -1006,6 +1417,8 @@ const SQL_KEY = o => ({
   docCount: o.doccount ?? o.docCount, chunkCount: o.chunkcount ?? o.chunkCount,
   docId: o.docid ?? o.docId, title: o.title, ossKey: o.osskey ?? o.ossKey,
   chunks: o.chunks, ingestedAt: o.ingestedat ?? o.ingestedAt,
+  fileName: o.filename ?? o.fileName, fileSize: o.filesize ?? o.fileSize,
+  status: o.status, retryCount: o.retrycount ?? o.retryCount,
 });
 
 async function loadKb() {
@@ -1039,6 +1452,11 @@ function renderKbLibs() {
   const items = kbLibCache.filter(l =>
     !q || (l.name || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q));
   document.getElementById('kbLibTotal').textContent = items.length;
+  // hero 横幅总数（全量而非过滤后）
+  const heroTotal = document.getElementById('kbHeroTotal');
+  if (heroTotal) heroTotal.textContent = kbLibCache.length;
+  const heroChunks = document.getElementById('kbHeroChunks');
+  if (heroChunks) heroChunks.textContent = kbLibCache.reduce((t, l) => t + (l.chunkCount ?? 0), 0);
 
   // 视图切换按钮态 + 容器显隐
   document.getElementById('kbViewCard').classList.toggle('active', kbLibView === 'card');
@@ -1054,31 +1472,45 @@ function renderKbLibs() {
   document.getElementById('kbLibEmpty').textContent = empty;
 
   if (kbLibView === 'card') {
-    // 卡片：图标+名称/策略标签 → 描述 → 分隔线 → 三列统计（时间/文档/分块）→ 操作
-    document.getElementById('kbLibCardsGrid').innerHTML = items.map(l => `
-      <div class="kb-lib-card" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')">
-        <div class="flex items-start gap-3">
-          <div class="kb-lib-icon"><i data-lucide="book-marked" class="w-5 h-5"></i></div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="font-bold text-[15px] truncate">${esc(l.name)}</span>
-              ${strategyTag(l.sliceMode)}
+    // 卡片（对照 336 原型）：左侧彩色 accent 边 → 图标块+名称 → 指纹 ID → 描述 → 三列统计（彩色小图标）→ 打开/删除
+    // accent 用内联 style：.kb-lib-card 的 border 简写会覆盖 Tailwind 的 border-left-color 类
+    const accents = [
+      { bar: '#3b82f6', iconBg: '#eff6ff', iconFg: '#3b82f6', ico: '#60a5fa' },
+      { bar: '#8b5cf6', iconBg: '#f5f3ff', iconFg: '#8b5cf6', ico: '#a78bfa' },
+      { bar: '#10b981', iconBg: '#ecfdf5', iconFg: '#10b981', ico: '#34d399' },
+      { bar: '#f59e0b', iconBg: '#fffbeb', iconFg: '#f59e0b', ico: '#fbbf24' },
+    ];
+    document.getElementById('kbLibCardsGrid').innerHTML = items.map((l, i) => {
+      const a = accents[i % accents.length];
+      return `
+      <div class="kb-lib-card" style="border-left:4px solid ${a.bar}" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')">
+        <div class="flex items-start justify-between">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background:${a.iconBg};color:${a.iconFg}"><i data-lucide="book-marked" class="w-5 h-5"></i></div>
+            <div class="min-w-0">
+              <div class="font-bold text-[15px] text-slate-800 truncate">${esc(l.name)}</div>
+              <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1 font-mono truncate">
+                <i data-lucide="fingerprint" class="w-3 h-3 shrink-0"></i>${esc(l.libraryId)}
+              </div>
             </div>
-            <div class="text-[11px] text-[#bfbfbf] font-mono mt-1 truncate">ID: ${esc(l.libraryId)}</div>
           </div>
-          <button class="kb-card-setting" title="库设置" onclick="event.stopPropagation();openLibModal('${esc(l.libraryId)}')"><i data-lucide="settings-2" class="w-4 h-4"></i></button>
+          <button class="kb-card-more" title="库设置" onclick="event.stopPropagation();openLibModal('${esc(l.libraryId)}')"><i data-lucide="ellipsis" class="w-4 h-4"></i></button>
         </div>
-        <div class="text-[12.5px] text-[#595959] line-clamp-2 min-h-[2.6em]">${esc(l.description || '暂无描述')}</div>
-        <div class="border-t border-[#f5f5f5] pt-3 grid grid-cols-3">
-          <div class="kb-lib-stat"><div class="num">${esc(l.createdAt || '-')}</div><div class="lbl">创建时间</div></div>
-          <div class="kb-lib-stat"><div class="num">${esc(l.docCount ?? 0)}</div><div class="lbl">文档数</div></div>
-          <div class="kb-lib-stat"><div class="num">${esc(l.chunkCount ?? 0)}</div><div class="lbl">切片数</div></div>
+
+        <p class="text-[13px] text-slate-400 line-clamp-1 min-h-[1.6em]">${esc(l.description || '暂无描述')}</p>
+
+        <div class="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2">
+          <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><i data-lucide="calendar" class="w-3.5 h-3.5" style="color:${a.ico}"></i><span class="text-[12px] font-mono">${esc((l.createdAt || '-').slice(5, 16))}</span></div><div class="text-[11px] text-slate-400 mt-1">创建时间</div></div>
+          <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><i data-lucide="file-text" class="w-3.5 h-3.5" style="color:${a.ico}"></i>${esc(l.docCount ?? 0)}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
+          <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><i data-lucide="layers" class="w-3.5 h-3.5" style="color:${a.ico}"></i>${esc(l.chunkCount ?? 0)}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
         </div>
-        <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
-          <button class="btn-ghost !h-[28px] !px-3 !text-[12px] flex-1 justify-center" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i> 打开</button>
-          <button class="btn-danger-mini !h-[28px]" onclick="deleteKbLib('${esc(l.libraryId)}','${esc(l.name)}')" title="删除"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
+
+        <div class="flex items-center gap-2" onclick="event.stopPropagation()">
+          <button class="kb-open-btn" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i> 打开</button>
+          <button class="kb-del-btn" onclick="deleteKbLib('${esc(l.libraryId)}','${esc(l.name)}')" title="删除"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
         </div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
   } else {
     // 列表：智谱式信息密度，但配色/标签/操作自设计
     const tbody = document.getElementById('kbLibTbody');
@@ -1112,6 +1544,121 @@ function renderKbLibs() {
 
 function kbBackToList() { loadKbLibraries(); }
 
+/* ---------- 库内三小 tab（文档管理 / 参数设置 / 检索测试） ---------- */
+function setKbDocTab(tab) {
+  document.querySelectorAll('.kb-doc-tab').forEach(b => {
+    const active = b.dataset.ktab === tab;
+    b.classList.toggle('active', active);
+  });
+  document.getElementById('kbTabDocs').classList.toggle('hidden', tab !== 'docs');
+  document.getElementById('kbTabSet').classList.toggle('hidden', tab !== 'set');
+  document.getElementById('kbTabTest').classList.toggle('hidden', tab !== 'test');
+}
+
+/** 库信息卡：名称 / 描述 / ID + 右侧统计（文档数 / 切片数 / 向量模型 / 默认策略） */
+function fillKbInfo(lib, items) {
+  if (!lib) lib = (kbLibCache || []).find(l => l.libraryId === currentKbLibId) || {};
+  const el = id => document.getElementById(id);
+  if (el('kbDocsTitle')) el('kbDocsTitle').textContent = lib.name || '知识库';
+  if (el('kbiDesc')) el('kbiDesc').textContent = lib.description || '暂无描述';
+  if (el('kbiId')) el('kbiId').textContent = lib.libraryId || currentKbLibId || '-';
+  const stats = el('kbiStats');
+  if (!stats) return;
+  const docs = items ? items.length : (lib.docCount ?? 0);
+  const chunks = items ? items.reduce((s, k) => s + (Number(k.chunks) || 0), 0) : (lib.chunkCount ?? 0);
+  const embed = lib.embedModel || '默认';
+  const strategy = SLICE_NAMES[lib.sliceMode] || lib.sliceMode || '动态解析';
+  stats.innerHTML = [
+    ['文档数', docs],
+    ['切片数', chunks],
+    ['向量模型', `<span class="text-[13px]">${esc(String(embed).length > 14 ? String(embed).slice(0, 14) + '…' : embed)}</span>`],
+    ['切片策略', `<span class="text-[13px]">${esc(strategy)}</span>`],
+  ].map(s => `
+    <div class="text-center"><div class="text-[20px] font-bold text-slate-800">${s[1]}</div><div class="text-[11px] text-slate-400 mt-1">${s[0]}</div></div>`).join('');
+}
+
+/** 参数设置表单回填（进入 tab 或加载文档时刷新） */
+function fillKbSetForm(lib) {
+  const name = document.getElementById('kbSetName');
+  const desc = document.getElementById('kbSetDesc');
+  const slice = document.getElementById('kbSetSlice');
+  if (!lib) lib = (kbLibCache || []).find(l => l.libraryId === currentKbLibId) || {};
+  name.value = lib.name || '';
+  desc.value = lib.description || '';
+  slice.value = lib.sliceMode || 'AUTO';
+  document.getElementById('kbSetCustom').classList.toggle('hidden', slice.value !== 'CUSTOM');
+  try {
+    const cfg = typeof lib.sliceConfig === 'string' ? JSON.parse(lib.sliceConfig) : (lib.sliceConfig || {});
+    document.getElementById('kbSetSep').value = cfg.separator || '\\n';
+    document.getElementById('kbSetOverlap').value = cfg.overlap ?? 50;
+    document.getElementById('kbSetMin').value = cfg.min ?? 1;
+    document.getElementById('kbSetMax').value = cfg.max ?? 500;
+  } catch (ignore) { /* 配置解析失败按默认 */ }
+}
+
+/** 保存参数设置（复用库保存接口，带 libraryId 即更新） */
+async function saveKbSettings() {
+  const name = document.getElementById('kbSetName').value.trim();
+  if (!name) { showToast('知识库名称必填', 'error'); return; }
+  const sliceMode = document.getElementById('kbSetSlice').value;
+  const sliceConfig = sliceMode === 'CUSTOM' ? {
+    separator: document.getElementById('kbSetSep').value || '\\n',
+    min: Number(document.getElementById('kbSetMin').value) || 1,
+    max: Number(document.getElementById('kbSetMax').value) || 500,
+    overlap: Number(document.getElementById('kbSetOverlap').value) || 0,
+  } : {};
+  try {
+    await api('/admin/api/kb/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        libraryId: currentKbLibId,
+        name,
+        description: document.getElementById('kbSetDesc').value.trim(),
+        embedModel: document.getElementById('kbSetEmbed').value,
+        sliceMode, sliceConfig,
+      }),
+    });
+    showToast('设置已保存', 'success');
+    document.getElementById('kbDocsTitle').textContent = name;
+    loadKbLibraries();
+  } catch (e) { showToast('保存失败：' + e.message, 'error'); }
+}
+
+/** 全部重新切片功能已下线：上传即建后台任务自动处理，单文档可重新上传覆盖 */
+
+/** 检索测试：走线上同款混合检索链，按当前库过滤展示 */
+async function runKbTest() {
+  const q = document.getElementById('kbTestQ').value.trim();
+  const box = document.getElementById('kbTestResult');
+  if (!q) { showToast('请输入检索问题', 'warn'); return; }
+  box.innerHTML = '<p class="text-[13px] text-slate-400 text-center py-8">正在检索…</p>';
+  try {
+    const d = await api('/admin/api/kb/search?q=' + encodeURIComponent(q) + '&topK=12');
+    const docIds = window.currentKbDocIds || new Set();
+    const hits = (d || []).filter(r => !r.docId || docIds.size === 0 || docIds.has(r.docId)).slice(0, 5);
+    if (!hits.length) {
+      box.innerHTML = '<p class="text-[13px] text-slate-400 text-center py-8">未检索到当前知识库的相关切片</p>';
+      return;
+    }
+    box.innerHTML = hits.map((r, i) => `
+      <div class="rounded-xl border border-slate-200/70 p-4 anim-up">
+        <div class="flex items-center gap-2">
+          <span class="pill pill-blue">#${i + 1}</span>
+          <span class="text-[12px] text-slate-500 truncate flex-1">${esc(r.title || r.docId || '（未命名）')}</span>
+          <span class="pill ${r.score >= 0.6 ? 'pill-green' : r.score >= 0.35 ? 'pill-amber' : 'pill-slate'}">score ${Number(r.score).toFixed(3)}</span>
+        </div>
+        <p class="text-[13px] text-slate-600 leading-relaxed mt-2.5">${esc(r.snippet || '')}</p>
+      </div>`).join('');
+  } catch (e) {
+    const msg = e.message || '';
+    box.innerHTML = '<p class="text-[13px] text-red-500 text-center py-8">'
+      + (msg.includes('404')
+        ? '后端版本未包含检索测试接口，请重启后端后重试'
+        : '检索失败：' + esc(msg))
+      + '</p>';
+  }
+}
+
 async function openKbLib(libraryId, name) {
   currentKbLibId = libraryId;
   document.getElementById('kbDocsTitle').textContent = name;
@@ -1125,20 +1672,48 @@ async function loadKbDocs(libraryId) {
     const d = await api('/admin/api/kb/libraries/' + encodeURIComponent(libraryId) + '/documents');
     // 接口 data 为 KbLibraryDetailVO { library, documents }
     const items = (d.documents || []).map(SQL_KEY);
-    document.getElementById('kbDocTotal').textContent = items.length;
-    document.getElementById('kbChunkTotal').textContent =
-      items.reduce((s, k) => s + (Number(k.chunks) || 0), 0);
+    window.currentKbDocs = items;
+    window.currentKbDocIds = new Set(items.map(k => k.docId));
+    const chunkSum = items.reduce((s, k) => s + (Number(k.chunks) || 0), 0);
+    // 文档管理 tab 工具栏统计
+    const t2 = document.getElementById('kbDocTotal2');
+    const c2 = document.getElementById('kbChunkTotal2');
+    if (t2) t2.textContent = items.length;
+    if (c2) c2.textContent = chunkSum;
+    // 参数设置 tab 表单回填
+    fillKbSetForm(d.library ? SQL_KEY(d.library) : null);
+    // 库信息卡（对照原型详情头：名称/徽章/ID/右侧统计）
+    fillKbInfo(d.library ? SQL_KEY(d.library) : null, items);
     const tbody = document.getElementById('kbTbody');
     document.getElementById('kbEmpty').classList.toggle('hidden', items.length > 0);
+    // 状态 → 展示文案 + pill 配色（异步摄取任务态）
+    const statusOf = k => {
+      const s = (k.status || 'READY').toUpperCase();
+      const retry = Number(k.retryCount || 0);
+      if (s === 'PENDING') return ['待处理', 'pill-amber', retry > 0 ? `（自动重试 ${retry}/3）` : ''];
+      if (s === 'PROCESSING') return ['处理中', 'pill-blue', ''];
+      if (s === 'FAILED') return ['失败（已达重试上限）', 'pill-red', ''];
+      return ['数据完成', 'pill-green', ''];
+    };
     tbody.innerHTML = items.map(k => {
       const hasFile = !!k.ossKey && !!k.ossKey.trim();
+      const [stText, stCls, stExtra] = statusOf(k);
+      const ftype = (k.fileName ? k.fileName.split('.').pop() : (k.mime || '')).slice(0, 4).toUpperCase();
       return `
       <tr>
-        <td class="font-mono text-[12px] text-[#1677ff]">${esc(k.docId)}</td>
-        <td>${esc(k.title || '（无标题）')}</td>
-        <td><span class="so-tag so-tag--blue">${esc(SLICE_NAMES[k.sliceMode] || k.sliceMode || '动态解析')}</span></td>
-        <td><span class="so-tag so-tag--orange">${esc(k.chunks)}</span></td>
-        <td class="text-[#8c8c8c] text-[12px]">${esc(k.ingestedAt || '-')}</td>
+        <td>
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center shrink-0 font-bold text-[10px] uppercase">${esc(ftype || 'FILE')}</div>
+            <div class="min-w-0">
+              <div class="font-medium text-slate-700 truncate">${esc(fileNameOf(k) || k.title || '（未命名）')}</div>
+              <div class="text-[11px] text-slate-400 font-mono truncate">ID: ${esc(k.docId)}</div>
+            </div>
+          </div>
+        </td>
+        <td class="text-slate-500">${fmtSize(k.fileSize)}</td>
+        <td class="font-bold text-slate-700">${esc(k.chunks)}</td>
+        <td><span class="pill ${stCls}">${stText}${stExtra}</span></td>
+        <td class="text-slate-400 text-[12px]">${esc(k.ingestedAt || '-')}</td>
         <td>
           <div class="flex items-center gap-1.5">
             ${hasFile ? `<button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="previewKb('${esc(k.docId)}', this)" data-name="${esc(fileNameOf(k))}"><i data-lucide="eye" class="w-3 h-3"></i> 预览</button>` : ''}
@@ -1149,7 +1724,23 @@ async function loadKbDocs(libraryId) {
       </tr>`;
     }).join('');
     lucide.createIcons();
+    // 有任务在队列/处理中/重试 → 3 秒后自动刷新列表，直到全部落定
+    clearTimeout(window.__kbDocsRefreshTimer);
+    const busy = items.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
+      || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3));
+    if (busy && !document.getElementById('kbDocsPane').classList.contains('hidden')) {
+      window.__kbDocsRefreshTimer = setTimeout(() => loadKbDocs(currentKbLibId), 3000);
+    }
   } catch (e) { showToast('库内文档加载失败：' + e.message, 'error'); }
+}
+
+/** 字节数 → 人类可读大小 */
+function fmtSize(bytes) {
+  const n = Number(bytes);
+  if (!n || n <= 0) return '-';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1024 / 1024).toFixed(2) + ' MB';
 }
 
 /* ---------- 新建/编辑知识库 ---------- */
@@ -1388,12 +1979,12 @@ function uploadCard(file) {
       const st = card.querySelector('.up-status');
       st.textContent = '解析入库中…';
     },
-    done(chunks) {
+    done(chunks, label) {
       const bar = card.querySelector('.up-bar');
       bar.style.width = '100%';
       bar.classList.replace('bg-[#1677ff]', 'bg-[#52c41a]');
       const st = card.querySelector('.up-status');
-      st.textContent = '已入库 · ' + chunks + ' 个分块';
+      st.textContent = label || (chunks > 0 ? '已入库 · ' + chunks + ' 个分块' : '已上传 · 后台处理中');
       st.classList.add('text-[#52c41a]');
       setTimeout(() => card.remove(), 4000);
     },
@@ -1463,29 +2054,44 @@ async function loadModels() {
       ...(chat || []).map(m => ({ ...m, configType: 'CHAT' })),
       ...(embed || []).map(m => ({ ...m, configType: 'EMBED' })),
     ];
+    // 概览 stat 卡
+    document.getElementById('msTotal').textContent = rows.length;
+    document.getElementById('msTotalSub').textContent =
+      '对话 ' + (chat || []).length + ' · 向量 ' + (embed || []).length;
+    document.getElementById('msEnabled').textContent = rows.filter(m => m.enabled).length;
+    const chain = rows.filter(m => m.configType === 'CHAT' && m.enabled)
+      .sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100));
+    document.getElementById('msChain').textContent =
+      chain.length ? chain.length + ' 级' : '—';
+    document.getElementById('msChainSub') && (document.getElementById('msChainSub').textContent = '');
+
     const tbody = document.getElementById('modelTbody');
     document.getElementById('modelEmpty').classList.toggle('hidden', rows.length > 0);
-    const typeTag = t => t === 'CHAT'
-      ? '<span class="so-tag so-tag--blue">对话</span>'
-      : '<span class="so-tag so-tag--cyan">向量</span>';
-    tbody.innerHTML = rows.map(m => `
+    tbody.innerHTML = rows.map(m => {
+      const isChat = m.configType === 'CHAT';
+      const iconCls = isChat ? 'bg-blue-50 text-blue-500' : 'bg-violet-50 text-violet-500';
+      const icon = isChat ? 'bot' : 'vector-square';
+      return `
       <tr>
-        <td>${typeTag(m.configType)}</td>
-        <td class="font-medium">${esc(m.name)}</td>
-        <td class="font-mono text-[11px] text-[#8c8c8c] max-w-[220px] truncate">${esc(m.baseUrl)}</td>
+        <td><div class="w-8 h-8 rounded-lg ${iconCls} flex items-center justify-center"><i data-lucide="${icon}" class="w-4 h-4"></i></div></td>
+        <td><div class="font-medium text-slate-700">${esc(m.name)}</div>
+            <div class="text-[11px] text-slate-400">${isChat ? '对话模型' : '向量模型'}</div></td>
+        <td class="font-mono text-[11px] text-slate-400 max-w-[220px] truncate">${esc(m.baseUrl)}</td>
         <td class="font-mono text-[11px]">${esc(m.apiKeyMasked || '-')}</td>
-        <td>${esc(m.priority)}</td>
+        <td class="font-bold">${esc(m.priority)}</td>
         <td>${esc(m.contextWindow)}</td>
         <td><span class="so-tag so-tag--info">${esc(m.role)}</span></td>
-        <td>${m.enabled ? '<span class="so-tag so-tag--success">启用</span>' : '<span class="so-tag so-tag--info">停用</span>'}</td>
+        <td>${m.enabled ? '<span class="pill pill-green"><i data-lucide="circle-check" class="w-3 h-3"></i>启用</span>' : '<span class="pill pill-slate">停用</span>'}</td>
+        <td><label class="sw" title="${m.enabled ? '点击停用' : '点击启用'}">
+          <input type="checkbox" onchange="toggleModel('${esc(m.id)}', ${!m.enabled})" ${m.enabled ? 'checked' : ''}><i></i></label></td>
         <td>
           <div class="flex items-center gap-1.5">
             <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="editModel(this)" data-entry='${esc(JSON.stringify(m))}'><i data-lucide="pencil" class="w-3 h-3"></i> 编辑</button>
-            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="toggleModel('${esc(m.id)}', ${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>
             <button class="btn-danger-mini" onclick="deleteModel('${esc(m.id)}')"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
           </div>
         </td>
-      </tr>`).join('');
+      </tr>`;
+    }).join('');
     lucide.createIcons();
   } catch (e) { showToast('模型配置加载失败：' + e.message, 'error'); }
 }

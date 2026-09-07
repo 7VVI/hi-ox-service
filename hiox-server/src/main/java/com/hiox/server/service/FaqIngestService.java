@@ -104,11 +104,26 @@ public class FaqIngestService implements ApplicationRunner {
     private int ingestDoc(Path docx) throws Exception {
         String filename = docx.getFileName().toString();
         byte[] data = Files.readAllBytes(docx);
-        String text = tika.parse(data, filename, null);
+        return ingestFile(filename, data);
+    }
 
-        List<FaqEntry> entries = new ArrayList<>(FaqParsers.parse(filename, text));
+    /**
+     * 导入单个 FAQ 文档（doc/docx/md/txt）：Tika 解析 → 问答对切分 → 去重 → Milvus 幂等写入。
+     * source 取文件名去扩展名，同名重导 = 幂等覆盖。
+     *
+     * @return 入库条数
+     */
+    public int ingestFile(String fileName, byte[] data) throws Exception {
+        String name = fileName == null || fileName.isBlank() ? "import.txt" : fileName;
+        if (!store.available()) {
+            throw new IllegalStateException("Milvus 或 Embedding 未配置，FAQ 功能不可用");
+        }
+        store.ensureCollection();
+        String text = tika.parse(data, name, null);
+        List<FaqEntry> entries = new ArrayList<>(FaqParsers.parse(name, text));
         entries.forEach(FaqFieldExtractor::enrich);
-        String source = filename.replaceAll("(?i)\\.docx$", "");
+        String source = name.contains(".")
+                ? name.replaceAll("(?i)\\.[^.]+$", "") : name;
         entries.forEach(e -> e.setSource(source));
         FaqParsers.dedup(entries);
         entries.forEach(e -> {
@@ -116,9 +131,9 @@ public class FaqIngestService implements ApplicationRunner {
                 e.setAnswer("（原文档未提供解答，请联系服务热线确认。）");
             }
         });
-
         int n = store.ingest(source, entries);
         FaqParsers.logCounts(source, n);
+        store.flushBestEffort();
         return n;
     }
 }

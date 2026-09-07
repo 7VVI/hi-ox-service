@@ -33,6 +33,23 @@ public interface KbDocumentMapper {
                           @Param("mime") String mime,
                           @Param("ossKey") String ossKey);
 
+    /** 待处理任务：PENDING（含等待自动重试的行，retry_count < 上限由服务层判断）。 */
+    @Select("SELECT * FROM kb_document WHERE status = 'PENDING' ORDER BY ingested_at LIMIT 5")
+    java.util.List<KbDocumentEntity> selectProcessable();
+
+    /** 启动恢复：上次进程中断遗留的 PROCESSING 行放回队列。 */
+    @Update("UPDATE kb_document SET status = 'PENDING' WHERE status = 'PROCESSING'")
+    int resetProcessingToPending();
+
+    /** 任务态流转：PENDING→PROCESSING→READY/FAILED(PENDING 重试)。 */
+    @Update("UPDATE kb_document SET status = #{status}, retry_count = #{retryCount}, "
+            + "last_error = #{lastError}, chunk_count = #{chunkCount} WHERE doc_id = #{docId}")
+    int updateTaskState(@Param("docId") String docId,
+                        @Param("status") String status,
+                        @Param("retryCount") Integer retryCount,
+                        @Param("lastError") String lastError,
+                        @Param("chunkCount") Integer chunkCount);
+
     @Delete("DELETE FROM kb_document WHERE doc_id = #{docId}")
     int deleteByDocId(@Param("docId") String docId);
 }

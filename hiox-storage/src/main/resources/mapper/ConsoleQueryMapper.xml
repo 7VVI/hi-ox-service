@@ -45,17 +45,21 @@
         DELETE FROM chat_conversation WHERE id = #{id}
     </delete>
 
-    <!-- 文档清单（含归档元数据，预览用），最近摄取在前 -->
+    <!-- 文档清单（含归档元数据与异步摄取任务态），最近摄取在前 -->
     <select id="selectKbDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
+               file_name     AS fileName,
                mime          AS mime,
                oss_key       AS ossKey,
+               file_size     AS fileSize,
                chunk_count   AS chunks,
                slice_mode    AS sliceMode,
+               CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
+               retry_count   AS retryCount,
                DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
         FROM kb_document
-        WHERE status = 'ACTIVE'
+        WHERE status IN ('ACTIVE', 'READY', 'PENDING', 'PROCESSING', 'FAILED')
         ORDER BY ingested_at DESC
     </select>
 
@@ -63,10 +67,14 @@
     <select id="selectKbArchiveMeta" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
+               file_name     AS fileName,
                mime          AS mime,
                oss_key       AS ossKey,
+               file_size     AS fileSize,
                chunk_count   AS chunks,
                slice_mode    AS sliceMode,
+               CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
+               retry_count   AS retryCount,
                DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
         FROM kb_document
         WHERE doc_id = #{docId}
@@ -119,14 +127,18 @@
         DELETE FROM kb_library WHERE library_id = #{libraryId}
     </delete>
 
-    <!-- 库内文档清单（含文档级切片策略与归档元数据） -->
+    <!-- 库内文档清单（含文档级切片策略、归档元数据与异步摄取任务态） -->
     <select id="selectLibraryDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
+               file_name     AS fileName,
                mime          AS mime,
                oss_key       AS ossKey,
+               file_size     AS fileSize,
                chunk_count   AS chunks,
                slice_mode    AS sliceMode,
+               CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
+               retry_count   AS retryCount,
                DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
         FROM kb_document
         WHERE library_id = #{libraryId}

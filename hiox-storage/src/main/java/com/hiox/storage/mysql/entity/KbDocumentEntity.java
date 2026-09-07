@@ -35,6 +35,19 @@ public class KbDocumentEntity {
     private Integer chunkCount;
     private LocalDateTime ingestedAt;
     private String status;
+    /** 原文件对象存储键（异步摄取 Worker 回源取字节）。 */
+    @TableField("oss_key")
+    private String ossKey;
+    /** 文档级切片策略覆盖（NULL=用库默认）。 */
+    private String sliceMode;
+    /** 文档级策略参数 JSON。 */
+    @TableField("slice_config")
+    private String sliceConfig;
+    /** 摄取失败自动重试次数。 */
+    private Integer retryCount;
+    /** 最近一次摄取失败原因。 */
+    @TableField("last_error")
+    private String lastError;
 
     public String getDocId() { return docId; }
     public void setDocId(String docId) { this.docId = docId; }
@@ -56,8 +69,18 @@ public class KbDocumentEntity {
     public void setVersion(Integer version) { this.version = version; }
     public Integer getChunkCount() { return chunkCount; }
     public void setChunkCount(Integer chunkCount) { this.chunkCount = chunkCount; }
+    public String getOssKey() { return ossKey; }
+    public void setOssKey(String ossKey) { this.ossKey = ossKey; }
+    public String getSliceMode() { return sliceMode; }
+    public void setSliceMode(String sliceMode) { this.sliceMode = sliceMode; }
+    public String getSliceConfig() { return sliceConfig; }
+    public void setSliceConfig(String sliceConfig) { this.sliceConfig = sliceConfig; }
     public LocalDateTime getIngestedAt() { return ingestedAt; }
     public void setIngestedAt(LocalDateTime ingestedAt) { this.ingestedAt = ingestedAt; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public Integer getRetryCount() { return retryCount; }
+    public void setRetryCount(Integer retryCount) { this.retryCount = retryCount; }
+    public String getLastError() { return lastError; }
+    public void setLastError(String lastError) { this.lastError = lastError; }
 }

@@ -100,7 +100,9 @@ CREATE TABLE IF NOT EXISTS kb_document (
   sha256      CHAR(64)     NOT NULL,                       -- 内容摘要（去重键）
   version     INT         NOT NULL DEFAULT 1,              -- 同内容重传次数
   oss_key     TEXT,                                        -- 原文件对象存储键
-  status      VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+  status      VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',       -- ACTIVE(=READY)/PENDING/PROCESSING/READY/FAILED（异步摄取任务态）
+  retry_count INT         NOT NULL DEFAULT 0,              -- 摄取失败自动重试次数（上限 3）
+  last_error  VARCHAR(512) NOT NULL DEFAULT (''),           -- 最近一次摄取失败原因
   chunk_count INT         NOT NULL DEFAULT 0,
   slice_mode  VARCHAR(32),                                 -- 文档级切片策略覆盖（NULL=用库默认）
   slice_config TEXT        NOT NULL DEFAULT ('{}'),       -- 文档级策略参数 JSON
@@ -108,6 +110,11 @@ CREATE TABLE IF NOT EXISTS kb_document (
   KEY idx_kb_document_library (library_id),
   KEY idx_kb_document_sha256 (sha256)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- 存量库升级（幂等需手动判断）：ALTER TABLE kb_document
+--   ADD COLUMN retry_count INT NOT NULL DEFAULT 0,
+--   ADD COLUMN last_error VARCHAR(512) NOT NULL DEFAULT ('');
+-- 存量行 status='ACTIVE' 视为 READY。
 
 -- 关键词召回走 FULLTEXT(ngram)：内置二元分词，中英混分开箱可用；向量召回统一在 Milvus
 CREATE TABLE IF NOT EXISTS kb_chunk (

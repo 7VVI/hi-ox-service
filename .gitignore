@@ -12,3 +12,4 @@ dependency-reduced-pom.xml
 tools/apache-maven-*/
 docs/faq/
 jar_served.html
+.zcode/
