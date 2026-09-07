@@ -4,10 +4,21 @@ server:
 spring:
   application.name: hi-ox-service
   threads.virtual.enabled: true
+  thymeleaf:
+    # 运营后台模板：开发期关缓存便于改页面即生效
+    cache: false
   servlet:
     multipart:
       max-file-size: 15MB
       max-request-size: 20MB
+
+mybatis-plus:
+  # SQL XML 位置（ConsoleQueryMapper 等后台查询）
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    # VO 为 record（无 setter）：开启按名构造器映射（列别名 = 分量名），
+    # 列顺序不再敏感，未查询的分量自动置 null
+    arg-name-based-constructor-auto-mapping: true
 
 hiox:
   dev:
@@ -73,7 +84,7 @@ hiox:
     prefetch-top-n: 5
     prefetch-budget-ms: 1500
   embed:
-    # 配置后 PgHybridRetriever 的向量路自动启用（bge-m3 等兼容 /embeddings 服务）
+    # FAQ 问答与 KB 分块向量化使用（向量统一存 Milvus；MySQL 不存任何向量）
     base-url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
     model: "qwen3.7-text-embedding"
     api-key-env: "sk-e5e1bfb5bace4f95812b40d28d4cdc1e"
@@ -82,12 +93,13 @@ hiox:
     # 扫描件识别：留空则未配置；亦可由环境变量 PADDLE_OCR_URL 提供
     url: ""
   store:
-    # memory = 进程内实现（开发/演示默认）；postgres = 生产持久化（会话/事件/知识库/目录入库）
-    mode: memory
-    postgres:
-      url: jdbc:postgresql://172.16.36.45:5432/hiox
+    # memory = 进程内实现（开发/演示默认）；mysql = 生产持久化（会话/事件/知识库/目录入库）
+    mode: mysql
+    mysql:
+      # MySQL 8（utf8mb4）；characterEncoding 要填 Java 编码名 UTF-8（驱动自动映射到服务端 utf8mb4）
+      url: jdbc:mysql://43.138.216.65:40001/hiox?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
       username: root
-      password: zhdgps@123
+      password: 7vi110
       max-pool: 10
       auto-schema: true      # 首启幂等执行 db/schema.sql；生产可关闭改迁移工具
       seed-demo-data: true   # 空库时灌入演示数据，保证开箱体验一致
@@ -109,6 +121,7 @@ hiox:
     host: 172.16.36.45      # Milvus gRPC 地址
     port: 19530
     collection: faq_knowledge
+    kb-collection: kb_knowledge   # KB 分块向量集合（摄取时自动镜像，与 FAQ 集合分离）
     username: "admin"            # 预留鉴权参数（未开启鉴权留空）
     password: "admin"
   faq:

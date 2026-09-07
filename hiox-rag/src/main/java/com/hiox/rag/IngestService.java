@@ -42,12 +42,43 @@ public final class IngestService {
      * 二进制文档摄取。@param mime 可空（由文件名推断兜底）。
      */
     public int ingestBinary(String docId, String title, byte[] data, String filename, String mime) {
+        return ingestBinary(docId, title, data, filename, mime, null, null);
+    }
+
+    /**
+     * 带切片策略的二进制摄取（后台知识库）。
+     *
+     * @param sliceMode   切片策略（null → AUTO 动态解析：表格类按行，其余标题段落）
+     * @param sliceConfig 策略参数（CUSTOM 的 separator/min/max/overlap）
+     */
+    public int ingestBinary(String docId, String title, byte[] data, String filename, String mime,
+                            SliceMode sliceMode, java.util.Map<String, Object> sliceConfig) {
+        return ingestBinary(docId, title, data, filename, mime, sliceMode, sliceConfig, null);
+    }
+
+    /**
+     * 带切片策略 + 文件元信息的二进制摄取（docId=sha256 内容寻址，元信息随文档行落库）。
+     */
+    public int ingestBinary(String docId, String title, byte[] data, String filename, String mime,
+                            SliceMode sliceMode, java.util.Map<String, Object> sliceConfig,
+                            ChunkStore.FileInfo fileInfo) {
         String text = extract(data, filename, mime);
         if (text.isBlank()) {
             log.warn("[ingest] {}({}) 解析结果为空，已跳过", title, filename);
             return 0;
         }
-        return ingestText(docId, title, text);
+        SliceMode mode = sliceMode == null ? SliceMode.AUTO : sliceMode;
+        if (mode == SliceMode.AUTO && SliceChunker.tabular(filename)) {
+            mode = SliceMode.BY_LINE; // 动态解析：表格类按行
+        }
+        var chunks = SliceChunker.slice(docId, title, text, mode, sliceConfig);
+        if (fileInfo != null) {
+            store.replaceDocument(docId, chunks, fileInfo);
+        } else {
+            store.replaceDocument(docId, chunks);
+        }
+        log.info("[ingest] {} sliced by {}: {} chunks", docId, mode, chunks.size());
+        return chunks.size();
     }
 
     private String extract(byte[] data, String filename, String mime) {

@@ -41,18 +41,20 @@ import com.hiox.rag.IngestService;
 import com.hiox.rag.parse.OcrClient;
 import com.hiox.rag.parse.PaddleOcrClient;
 import com.hiox.server.model.FakeStreamingChatClient;
-import com.hiox.storage.pg.PgCatalogRepositories;
-import com.hiox.storage.pg.PgChunkStore;
-import com.hiox.storage.pg.PgDatabase;
-import com.hiox.storage.pg.PgRolloutStore;
-import com.hiox.storage.pg.PgSessionRepository;
-import com.hiox.storage.vec.PgHybridRetriever;
+import com.hiox.storage.mysql.MySqlCatalogRepositories;
+import com.hiox.storage.mysql.MySqlChunkStore;
+import com.hiox.storage.mysql.MySqlDatabase;
+import com.hiox.storage.mysql.MySqlRolloutStore;
+import com.hiox.storage.mysql.MySqlSessionRepository;
+import com.hiox.storage.mysql.MySqlKeywordRetriever;
 import com.hiox.agent.title.LlmTitleGenerator;
 import com.hiox.agent.title.TruncateTitleGenerator;
 import com.hiox.server.service.FaqIngestService;
 import com.hiox.server.service.TitleService;
 import com.hiox.storage.milvus.MilvusFaqStore;
 import com.hiox.storage.milvus.MilvusFaqRetriever;
+import com.hiox.storage.milvus.MilvusKbChunkStore;
+import com.hiox.storage.milvus.MilvusKbChunkRetriever;
 import com.hiox.tools.catalog.InMemoryProductRepository;
 import com.hiox.tools.catalog.ProductCatalogTool;
 import com.hiox.tools.catalog.ProductRepository;
@@ -80,11 +82,12 @@ import java.util.List;
 /**
  * Harness 总装配。所有存储能力按 hiox.store.mode / hiox.oss.mode 分支：
  *   memory + local   → 开箱即跑（默认，零外部依赖）
- *   postgres + minio → 云服务生产形态（会话/事件/知识库/目录持久化，资产进私有桶）
- * 上层端口不变 —— 业务代码对部署形态完全无感。
+ *   memory + local   → 开箱即跑（默认，零外部依赖）
+ *   mysql + minio    → 云服务生产形态（会话/事件/知识库/目录持久化，资产进私有桶）
+ * 向量统一在 Milvus（FAQ 问答 + KB 分块），MySQL 只做业务数据与关键词召回。
  */
 @Configuration
-@MapperScan("com.hiox.storage.pg.mapper")
+@MapperScan("com.hiox.storage.mysql.mapper")
 public class HarnessConfig {
 
     private static final Logger log = LoggerFactory.getLogger(HarnessConfig.class);
@@ -108,7 +111,7 @@ public class HarnessConfig {
     @ConfigurationProperties(prefix = "hiox.models")
     public ModelChainSettings modelChainSettings() { return new ModelChainSettings(); }
 
-    /** 嵌入服务配置（可选）：非空则启用 pgvector 向量路。 */
+    /** 嵌入服务配置（可选）：FAQ 问答与 KB 分块向量化使用（向量统一存 Milvus）。 */
     public static class EmbedSettings {
         private String baseUrl = "";
         private String model = "";
@@ -124,7 +127,7 @@ public class HarnessConfig {
         public int getDims() { return dims; }
         public void setDims(int v) { this.dims = v; }
 
-        boolean configured() {
+        public boolean configured() {
             return baseUrl != null && !baseUrl.isBlank() && model != null && !model.isBlank();
         }
     }
@@ -192,15 +195,15 @@ public class HarnessConfig {
         return new ExtensionRegistry();
     }
 
-    // ---------- PG（仅 postgres 模式装配） ----------
+    // ---------- MySQL（仅 mysql 模式装配） ----------
 
-    /** PG 连接池（HikariCP 统一托管；内存模式惰性建连，不阻塞启动）。 */
+    /** MySQL 连接池（HikariCP 统一托管；内存模式惰性建连，不阻塞启动）。 */
     @Bean(destroyMethod = "close")
-    public HikariDataSource hioxPgDataSource(
-            @Value("${hiox.store.postgres.url}") String url,
-            @Value("${hiox.store.postgres.username}") String user,
-            @Value("${hiox.store.postgres.password}") String password,
-            @Value("${hiox.store.postgres.max-pool:10}") int maxPool) {
+    public HikariDataSource hioxMysqlDataSource(
+            @Value("${hiox.store.mysql.url}") String url,
+            @Value("${hiox.store.mysql.username}") String user,
+            @Value("${hiox.store.mysql.password}") String password,
+            @Value("${hiox.store.mysql.max-pool:10}") int maxPool) {
         HikariConfig cfg = new HikariConfig();
         cfg.setJdbcUrl(url);
         cfg.setUsername(user);
@@ -208,18 +211,18 @@ public class HarnessConfig {
         cfg.setMaximumPoolSize(Math.max(2, maxPool));
         cfg.setMinimumIdle(1);
         cfg.setConnectionTimeout(5_000);
-        cfg.setInitializationFailTimeout(-1);   // 惰性：首连失败不阻塞启动（内存模式不连 PG）
-        cfg.setPoolName("hiox-pg");
+        cfg.setInitializationFailTimeout(-1);   // 惰性：首连失败不阻塞启动（内存模式不连 MySQL）
+        cfg.setPoolName("hiox-mysql");
         return new HikariDataSource(cfg);
     }
 
     @Bean
-    @ConditionalOnProperty(name = "hiox.store.mode", havingValue = "postgres")
-    public PgDatabase pgDatabase(HikariDataSource hioxPgDataSource,
-            @Value("${hiox.store.postgres.auto-schema:true}") boolean autoSchema) {
-        var db = new PgDatabase(hioxPgDataSource);
+    @ConditionalOnProperty(name = "hiox.store.mode", havingValue = "mysql")
+    public MySqlDatabase mysqlDatabase(HikariDataSource hioxMysqlDataSource,
+            @Value("${hiox.store.mysql.auto-schema:true}") boolean autoSchema) {
+        var db = new MySqlDatabase(hioxMysqlDataSource);
         if (autoSchema) {
-            db.installBuiltinSchema(PgDatabase.class);
+            db.installBuiltinSchema(MySqlDatabase.class);
         }
         return db;
     }
@@ -247,26 +250,26 @@ public class HarnessConfig {
     // ---------- 会话 / 事件流水 ----------
 
     @Bean
-    public SessionRepository sessionRepository(ObjectProvider<PgDatabase> db,
-                                               com.hiox.storage.pg.mapper.ConversationMapper conversationMapper,
-                                               com.hiox.storage.pg.mapper.ConversationHistoryMapper historyMapper,
+    public SessionRepository sessionRepository(ObjectProvider<MySqlDatabase> db,
+                                               com.hiox.storage.mysql.mapper.ConversationMapper conversationMapper,
+                                               com.hiox.storage.mysql.mapper.ConversationHistoryMapper historyMapper,
                                                org.springframework.transaction.support.TransactionTemplate tx) {
-        PgDatabase pg = db.getIfAvailable();
-        if (pg != null) {
-            log.info("[store] 会话持久化：PostgreSQL（MyBatis-Plus）");
-            return new PgSessionRepository(conversationMapper, historyMapper, tx);
+        MySqlDatabase mysql = db.getIfAvailable();
+        if (mysql != null) {
+            log.info("[store] 会话持久化：MySQL（MyBatis-Plus）");
+            return new MySqlSessionRepository(conversationMapper, historyMapper, tx);
         }
         log.info("[store] 会话持久化：文件快照 {}", sessionsDir);
         return new FileSessionRepository(Path.of(sessionsDir));
     }
 
     @Bean
-    public RolloutStore rolloutStore(ObjectProvider<PgDatabase> db,
-                                     com.hiox.storage.pg.mapper.RolloutEventMapper rolloutMapper) {
-        PgDatabase pg = db.getIfAvailable();
-        if (pg != null) {
-            log.info("[store] 事件流水：PostgreSQL rollout_event（MyBatis-Plus）");
-            return new PgRolloutStore(rolloutMapper);
+    public RolloutStore rolloutStore(ObjectProvider<MySqlDatabase> db,
+                                     com.hiox.storage.mysql.mapper.RolloutEventMapper rolloutMapper) {
+        MySqlDatabase mysql = db.getIfAvailable();
+        if (mysql != null) {
+            log.info("[store] 事件流水：MySQL rollout_event（MyBatis-Plus）");
+            return new MySqlRolloutStore(rolloutMapper);
         }
         return new FileRolloutStore(Path.of(rolloutsDir));
     }
@@ -309,6 +312,8 @@ public class HarnessConfig {
         private String host = "";
         private int port = 19530;
         private String collection = "faq_knowledge";
+        /** KB 分块向量集合（与 FAQ 集合分离，可独立重建）。 */
+        private String kbCollection = "kb_knowledge";
         private String username = "";
         private String password = "";
 
@@ -318,12 +323,14 @@ public class HarnessConfig {
         public void setPort(int port) { this.port = port; }
         public String getCollection() { return collection; }
         public void setCollection(String collection) { this.collection = collection; }
+        public String getKbCollection() { return kbCollection; }
+        public void setKbCollection(String kbCollection) { this.kbCollection = kbCollection; }
         public String getUsername() { return username; }
         public void setUsername(String username) { this.username = username; }
         public String getPassword() { return password; }
         public void setPassword(String password) { this.password = password; }
 
-        boolean configured() {
+        public boolean configured() {
             return host != null && !host.isBlank();
         }
     }
@@ -332,43 +339,76 @@ public class HarnessConfig {
     @ConfigurationProperties(prefix = "hiox.milvus")
     public MilvusSettings milvusSettings() { return new MilvusSettings(); }
 
-    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（host 与 hiox.embed 均就绪才可用）。 */
-    @Bean
-    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus, EmbedSettings embed) {
-        EmbeddingClient embedding = embed.configured()
+    /** 嵌入客户端（可选）：FAQ 问答与 KB 分块向量化共用（hiox.embed 配齐才创建）。 */
+    private EmbeddingClient embeddingOrNull(EmbedSettings embed) {
+        return embed.configured()
                 ? new OpenAiCompatEmbeddingClient(embed.getBaseUrl(),
                         embed.getApiKeyEnv() == null ? ""
                                 : java.util.Objects.requireNonNullElse(
                                         System.getenv(embed.getApiKeyEnv()), ""),
                         embed.getModel())
                 : null;
-        if (milvus.configured() && embedding == null) {
-            log.warn("[milvus] 已配置 hiox.milvus 但缺少 hiox.embed（base-url/model）——FAQ 检索不可用");
+    }
+
+    /**
+     * 可热替换的向量模型客户端：初始委托 = yml hiox.embed（历史行为，可为 null=未配置）；
+     * 启动后 ModelConfigService 检测到数据库启用的 EMBED 配置即热替换。
+     */
+    @Bean
+    public com.hiox.server.model.ReloadableEmbeddingClient reloadableEmbeddingClient(EmbedSettings embed) {
+        return new com.hiox.server.model.ReloadableEmbeddingClient(embeddingOrNull(embed));
+    }
+
+    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（向量客户端可后台热替换）。 */
+    @Bean
+    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus, EmbedSettings embed,
+                                         com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        if (milvus.configured()) {
+            log.info("[milvus] FAQ 向量检索就绪（向量客户端由「模型管理」配置驱动）");
         }
         return new MilvusFaqStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
                 milvus.getPassword(), embed.getDims(), embedding);
     }
 
+    /** KB 知识块向量镜像：MySQL 摄取事务提交后同步分块向量（向量客户端可后台热替换）。 */
     @Bean
-    public ChunkStore chunkStore(ObjectProvider<PgDatabase> db,
-                                 com.hiox.storage.pg.mapper.KbChunkMapper kbChunkMapper,
-                                 com.hiox.storage.pg.mapper.KbDocumentMapper kbDocumentMapper,
+    public MilvusKbChunkStore milvusKbChunkStore(MilvusSettings milvus, EmbedSettings embed,
+                                                 com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        return new MilvusKbChunkStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
+                milvus.getPassword(), embed.getDims(), embedding, milvus.getKbCollection());
+    }
+
+    @Bean
+    public com.hiox.storage.mysql.leaf.LeafIdGenerator leafIdGenerator(
+            HikariDataSource hioxMysqlDataSource,
+            @Value("${hiox.leaf.step:200}") int defaultStep) {
+        log.info("[leaf] 号段发号器就绪（默认步长 {}）", defaultStep);
+        return new com.hiox.storage.mysql.leaf.LeafIdGenerator(hioxMysqlDataSource, defaultStep);
+    }
+
+    @Bean
+    public ChunkStore chunkStore(ObjectProvider<MySqlDatabase> db,
+                                 com.hiox.storage.mysql.mapper.KbChunkMapper kbChunkMapper,
+                                 com.hiox.storage.mysql.mapper.KbDocumentMapper kbDocumentMapper,
                                  org.springframework.transaction.support.TransactionTemplate tx,
-                                 @Value("${hiox.store.postgres.seed-demo-data:true}") boolean seedDemo) {
-        PgDatabase pg = db.getIfAvailable();
-        ChunkStore store = pg != null
-                ? new PgChunkStore(kbChunkMapper, kbDocumentMapper, tx)
+                                 ObjectProvider<MilvusKbChunkStore> kbVectorStore,
+                                 com.hiox.storage.mysql.leaf.LeafIdGenerator leafIdGenerator,
+                                 @Value("${hiox.store.mysql.seed-demo-data:true}") boolean seedDemo) {
+        MySqlDatabase mysql = db.getIfAvailable();
+        ChunkStore store = mysql != null
+                ? new MySqlChunkStore(kbChunkMapper, kbDocumentMapper, tx,
+                        kbVectorStore.getIfAvailable(), leafIdGenerator)
                 : new InMemoryChunkStore();
 
         boolean emptySeedable = seedDemo && store.count() == 0;
-        if (emptySeedable || pg == null) {
+        if (emptySeedable || mysql == null) {
             var ingest = new IngestService(store);
             for (Object[] d : DemoKb.DOCS) {
                 ingest.ingestText((String) d[0], (String) d[1], (String) d[2]);
             }
         }
         log.info("[rag] chunk store = {}, chunks={}",
-                pg != null ? "PostgreSQL kb_chunk" : "in-memory", store.count());
+                mysql != null ? "MySQL kb_chunk" : "in-memory", store.count());
         return store;
     }
 
@@ -389,11 +429,11 @@ public class HarnessConfig {
     // ---------- 目录白名单（产品卡片/文档下载的数据源） ----------
 
     @Bean
-    public ProductRepository productRepository(ObjectProvider<PgDatabase> db,
-                                               com.hiox.storage.pg.mapper.ProductMapper productMapper) {
-        PgDatabase pg = db.getIfAvailable();
-        if (pg != null) {
-            return new PgCatalogRepositories.Products(productMapper);
+    public ProductRepository productRepository(ObjectProvider<MySqlDatabase> db,
+                                               com.hiox.storage.mysql.mapper.ProductMapper productMapper) {
+        MySqlDatabase mysql = db.getIfAvailable();
+        if (mysql != null) {
+            return new MySqlCatalogRepositories.Products(productMapper);
         }
         return new InMemoryProductRepository().seedDefaults();
     }
@@ -403,10 +443,15 @@ public class HarnessConfig {
 
     // ---------- 模型链 / fake ----------
 
+    /**
+     * 可热替换的模型客户端：初始委托 = yml providers（历史行为）或 fake 演示模型；
+     * 启动后 ModelConfigService 检测到数据库启用的 CHAT 配置即热替换为 DB 兜底链。
+     */
     @Bean
-    public ChatModelClient chatModelClient(ModelChainSettings settings,
-                                           ExtensionRegistry registry,
-                                           @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
+    public com.hiox.server.model.ReloadableChatModelClient chatModelClient(
+            ModelChainSettings settings,
+            ExtensionRegistry registry,
+            @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
         // 未配置密钥的成员视为不可用（占位写法保留，云上通过环境变量注入）
         var usable = settings.getProviders().stream()
                 .filter(p -> {
@@ -414,23 +459,26 @@ public class HarnessConfig {
                     return k != null && !k.isBlank();
                 })
                 .toList();
+        ChatModelClient initial;
         if (!usable.isEmpty()) {
             FailoverChain chain = ProviderFactory.buildChain(usable, System::getenv);
             registry.registerExplicit(chain, ChatModelClient.class, 10, "*", "model.failover-chain");
-            log.info("[harness] 真实模型兜底链就绪: {}",
+            log.info("[harness] yml 模型兜底链就绪（DB 配置优先生效）: {}",
                     chain.members().stream().map(m -> m.name()).toList());
-            return chain;
-        }
-        if (!settings.getProviders().isEmpty()) {
-            log.warn("[harness] 已声明 {} 个模型供应商但均缺少 API Key 环境变量", settings.getProviders().size());
-        }
-        if (fakeEnabled) {
+            initial = chain;
+        } else {
+            if (!settings.getProviders().isEmpty()) {
+                log.warn("[harness] 已声明 {} 个模型供应商但均缺少 API Key 环境变量", settings.getProviders().size());
+            }
+            if (!fakeEnabled) {
+                throw new IllegalStateException("未配置任何可用模型供应商且 hiox.dev.fake-model=false");
+            }
             var fake = new FakeStreamingChatClient();
             registry.registerExplicit(fake, ChatModelClient.class, 50, "*", "dev.fake-model");
             log.warn("[harness] 使用内置演示模型 FakeStreamingChatClient");
-            return fake;
+            initial = fake;
         }
-        throw new IllegalStateException("未配置任何可用模型供应商且 hiox.dev.fake-model=false");
+        return new com.hiox.server.model.ReloadableChatModelClient(initial);
     }
 
     // ---------- 工具 ----------
@@ -520,7 +568,8 @@ public class HarnessConfig {
                                  ChatModelClient modelChain, ToolRegistry tools,
                                  ExtensionRegistry registry,
                                  MilvusFaqStore milvusFaqStore,
-                                 ObjectProvider<PgDatabase> pg, EmbedSettings embedSettings,
+                                 MilvusKbChunkStore milvusKbChunkStore,
+                                 ObjectProvider<MySqlDatabase> mysql, EmbedSettings embedSettings,
                                  com.hiox.agent.skill.SkillRegistry skills,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
@@ -529,29 +578,25 @@ public class HarnessConfig {
                                  @Value("${hiox.rag.prefetch-top-n:5}") int ragTopN,
                                  @Value("${hiox.rag.prefetch-budget-ms:1500}") long ragBudgetMs) {
 
-        // 一期检索主力：Milvus FAQ 向量检索（Retriever 扩展点，优先级 20 高于 pg-hybrid）
+        // 一期检索主力：Milvus FAQ 向量检索（Retriever 扩展点，优先级 20）
         if (milvusFaqStore.available()) {
             registry.registerExplicit(new MilvusFaqRetriever(milvusFaqStore),
                     Retriever.class, 20, "*", "rag.milvus-faq");
             log.info("[harness] Milvus FAQ 检索器已注册（一期主力）");
         }
 
-        // PostgreSQL + 向量能力 → 注册混合检索器（向量路在 embed 配置齐全时激活）
-        PgDatabase database = pg.getIfAvailable();
-        if (database != null && database.vectorCapable()) {
-            EmbeddingClient embedding = null;
-            if (embedSettings.configured()) {
-                String key = embedSettings.getApiKeyEnv() == null ? ""
-                        : java.util.Objects.requireNonNullElse(
-                                System.getenv(embedSettings.getApiKeyEnv()), "");
-                embedding = new OpenAiCompatEmbeddingClient(embedSettings.getBaseUrl(),
-                        key, embedSettings.getModel());
-                log.info("[rag] 向量路启用: model={} dims={}", embedSettings.getModel(), embedSettings.getDims());
-            } else {
-                log.info("[rag] pgvector 可用但未配置嵌入服务 —— 暂以关键词路为主（补 hiox.embed 后自动加向量路）");
-            }
-            registry.registerExplicit(new PgHybridRetriever(database, embedding),
-                    Retriever.class, 30, "*", "rag.pg-hybrid");
+        // KB 分块语义检索：Milvus kb_knowledge（优先级 25，介于 FAQ 问答与关键词之间）
+        if (milvusKbChunkStore.available()) {
+            registry.registerExplicit(new MilvusKbChunkRetriever(milvusKbChunkStore),
+                    Retriever.class, 25, "*", "rag.milvus-kb");
+            log.info("[harness] Milvus KB 分块检索器已注册");
+        }
+
+        // MySQL 关键词检索（FULLTEXT ngram）：MySQL 为纯文本召回，向量统一在 Milvus
+        MySqlDatabase database = mysql.getIfAvailable();
+        if (database != null) {
+            registry.registerExplicit(new MySqlKeywordRetriever(database),
+                    Retriever.class, 30, "*", "rag.mysql-keyword");
         }
 
         PreprocessPipeline pipeline = new PreprocessPipeline(List.of(

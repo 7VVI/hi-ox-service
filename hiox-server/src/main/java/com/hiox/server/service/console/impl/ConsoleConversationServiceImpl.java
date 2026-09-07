@@ -1,0 +1,87 @@
+package com.hiox.server.service.console.impl;
+
+import com.hiox.agent.rollout.RolloutStore;
+import com.hiox.common.Json;
+import com.hiox.common.response.PageResult;
+import com.hiox.storage.mysql.vo.ConversationDetailVO;
+import com.hiox.storage.mysql.vo.ConversationRowVO;
+import com.hiox.storage.mysql.vo.EventReplayVO;
+import com.hiox.storage.mysql.vo.EventRowVO;
+import com.hiox.storage.mysql.vo.TurnRowVO;
+import com.hiox.server.service.console.ConsoleConversationService;
+import com.hiox.storage.mysql.mapper.ConsoleQueryMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+
+/**
+ * 对话审计服务实现。
+ * 数据库降级策略：分页/详情查询失败时返回 unavailable 标记的空结果（展示层提示），
+ * 不向上抛异常——审计是旁路功能，不允许拖垮控制台。
+ */
+@Service
+public class ConsoleConversationServiceImpl implements ConsoleConversationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConsoleConversationServiceImpl.class);
+
+    private final ConsoleQueryMapper consoleQuery;
+    private final RolloutStore rollouts;
+
+    public ConsoleConversationServiceImpl(ConsoleQueryMapper consoleQuery, RolloutStore rollouts) {
+        this.consoleQuery = consoleQuery;
+        this.rollouts = rollouts;
+    }
+
+    @Override
+    public PageResult<ConversationRowVO> page(String query, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        int safePage = Math.max(page, 1);
+        String q = query == null ? "" : query.trim();
+        try {
+            long total = consoleQuery.countConversations(q);
+            List<ConversationRowVO> rows = consoleQuery.selectConversationPage(
+                    q, safeSize, (long) (safePage - 1) * safeSize);
+            return PageResult.of(total, rows);
+        } catch (Exception dbDown) {
+            log.warn("[console] 会话分页查询失败: {}", dbDown.toString());
+            return PageResult.of(-1, List.of());
+        }
+    }
+
+    @Override
+    public ConversationDetailVO detail(String conversationId) {
+        try {
+            List<TurnRowVO> turns = consoleQuery.selectTurnsAsc(conversationId);
+            return new ConversationDetailVO(conversationId, false, turns);
+        } catch (Exception dbDown) {
+            log.warn("[console] 会话详情查询失败: {}", dbDown.toString());
+            return new ConversationDetailVO(conversationId, true, List.of());
+        }
+    }
+
+    @Override
+    public void delete(String conversationId) {
+        consoleQuery.deleteConversation(conversationId);
+    }
+
+    @Override
+    public EventReplayVO replayEvents(String conversationId, long afterSeq, int limit) {
+        var replay = rollouts.replayAfter(conversationId, afterSeq);
+        var trimmed = replay.size() > limit
+                ? replay.subList(replay.size() - limit, replay.size()) : replay;
+        List<EventRowVO> rows = trimmed.stream().map(ev -> {
+            String json = Json.toJson(ev.payload());
+            String type = "EVENT";
+            try {
+                var node = Json.MAPPER.readTree(json);
+                type = node.path("type").asText(node.path("event").asText("EVENT"));
+            } catch (Exception ignoreBadJson) {
+                // 解析失败按原始文本展示
+            }
+            return new EventRowVO(ev.seq(), type, json);
+        }).toList();
+        return new EventReplayVO(rows);
+    }
+}

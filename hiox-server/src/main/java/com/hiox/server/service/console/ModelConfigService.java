@@ -1,0 +1,34 @@
+package com.hiox.server.service.console;
+
+import com.hiox.storage.mysql.vo.ModelConfigSaveReqVO;
+import com.hiox.storage.mysql.vo.ModelConfigVO;
+import com.hiox.storage.mysql.vo.ModelReloadVO;
+
+import java.util.List;
+
+/**
+ * 模型管理服务：对话模型（兜底链）与向量模型的持久化配置 + 热生效。
+ *
+ * <p>配置优先级：数据库（后台管理，启用状态）&gt; yml 兜底 &gt; fake 演示模型。
+ * 保存/删除/启停后自动重建对应客户端链并原子热替换，无需重启。</p>
+ */
+public interface ModelConfigService {
+
+    /** 对话模型列表（兜底链顺序；apiKey 打码）。 */
+    List<ModelConfigVO> listChat();
+
+    /** 向量模型列表（通常 0~1 条；apiKey 打码）。 */
+    List<ModelConfigVO> listEmbed();
+
+    /** 保存对话模型配置（insert 或 update）并热重载兜底链。 */
+    ModelReloadVO saveChat(ModelConfigSaveReqVO req);
+
+    /** 保存向量模型配置并热替换客户端。 */
+    ModelReloadVO saveEmbed(ModelConfigSaveReqVO req);
+
+    /** 删除配置并热重载。 */
+    ModelReloadVO delete(String id);
+
+    /** 启停切换并热重载。 */
+    ModelReloadVO setEnabled(String id, boolean enabled);
+}

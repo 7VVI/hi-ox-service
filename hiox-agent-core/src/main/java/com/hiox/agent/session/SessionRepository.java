@@ -6,7 +6,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
-/** 会话仓储 SPI。P0 内存实现；生产切换 PostgreSQL/Redis 实现后接口不变。 */
+/** 会话仓储 SPI。P0 内存实现；生产切换 MySQL/Redis 实现后接口不变。 */
 public interface SessionRepository {
 
     SessionState create(String userId, String channel);

@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * 检索器扩展点。实现按部署形态注册：pgvector 混合（store.mode=postgres）、Milvus 向量（规划中）等；
+ * 检索器扩展点。实现按部署形态注册：Milvus FAQ/KB 向量、MySQL FULLTEXT 关键词（store.mode=mysql）等；
  * EvidencePrefetchStep 并行调用多个 retriever 后归并去重；无可用检索器时证据为空，
  * 回合按"无相关资料"话术降级。
  *

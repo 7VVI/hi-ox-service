@@ -2,27 +2,30 @@
 # hi-ox-service 云部署基础依赖（开发/演示同构）
 #   启动:  docker compose up -d
 #   之后把 application.yml 改为:
-#     hiox.store.mode: postgres
+#     hiox.store.mode: mysql
 #     hiox.oss.mode: minio
 #   并导出密钥: MINIO_ACCESS_KEY / MINIO_SECRET_KEY（与下方一致）
+#   Milvus 使用外接实例（hiox.milvus.host 指向即可）
 # =====================================================================
 
 services:
 
-  postgres:
-    # 自带 pgvector 扩展的官方镜像 —— 向量检索/关键词/ts 全套可用
-    image: pgvector/pgvector:pg16
-    container_name: hiox-postgres
+  mysql:
+    image: mysql:8.0
+    container_name: hiox-mysql
+    # utf8mb4 全库默认（LIKE 不区分大小写）；ngram 分词器默认二元组，支撑中文 FULLTEXT
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci
     environment:
-      POSTGRES_DB: hiox
-      POSTGRES_USER: hiox
-      POSTGRES_PASSWORD: hiox_secret
+      MYSQL_DATABASE: hiox
+      MYSQL_USER: hiox
+      MYSQL_PASSWORD: hiox_secret
+      MYSQL_ROOT_PASSWORD: hiox_secret
     ports:
-      - "5432:5432"
+      - "3306:3306"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - mysqldata:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hiox"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-phiox_secret"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -41,5 +44,5 @@ services:
       - miniodata:/data
 
 volumes:
-  pgdata:
+  mysqldata:
   miniodata:

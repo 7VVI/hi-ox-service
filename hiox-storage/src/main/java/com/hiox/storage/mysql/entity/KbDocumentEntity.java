@@ -1,0 +1,63 @@
+package com.hiox.storage.mysql.entity;
+
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+
+import java.time.LocalDateTime;
+
+/**
+ * kb_document 行实体（文档级元数据，chunk 内容在 kb_chunk）。
+ * docId = 内容 sha256（内容寻址，同内容重传即覆盖）；
+ * 向量不在 MySQL（分块向量镜像在 Milvus）。
+ */
+@TableName("kb_document")
+public class KbDocumentEntity {
+
+    @TableId
+    private String docId;
+    private String libraryId;
+    /** 完整文件名（含后缀）。 */
+    @TableField("file_name")
+    private String fileName;
+    /** 展示标题（不含后缀）。 */
+    private String title;
+    /** 扩展名小写（docx/pdf/xlsx...）。 */
+    @TableField("file_type")
+    private String fileType;
+    private String mime;
+    /** 字节数。 */
+    @TableField("file_size")
+    private Long fileSize;
+    /** 内容 sha256（64 位十六进制）。 */
+    private String sha256;
+    private Integer version;
+    private Integer chunkCount;
+    private LocalDateTime ingestedAt;
+    private String status;
+
+    public String getDocId() { return docId; }
+    public void setDocId(String docId) { this.docId = docId; }
+    public String getLibraryId() { return libraryId; }
+    public void setLibraryId(String libraryId) { this.libraryId = libraryId; }
+    public String getFileName() { return fileName; }
+    public void setFileName(String fileName) { this.fileName = fileName; }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
+    public String getFileType() { return fileType; }
+    public void setFileType(String fileType) { this.fileType = fileType; }
+    public String getMime() { return mime; }
+    public void setMime(String mime) { this.mime = mime; }
+    public Long getFileSize() { return fileSize; }
+    public void setFileSize(Long fileSize) { this.fileSize = fileSize; }
+    public String getSha256() { return sha256; }
+    public void setSha256(String sha256) { this.sha256 = sha256; }
+    public Integer getVersion() { return version; }
+    public void setVersion(Integer version) { this.version = version; }
+    public Integer getChunkCount() { return chunkCount; }
+    public void setChunkCount(Integer chunkCount) { this.chunkCount = chunkCount; }
+    public LocalDateTime getIngestedAt() { return ingestedAt; }
+    public void setIngestedAt(LocalDateTime ingestedAt) { this.ingestedAt = ingestedAt; }
+    public String getStatus() { return status; }
+    public void setStatus(String status) { this.status = status; }
+}

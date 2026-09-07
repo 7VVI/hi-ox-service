@@ -1,119 +1,140 @@
 -- =====================================================================
--- hi-ox-service · PostgreSQL Schema（含 pgvector）
--- 幂等可重复执行；由 SchemaInstaller 在 store.mode=postgres 时自动执行，
--- 或手动 psql -f db/schema.sql
+-- hi-ox-service · MySQL 8 Schema（纯关系存储；向量统一在 Milvus，不在 MySQL）
+-- 幂等可重复执行；由 SchemaInstaller 在 store.mode=mysql 时自动执行，
+-- 或手动 mysql -f db/schema.sql
+--
+-- 命名规范：业务前缀_模块_实体
+--   chat_     对话域（会话/历史/事件流水）
+--   kb_       知识库域（库/文档/分块）
+--   catalog_  产品目录域（产品/支持文档）
+--   asset_    资产域（上传资产元数据）
+--   ops_      运营域（工单/反馈/事故）
+--   leaf_     基础设施（号段发号）
+--
+-- 主键约定：业务主键一律由 Leaf 号段发号器（leaf_alloc）生成，不用自增。
+-- 索引全部内联在 CREATE TABLE 内（MySQL 无 CREATE INDEX IF NOT EXISTS）；
+-- 全库不使用存储过程/DELIMITER，安装器按分号切分即可。
 -- =====================================================================
 
--- pgvector 扩展可能不存在于普通 postgres 镜像；失败时仅向量能力降级，不阻塞建表
-DO $$
-BEGIN
-  CREATE EXTENSION IF NOT EXISTS vector;
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'pgvector extension unavailable, vector columns will be added as placeholder text: %', SQLERRM;
-END $$;
+-- --------------------------------------------------------------- Leaf 号段发号
+-- biz_tag=业务标识，max_id=当前已发段尾；发号器每次取 step 个号段内存自增。
+CREATE TABLE IF NOT EXISTS leaf_alloc (
+  biz_tag     VARCHAR(64)  NOT NULL PRIMARY KEY COMMENT '业务标识（conversation/kb_document/...）',
+  max_id      BIGINT       NOT NULL DEFAULT 1   COMMENT '当前已分配最大 ID',
+  step        INT          NOT NULL DEFAULT 1000 COMMENT '号段步长',
+  description VARCHAR(256) NOT NULL DEFAULT ''    COMMENT '用途说明',
+  updated_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- --------------------------------------------------------------- 会话
-CREATE TABLE IF NOT EXISTS conversation (
-  id              VARCHAR(64) PRIMARY KEY,
+-- 常驻业务的号段预置（step 可按业务量调整）
+INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
+  ('chat_conversation', 1000000, 200,  '对话会话 ID'),
+  ('kb_library',        1000000, 200,  '知识库 ID'),
+  ('kb_document',       1000000, 200,  '知识库文档 ID'),
+  ('ops_ticket',        1000000, 100,  '工单号');
+
+-- --------------------------------------------------------------- 对话域
+CREATE TABLE IF NOT EXISTS chat_conversation (
+  id              VARCHAR(64) PRIMARY KEY,                 -- Leaf 号段：chat_conversation
   user_id         VARCHAR(64) NOT NULL,
   channel         VARCHAR(32) NOT NULL DEFAULT 'web',
   title           VARCHAR(96),                             -- 会话标题（LLM 异步总结，兜底首条消息截断）
   skill_listing   TEXT,                                    -- 可用技能目录（会话级固定，system 后第一位）
   busy            BOOLEAN     NOT NULL DEFAULT FALSE,      -- 回合互斥（跨副本 TurnLock）
-  busy_since      TIMESTAMPTZ NOT NULL DEFAULT now(),      -- 超时可抢占（实例崩溃自愈）
-  rolling_summary TEXT        NOT NULL DEFAULT '',
-  slot_memory     JSONB       NOT NULL DEFAULT '{}',
-  pending_clarify JSONB,                                    -- {question,options[],allowFreeText}
-  state_extra     JSONB       NOT NULL DEFAULT '{}',       -- 兼容扩展字段
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  last_active_at  TIMESTAMPTZ NOT NULL DEFAULT now()
-);
--- 存量库平滑加列（幂等；全新库由上方建表语句覆盖）
-ALTER TABLE conversation ADD COLUMN IF NOT EXISTS title VARCHAR(96);
-ALTER TABLE conversation ADD COLUMN IF NOT EXISTS skill_listing TEXT;
-CREATE INDEX IF NOT EXISTS idx_conversation_user   ON conversation(user_id, last_active_at DESC);
-CREATE INDEX IF NOT EXISTS idx_conversation_active ON conversation(last_active_at DESC);
+  busy_since      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),  -- 超时可抢占（实例崩溃自愈）
+  rolling_summary TEXT        NOT NULL,
+  slot_memory     JSON        NOT NULL DEFAULT ('{}'),
+  pending_clarify JSON,                                    -- {question,options[],allowFreeText}
+  state_extra     JSON        NOT NULL DEFAULT ('{}'),     -- 兼容扩展字段
+  created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  last_active_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY idx_chat_conversation_user   (user_id, last_active_at DESC),
+  KEY idx_chat_conversation_active (last_active_at DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 近期对话快照（官方名 history_snapshot，另见 rollout_event 全量流水）
-CREATE TABLE IF NOT EXISTS conversation_history (
-  conversation_id VARCHAR(64) NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+-- 近期对话快照（全量流水见 chat_rollout_event）
+CREATE TABLE IF NOT EXISTS chat_conversation_history (
+  conversation_id VARCHAR(64) NOT NULL,
   turn_seq        BIGINT      NOT NULL,
   user_preview    TEXT        NOT NULL,
   assistant_digest TEXT       NOT NULL,
-  injected_messages JSONB,                                -- 本轮注入消息正文（XML包裹Markdown），重放保持原位
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-  PRIMARY KEY (conversation_id, turn_seq)
-);
--- 存量库平滑加列（幂等）
-ALTER TABLE conversation_history ADD COLUMN IF NOT EXISTS injected_messages JSONB;
+  injected_messages JSON,                                -- 本轮注入消息正文（XML包裹Markdown），重放保持原位
+  created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (conversation_id, turn_seq),
+  CONSTRAINT fk_chat_history_conversation FOREIGN KEY (conversation_id)
+    REFERENCES chat_conversation(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- --------------------------------------------------------------- 事件流水(Rollout)
-CREATE TABLE IF NOT EXISTS rollout_event (
-  conversation_id VARCHAR(64) NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS chat_rollout_event (
+  conversation_id VARCHAR(64) NOT NULL,
   seq             BIGINT      NOT NULL,
-  ts              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ts              DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   event_type      VARCHAR(48) NOT NULL,
-  payload         JSONB       NOT NULL,
-  PRIMARY KEY (conversation_id, seq)
-);
-CREATE INDEX IF NOT EXISTS idx_rollout_type ON rollout_event(conversation_id, event_type);
+  payload         JSON        NOT NULL,
+  PRIMARY KEY (conversation_id, seq),
+  KEY idx_chat_rollout_type (conversation_id, event_type),
+  CONSTRAINT fk_chat_rollout_conversation FOREIGN KEY (conversation_id)
+    REFERENCES chat_conversation(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- --------------------------------------------------------------- 知识库（RAG）
+-- --------------------------------------------------------------- 知识库域（RAG）
+-- 知识库实体：先建库，文档挂载到库下
+CREATE TABLE IF NOT EXISTS kb_library (
+  library_id   VARCHAR(64) PRIMARY KEY,                    -- Leaf 号段：kb_library
+  name         VARCHAR(128) NOT NULL,
+  description  VARCHAR(512) NOT NULL DEFAULT '',
+  embed_model  VARCHAR(128) NOT NULL DEFAULT '',    -- 向量化模型（预留，当前统一 hiox.embed）
+  slice_mode   VARCHAR(32)  NOT NULL DEFAULT 'AUTO',-- 库级默认切片策略（文档可覆盖）
+  slice_config TEXT        NOT NULL DEFAULT ('{}'), -- 策略参数（分隔符/长度/重叠）JSON
+  created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE IF NOT EXISTS kb_document (
-  doc_id      VARCHAR(64) PRIMARY KEY,
-  title       TEXT        NOT NULL,
-  version     INT         NOT NULL DEFAULT 1,
+  doc_id      VARCHAR(64) PRIMARY KEY,                     -- sha256（内容寻址）；重传同内容 = 覆盖
+  library_id  VARCHAR(64),
+  file_name   VARCHAR(255) NOT NULL DEFAULT '',            -- 完整文件名（含后缀）
+  title       VARCHAR(255) NOT NULL DEFAULT '',            -- 展示标题（不含后缀）
+  file_type   VARCHAR(32)  NOT NULL DEFAULT '',            -- 扩展名小写（docx/pdf/xlsx...）
   mime        VARCHAR(128),
-  oss_key     TEXT,                                     -- 原文件对象存储键
+  file_size   BIGINT       NOT NULL DEFAULT 0,             -- 字节数
+  sha256      CHAR(64)     NOT NULL,                       -- 内容摘要（去重键）
+  version     INT         NOT NULL DEFAULT 1,              -- 同内容重传次数
+  oss_key     TEXT,                                        -- 原文件对象存储键
   status      VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
   chunk_count INT         NOT NULL DEFAULT 0,
-  ingested_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  slice_mode  VARCHAR(32),                                 -- 文档级切片策略覆盖（NULL=用库默认）
+  slice_config TEXT        NOT NULL DEFAULT ('{}'),       -- 文档级策略参数 JSON
+  ingested_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY idx_kb_document_library (library_id),
+  KEY idx_kb_document_sha256 (sha256)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 关键词召回走 FULLTEXT(ngram)：内置二元分词，中英混分开箱可用；向量召回统一在 Milvus
 CREATE TABLE IF NOT EXISTS kb_chunk (
-  chunk_id   BIGSERIAL PRIMARY KEY,
-  document_id VARCHAR(64) NOT NULL REFERENCES kb_document(doc_id) ON DELETE CASCADE,
+  chunk_id   BIGINT       PRIMARY KEY,                     -- Leaf 号段：kb_chunk
+  document_id VARCHAR(64) NOT NULL,
   title      TEXT        NOT NULL,
   page_no    INT,
-  content    TEXT        NOT NULL,
-  tsv        TSVECTOR,                                 -- 关键词路（English/Chinese混分靠 extra_desc word 分段已预处理）
-  embedding  VECTOR(1024),                           -- 向量路（维度与嵌入模型对齐：bge-m3=1024）
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_chunk_doc ON kb_chunk(document_id);
--- GIN: 关键词召回
-CREATE INDEX IF NOT EXISTS idx_chunk_tsv ON kb_chunk USING GIN (tsv);
--- HNSW: 余弦向量召回（仅在 pgvector 可用时创建成功）
-DO $$
-BEGIN
-  CREATE INDEX IF NOT EXISTS idx_chunk_hnsw ON kb_chunk
-    USING hnsw (embedding vector_cosine_ops) WITH (m = 16, ef_construction = 64);
-EXCEPTION WHEN OTHERS THEN
-  RAISE NOTICE 'skip hnsw index: %', SQLERRM;
-END $$;
+  content    MEDIUMTEXT  NOT NULL,
+  updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  KEY idx_kb_chunk_doc (document_id),
+  FULLTEXT KEY ft_kb_chunk_content (content) WITH PARSER ngram,
+  CONSTRAINT fk_kb_chunk_document FOREIGN KEY (document_id)
+    REFERENCES kb_document(doc_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS kb_faq (
-  faq_id    BIGSERIAL PRIMARY KEY,
-  question  TEXT        NOT NULL,
-  answer    TEXT        NOT NULL,
-  tags      TEXT[]      NOT NULL DEFAULT '{}',
-  embedding VECTOR(1024),
-  hit_count BIGINT      NOT NULL DEFAULT 0,
-  UNIQUE (question)
-);
-
--- --------------------------------------------------------------- 产品 / 支持文档（白名单卡片数据源）
-CREATE TABLE IF NOT EXISTS product (
+-- --------------------------------------------------------------- 产品目录域（白名单卡片数据源）
+CREATE TABLE IF NOT EXISTS catalog_product (
   sku        VARCHAR(32) PRIMARY KEY,
   name       TEXT        NOT NULL,
   category   VARCHAR(64) NOT NULL DEFAULT '',
-  specs      JSONB       NOT NULL DEFAULT '{}',
-  image_url  TEXT        NOT NULL DEFAULT '',
-  detail_url TEXT        NOT NULL DEFAULT '',
+  specs      JSON        NOT NULL DEFAULT ('{}'),
+  image_url  TEXT        NOT NULL,
+  detail_url TEXT        NOT NULL,
   status     VARCHAR(16) NOT NULL DEFAULT 'ONSALE'
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS support_doc (
+CREATE TABLE IF NOT EXISTS catalog_support_doc (
   doc_id      VARCHAR(32) PRIMARY KEY,
   product_sku VARCHAR(32),
   title       TEXT        NOT NULL,
@@ -124,10 +145,10 @@ CREATE TABLE IF NOT EXISTS support_doc (
   oss_key     TEXT        NOT NULL,
   download_url TEXT       NOT NULL,
   status      VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED'
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- --------------------------------------------------------------- 资产元数据（图片/语音）
-CREATE TABLE IF NOT EXISTS asset (
+-- --------------------------------------------------------------- 资产域（图片/语音元数据）
+CREATE TABLE IF NOT EXISTS asset_asset (
   asset_id     VARCHAR(64) PRIMARY KEY,
   owner_id     VARCHAR(64),
   kind         VARCHAR(16) NOT NULL,                    -- image/audio/file
@@ -135,37 +156,63 @@ CREATE TABLE IF NOT EXISTS asset (
   bytes        BIGINT       NOT NULL,
   sha256       CHAR(64),
   oss_key      TEXT         NOT NULL,
-  expire_at    TIMESTAMPTZ,                             -- 到期清理（语音/图片保留期策略）
-  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  expire_at    DATETIME(6),                             -- 到期清理（语音/图片保留期策略）
+  created_at   DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- --------------------------------------------------------------- 工单 / 反馈 / 事故
-CREATE TABLE IF NOT EXISTS ticket (
-  ticket_no       VARCHAR(32) PRIMARY KEY,
+-- --------------------------------------------------------------- 运营域（工单 / 反馈 / 事故）
+CREATE TABLE IF NOT EXISTS ops_ticket (
+  ticket_no       VARCHAR(32) PRIMARY KEY,               -- Leaf 号段：ops_ticket
   conversation_id VARCHAR(64),
   order_no        VARCHAR(64),
   issue           TEXT        NOT NULL,
   status          VARCHAR(16) NOT NULL DEFAULT 'OPEN',
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS feedback (
-  feedback_id     BIGSERIAL PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS ops_feedback (
+  feedback_id     BIGINT       PRIMARY KEY,              -- Leaf 号段：ops_feedback
   conversation_id VARCHAR(64),
   turn_id         VARCHAR(64),
-  rating          VARCHAR(8)  NOT NULL,                 -- good/bad
+  rating          VARCHAR(8)   NOT NULL,                 -- good/bad
   tag             VARCHAR(32),
   comment         TEXT,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE INDEX IF NOT EXISTS idx_feedback_conv ON feedback(conversation_id);
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY idx_ops_feedback_conv (conversation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
-CREATE TABLE IF NOT EXISTS incident (
-  incident_id BIGSERIAL PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS ops_incident (
+  incident_id BIGINT       PRIMARY KEY,                  -- Leaf 号段：ops_incident
   level       VARCHAR(8)  NOT NULL,
   code        VARCHAR(48) NOT NULL,
   conversation_id VARCHAR(64),
   turn_id     VARCHAR(64),
-  detail      JSONB       NOT NULL DEFAULT '{}',
-  occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+  detail      JSON        NOT NULL DEFAULT ('{}'),
+  occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- --------------------------------------------------------------- 模型管理（后台配置持久化，热生效）
+-- config_type: CHAT=对话模型（多条按 priority 构成兜底链）/ EMBED=向量化模型（单条生效）
+CREATE TABLE IF NOT EXISTS sys_model_config (
+  id              VARCHAR(64) PRIMARY KEY,                -- Leaf 号段：model_config
+  config_type     VARCHAR(16) NOT NULL,                   -- CHAT / EMBED
+  name            VARCHAR(128) NOT NULL,                  -- 模型名（如 deepseek-chat / bge-m3）
+  base_url        VARCHAR(255) NOT NULL,                  -- OpenAI 兼容协议端点
+  api_key         VARCHAR(255) NOT NULL DEFAULT '',       -- 密钥（内网后台直存；列表接口打码）
+  api_key_env     VARCHAR(128) NOT NULL DEFAULT '',       -- 可选：环境变量名（api_key 为空时生效）
+  priority        INT          NOT NULL DEFAULT 100,      -- CHAT：兜底链顺序（小者优先）
+  multimodal      BOOLEAN      NOT NULL DEFAULT FALSE,
+  context_window  INT          NOT NULL DEFAULT 32768,
+  role            VARCHAR(16)  NOT NULL DEFAULT 'NORMAL', -- NORMAL / FALLBACK
+  cost_tier       VARCHAR(16)  NOT NULL DEFAULT 'MID',    -- HIGH / MID / LOW
+  thinking_config TEXT        NOT NULL DEFAULT ('{}'),    -- 思考参数 JSON（原样合入请求体）
+  thinking_budget INT          NOT NULL DEFAULT 4096,
+  dims            INT          NOT NULL DEFAULT 1024,     -- EMBED：向量维度
+  enabled         BOOLEAN      NOT NULL DEFAULT TRUE,
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  KEY idx_model_config_type (config_type, enabled, priority)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
+  ('model_config', 100000, 50, '模型配置 ID');

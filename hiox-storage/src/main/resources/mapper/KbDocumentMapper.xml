@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.KbDocumentMapper">
+
+    <!-- 全元信息 upsert（docId=sha256 内容寻址）：同内容重传 = 元数据覆盖 + version+1 + 重新激活 -->
+    <insert id="upsert" parameterType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        INSERT INTO kb_document(doc_id, library_id, file_name, title, file_type, mime,
+                                file_size, sha256, version, chunk_count, ingested_at, status)
+        VALUES (#{docId}, #{libraryId}, #{fileName}, #{title}, #{fileType}, #{mime},
+                #{fileSize}, #{sha256}, #{version}, #{chunkCount}, NOW(6), 'ACTIVE')
+        ON DUPLICATE KEY UPDATE
+          library_id  = VALUES(library_id),
+          file_name   = VALUES(file_name),
+          title       = VALUES(title),
+          file_type   = VALUES(file_type),
+          mime        = VALUES(mime),
+          file_size   = VALUES(file_size),
+          version     = kb_document.version + 1,
+          chunk_count = VALUES(chunk_count),
+          ingested_at = NOW(6),
+          status      = 'ACTIVE'
+    </insert>
+</mapper>

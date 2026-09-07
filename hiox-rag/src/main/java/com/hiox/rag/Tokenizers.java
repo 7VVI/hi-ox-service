@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * 检索分词口径（全模块唯一出处）：CJK→双字组(bigram)；拉丁/数字→小写词元。
- * 中文无分词器也能稳定匹配；关键词路（tsvector/倒排）与查询侧使用同一口径。
+ * 中文无分词器也能稳定匹配；关键词路与查询侧使用同一口径。
  */
 public final class Tokenizers {
 

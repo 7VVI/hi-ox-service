@@ -384,6 +384,100 @@ public final class MilvusFaqStore {
         }
     }
 
+    // ------------------------------------------------------------- 后台管理
+
+    /**
+     * 后台管理：按表达式列出问答条目。expr 为空 = 全量扫描（与 {@link #count()} 同语义）。
+     * 支持标量过滤，如 {@code question like "%退货%"}。
+     *
+     * @return 条目列表（按集合内顺序，最多 limit 条）；失败返回空列表
+     */
+    public List<FaqRow> listEntries(String expr, int limit) {
+        if (!available()) {
+            return List.of();
+        }
+        try {
+            ensureCollection();
+            var resp = client().query(io.milvus.param.dml.QueryParam.newBuilder()
+                    .withCollectionName(collection)
+                    .withExpr(expr == null || expr.isBlank() ? "" : expr)
+                    .withOutFields(List.of("question", "answer", "source",
+                            "category", "product_line", "problem_type"))
+                    .withLimit((long) Math.max(1, limit))
+                    .build());
+            check(resp, "query");
+            var rows = new io.milvus.response.QueryResultsWrapper(resp.getData()).getRowRecords();
+            return rows.stream().map(r -> new FaqRow(
+                    String.valueOf(r.get("question")),
+                    r.get("answer") == null ? "" : String.valueOf(r.get("answer")),
+                    r.get("source") == null ? "" : String.valueOf(r.get("source")),
+                    r.get("category") == null ? "" : String.valueOf(r.get("category")),
+                    r.get("product_line") == null ? "" : String.valueOf(r.get("product_line")),
+                    r.get("problem_type") == null ? "" : String.valueOf(r.get("problem_type"))))
+                    .toList();
+        } catch (Exception e) {
+            log.warn("[milvus] listEntries failed (expr={}): {}", expr, e.toString());
+            return List.of();
+        }
+    }
+
+    /** 后台管理：按标量表达式删除条目（转义由调用方使用 {@link #escape} 保证）。 */
+    public long deleteByExpr(String expr) {
+        try {
+            ensureCollection();
+            var r = client().delete(io.milvus.param.dml.DeleteParam.newBuilder()
+                    .withCollectionName(collection)
+                    .withExpr(expr).build());
+            check(r, "deleteByExpr");
+            return 1; // SDK 未回传删除计数，成功即按已删除处理
+        } catch (Exception e) {
+            log.warn("[milvus] deleteByExpr failed (expr={}): {}", expr, e.toString());
+            return -1;
+        }
+    }
+
+    /**
+     * 后台管理：单条插入（不做删除，调用方需先按 source+question 自行删旧）。
+     * 只对 question 向量化；插入其产品线分区。
+     */
+    public void insertEntry(FaqEntry entry) {
+        if (!available()) {
+            throw new IllegalStateException("Milvus/Embedding 未配置，无法写入 FAQ");
+        }
+        ensureCollection();
+        String partition = PARTITIONS.contains(entry.getProductLine())
+                ? entry.getProductLine() : PARTITIONS.get(0);
+        float[] vec = embedding.embedBatch(List.of(entry.getQuestion())).get(0);
+
+        var r = client().insert(InsertParam.newBuilder()
+                .withCollectionName(collection)
+                .withPartitionName(partition)
+                .withFields(List.of(
+                        new InsertParam.Field("question", List.of(entry.getQuestion())),
+                        new InsertParam.Field("answer", List.of(entry.getAnswer())),
+                        new InsertParam.Field("product_line", List.of(entry.getProductLine())),
+                        new InsertParam.Field("category", List.of(entry.getCategory())),
+                        new InsertParam.Field("problem_type", List.of(entry.getProblemType())),
+                        new InsertParam.Field("models", List.of(toJsonArray(entry.getModels()))),
+                        new InsertParam.Field("error_codes", List.of(toJsonArray(entry.getErrorCodes()))),
+                        new InsertParam.Field("keywords", List.of(toJsonArray(entry.getKeywords()))),
+                        new InsertParam.Field("source", List.of(entry.getSource())),
+                        new InsertParam.Field("embedding", List.of(toFloats(vec)))))
+                .build());
+        check(r, "insertEntry");
+        flushBestEffort();
+    }
+
+    /** source/question 的 Milvus 表达式字面量转义。 */
+    public static String escapeExpr(String s) {
+        return escape(s);
+    }
+
+    /** 后台管理条目（列表视图）。 */
+    public record FaqRow(String question, String answer, String source,
+                         String category, String productLine, String problemType) {
+    }
+
     /** COSINE 相似度(-1~1) → 0~1 归一，供统一阈值判定。 */
     private static float normalized(float cosine) {
         return Math.max(0f, Math.min(1f, (cosine + 1f) / 2f));

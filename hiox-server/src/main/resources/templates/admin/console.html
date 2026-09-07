@@ -1,0 +1,1600 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 客服 · 运营后台</title>
+<link rel="icon" href="data:;base64,iVBORw0KGgo=">
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>
+tailwind.config={theme:{extend:{colors:{primary:'#1677ff','primary-dark':'#0958d9','app-bg':'#f0f2f5',sidebar:'#001529'},fontFamily:{sans:['Inter','Noto Sans SC','PingFang SC','Microsoft YaHei','sans-serif']}}}}
+</script>
+<style>
+*{font-family:'Inter','Noto Sans SC',sans-serif}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:#c1c1c1;border-radius:3px}
+::-webkit-scrollbar-track{background:transparent}
+.so-tag{display:inline-flex;align-items:center;padding:1px 8px;border-radius:4px;font-size:12px;line-height:20px;border:1px solid;white-space:nowrap;font-weight:500}
+.so-tag--info{background:#f4f4f5;color:#606266;border-color:#e4e7ed}
+.so-tag--blue{background:#ecf5ff;color:#409eff;border-color:#d9ecff}
+.so-tag--purple{background:#f9f0ff;color:#722ed1;border-color:#efdbff}
+.so-tag--orange{background:#fff7e6;color:#fa8c16;border-color:#ffe7ba}
+.so-tag--cyan{background:#e6fffb;color:#13c2c2;border-color:#b5f5ec}
+.so-tag--success{background:#f6ffed;color:#52c41a;border-color:#b7eb8f}
+.nav-active{background:#1677ff!important;color:#fff!important}
+.nav-item{transition:.15s}
+.table-wrap table{width:100%;border-collapse:collapse}
+.table-wrap th{font-weight:600;color:#606266;background:#fafafa;font-size:13px;text-align:left;padding:10px 12px;border-bottom:1px solid #f0f0f0;white-space:nowrap}
+.table-wrap td{padding:10px 12px;font-size:13px;color:#262626;border-bottom:1px solid #f5f5f5;vertical-align:top}
+.table-wrap tr:hover td{background:#fafcff}
+.toolbar-icon-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d9d9d9;border-radius:6px;background:#fff;color:#595959;cursor:pointer;transition:.2s}
+.toolbar-icon-btn:hover{border-color:#1677ff;color:#1677ff;background:#e6f4ff}
+.btn-primary{height:32px;padding:0 16px;background:#1677ff;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s}
+.btn-primary:hover{background:#4096ff}
+.btn-primary:disabled{background:#a8c6ff;cursor:not-allowed}
+.btn-ghost{height:32px;padding:0 12px;background:#fff;border:1px solid #d9d9d9;border-radius:6px;font-size:13px;color:#595959;display:inline-flex;align-items:center;gap:6px;cursor:pointer;transition:.2s}
+.btn-ghost:hover{border-color:#1677ff;color:#1677ff}
+.btn-danger-mini{height:26px;padding:0 10px;background:#fff;border:1px solid #ffccc7;border-radius:5px;font-size:12px;color:#ff4d4f;display:inline-flex;align-items:center;gap:4px;cursor:pointer;transition:.2s}
+.btn-danger-mini:hover{background:#ff4d4f;color:#fff}
+.text-input{height:32px;padding:0 10px;background:#f5f5f5;border:1px solid transparent;border-radius:6px;font-size:13px;outline:none;transition:.2s}
+.text-input:focus{background:#fff;border-color:#1677ff;box-shadow:0 0 0 3px #e6f4ff}
+.form-label{display:block;font-size:13px;font-weight:500;color:#262626;margin-bottom:6px}
+.form-area{width:100%;padding:8px 10px;background:#fafafa;border:1px solid #d9d9d9;border-radius:8px;font-size:13px;outline:none;transition:.2s;line-height:1.6}
+.form-area:focus{background:#fff;border-color:#1677ff;box-shadow:0 0 0 3px #e6f4ff}
+.stat-card{background:#fff;border:1px solid #f0f0f0;border-radius:12px;padding:18px}
+.toast{position:fixed;top:20px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #f0f0f0;box-shadow:0 6px 16px rgba(0,0,0,.12);border-radius:8px;padding:12px 16px;display:flex;align-items:center;gap:10px;z-index:5000;min-width:280px;animation:slideDown .3s ease;font-size:13px}
+@keyframes slideDown{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+.modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:4000;display:flex;align-items:center;justify-content:center}
+.bubble-user{align-self:flex-end;max-width:75%;background:#f3f3f3;color:#1f2329;border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.bubble-ai{align-self:flex-start;max-width:85%;background:#e6f4ff;color:#1f2329;border:1px solid #d6e4ff;border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.empty-tip{color:#bfbfbf;font-size:13px;text-align:center;padding:40px 0}
+#previewBody table{border-collapse:collapse;margin:8px auto}
+#previewBody table td{border:1px solid #e4e7ed;padding:4px 10px;font-size:12px;color:#262626}
+#previewBody .sheet-name{font-size:13px;font-weight:600;color:#1677ff;margin:14px 0 4px}
+#sidebar{transition:width .2s ease}
+#sidebar.is-collapsed{width:64px !important}
+#sidebar.is-collapsed .sidebar-header-text{display:none !important}
+#sidebar.is-collapsed .sidebar-header{justify-content:center !important;padding-left:0 !important;padding-right:0 !important}
+#sidebar.is-collapsed .nav-item{justify-content:center !important;gap:0 !important;padding-left:0 !important;padding-right:0 !important}
+#sidebar.is-collapsed .nav-text{display:none !important}
+#sidebar.is-collapsed + main .top-breadcrumb{display:none !important}
+</style>
+</head>
+<body class="bg-[#f0f2f5] text-[#1f2329] antialiased">
+<div class="h-screen flex overflow-hidden">
+
+  <!-- ======= 左侧菜单（纯菜单，无分组文字/无顶部栏） ======= -->
+  <aside id="sidebar" class="w-[220px] bg-sidebar text-white flex flex-col flex-shrink-0 overflow-hidden">
+    <div class="sidebar-header h-[56px] min-h-[56px] flex items-center gap-2.5 px-4 border-b border-white/10 flex-shrink-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1677ff] to-[#69b1ff] flex items-center justify-center text-white font-bold text-xs flex-shrink-0">AI</div>
+      <div class="sidebar-header-text min-w-0">
+        <div class="font-bold text-[15px] leading-none tracking-wide">AI 客服</div>
+        <div class="text-[11px] text-[#ffffff80] leading-none mt-1">运营后台</div>
+      </div>
+    </div>
+    <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-1" id="sideNav">
+      <a href="#" data-view="overview" onclick="switchView('overview');return false"
+         class="nav-item nav-active flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <i data-lucide="layout-dashboard" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">概览</span></a>
+      <a href="#" data-view="conversations" onclick="switchView('conversations');return false"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <i data-lucide="messages-square" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">对话审计</span></a>
+      <a href="#" data-view="faq" onclick="switchView('faq');return false"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <i data-lucide="help-circle" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">FAQ 管理</span></a>
+      <a href="#" data-view="kb" onclick="switchView('kb');return false"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <i data-lucide="book-open" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">知识库</span></a>
+      <a href="#" data-view="models" onclick="switchView('models');return false"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <i data-lucide="cpu" class="w-4 h-4 flex-shrink-0"></i><span class="nav-text">模型管理</span></a>
+    </nav>
+  </aside>
+
+  <!-- ======= 主内容区 ======= -->
+  <main class="relative flex-1 flex flex-col overflow-hidden min-w-0">
+
+    <!-- ======= 顶部栏：折叠菜单 + 面包屑 ======= -->
+    <header class="h-[48px] min-h-[48px] bg-white border-b border-[#f0f0f0] flex items-center px-3 gap-3 flex-shrink-0 z-30">
+      <button onclick="toggleSidebar()" title="展开/折叠侧边菜单"
+              class="w-8 h-8 flex items-center justify-center hover:bg-[#f5f5f5] rounded-lg border border-[#f0f0f0] bg-white text-[#595959] hover:text-[#1677ff] hover:border-[#1677ff] flex-shrink-0 transition">
+        <i data-lucide="panel-left" class="w-4 h-4"></i>
+      </button>
+      <div class="top-breadcrumb flex items-center gap-1.5 text-[13px] min-w-0">
+        <span class="text-[#8c8c8c]">运营后台</span>
+        <span class="text-[#d9d9d9]">/</span>
+        <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">概览</span>
+      </div>
+      <div class="ml-auto flex items-center gap-1.5 text-[11px] text-[#8c8c8c]">
+        <span class="w-2 h-2 rounded-full bg-[#52c41a]"></span> 服务运行中
+      </div>
+    </header>
+
+    <!-- 概览 -->
+    <div id="view-overview" class="flex-1 flex flex-col overflow-y-auto p-5">
+      <h1 class="text-[18px] font-bold mb-1">概览</h1>
+      <p class="text-xs text-[#8c8c8c] mb-4">会话、FAQ 与知识库的实时规模</p>
+
+      <!-- 指标卡：图标块 + 指标 + 底部状态行 -->
+      <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <div class="stat-card">
+          <div class="flex items-start justify-between">
+            <div class="w-10 h-10 rounded-xl bg-[#e6f7ff] flex items-center justify-center text-[#1677ff]"><i data-lucide="messages-square" class="w-5 h-5"></i></div>
+            <span id="statPgBadge" class="text-[11px] px-2 py-0.5 rounded-full border bg-[#f4f4f5] text-[#8c8c8c] border-[#e4e7ed]">检测中</span>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-3">会话总数</div>
+          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statConversations">-</div>
+          <div class="text-[11px] text-[#bfbfbf] mt-2">对话持久化 · PostgreSQL</div>
+        </div>
+        <div class="stat-card">
+          <div class="flex items-start justify-between">
+            <div class="w-10 h-10 rounded-xl bg-[#e6fffb] flex items-center justify-center text-[#13c2c2]"><i data-lucide="help-circle" class="w-5 h-5"></i></div>
+            <span id="statFaqBadge" class="text-[11px] px-2 py-0.5 rounded-full border bg-[#f4f4f5] text-[#8c8c8c] border-[#e4e7ed]">检测中</span>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-3">FAQ 问答对</div>
+          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statFaq">-</div>
+          <div class="text-[11px] text-[#bfbfbf] mt-2">向量检索 · Milvus</div>
+        </div>
+        <div class="stat-card">
+          <div class="flex items-start justify-between">
+            <div class="w-10 h-10 rounded-xl bg-[#f9f0ff] flex items-center justify-center text-[#722ed1]"><i data-lucide="book-open" class="w-5 h-5"></i></div>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-3">知识库文档</div>
+          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statKbDocs">-</div>
+          <div class="text-[11px] text-[#bfbfbf] mt-2">解析入库 · pgvector</div>
+        </div>
+        <div class="stat-card">
+          <div class="flex items-start justify-between">
+            <div class="w-10 h-10 rounded-xl bg-[#fff7e6] flex items-center justify-center text-[#fa8c16]"><i data-lucide="layers" class="w-5 h-5"></i></div>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-3">知识库分块</div>
+          <div class="text-[24px] font-bold mt-0.5 leading-none" id="statKbChunks">-</div>
+          <div class="text-[11px] text-[#bfbfbf] mt-2">混合检索池 · 全文 + 向量</div>
+        </div>
+      </div>
+
+      <!-- 第二行：系统状态 + 快捷操作 -->
+      <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mt-4">
+        <div class="stat-card xl:col-span-2">
+          <div class="font-bold text-[14px] mb-3">系统状态</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5" id="statusGrid">
+            <div class="flex items-center gap-2.5 text-[13px]">
+              <span id="dotPg" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+              <span class="text-[#595959] w-[88px] flex-shrink-0">对话存储</span>
+              <span class="text-[#8c8c8c] text-xs" id="statusPg">检测中…</span>
+            </div>
+            <div class="flex items-center gap-2.5 text-[13px]">
+              <span id="dotMilvus" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+              <span class="text-[#595959] w-[88px] flex-shrink-0">FAQ 检索</span>
+              <span class="text-[#8c8c8c] text-xs" id="statusMilvus">检测中…</span>
+            </div>
+            <div class="flex items-center gap-2.5 text-[13px]">
+              <span id="dotKb" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+              <span class="text-[#595959] w-[88px] flex-shrink-0">知识库</span>
+              <span class="text-[#8c8c8c] text-xs" id="statusKb">检测中…</span>
+            </div>
+            <div class="flex items-center gap-2.5 text-[13px]">
+              <span id="dotModel" class="w-2 h-2 rounded-full bg-[#d9d9d9]"></span>
+              <span class="text-[#595959] w-[88px] flex-shrink-0">主模型</span>
+              <span class="text-[#8c8c8c] text-xs" id="statusModel">检测中…</span>
+            </div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="font-bold text-[14px] mb-3">快捷操作</div>
+          <div class="grid grid-cols-2 gap-3">
+            <button onclick="switchView('conversations')" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#1677ff] hover:bg-[#e6f4ff] transition text-left">
+              <div class="w-9 h-9 rounded-lg bg-[#e6f7ff] flex items-center justify-center text-[#1677ff] flex-shrink-0"><i data-lucide="messages-square" class="w-4 h-4"></i></div>
+              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">审计</div><div class="font-bold text-[13px]">对话记录</div></div>
+            </button>
+            <button onclick="switchView('faq');setTimeout(openFaqModal,150)" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#13c2c2] hover:bg-[#e6fffb] transition text-left">
+              <div class="w-9 h-9 rounded-lg bg-[#e6fffb] flex items-center justify-center text-[#13c2c2] flex-shrink-0"><i data-lucide="plus" class="w-4 h-4"></i></div>
+              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">新增</div><div class="font-bold text-[13px]">FAQ 问答</div></div>
+            </button>
+            <button onclick="switchView('kb');setTimeout(()=>document.getElementById('kbFile').click(),150)" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#722ed1] hover:bg-[#f9f0ff] transition text-left">
+              <div class="w-9 h-9 rounded-lg bg-[#f9f0ff] flex items-center justify-center text-[#722ed1] flex-shrink-0"><i data-lucide="upload" class="w-4 h-4"></i></div>
+              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">上传</div><div class="font-bold text-[13px]">知识文档</div></div>
+            </button>
+            <button onclick="switchView('kb')" class="flex items-center gap-2.5 p-3 rounded-xl bg-[#fafafa] border border-[#f0f0f0] hover:border-[#fa8c16] hover:bg-[#fff7e6] transition text-left">
+              <div class="w-9 h-9 rounded-lg bg-[#fff7e6] flex items-center justify-center text-[#fa8c16] flex-shrink-0"><i data-lucide="book-open" class="w-4 h-4"></i></div>
+              <div class="min-w-0"><div class="text-xs text-[#8c8c8c]">管理</div><div class="font-bold text-[13px]">知识库</div></div>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 对话审计 -->
+    <div id="view-conversations" class="hidden flex-1 flex flex-col overflow-hidden">
+      <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <h1 class="text-[18px] font-bold">对话审计</h1>
+            <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="convTotal">-</span> 条</span>
+          </div>
+          <span class="text-xs text-[#8c8c8c]">点击会话查看完整对话内容</span>
+        </div>
+      </div>
+      <div class="bg-white px-5 py-2.5 border-b border-[#f0f0f0] flex items-center gap-2">
+        <div class="relative w-[320px]">
+          <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
+          <input id="convSearch" onkeydown="if(event.key==='Enter')loadConversations(1)" type="text" placeholder="搜索会话 ID / 标题 / 用户"
+                 class="text-input w-full pl-9">
+        </div>
+        <button class="btn-ghost" onclick="loadConversations(1)"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
+        <div class="ml-auto flex items-center gap-2">
+          <button class="toolbar-icon-btn" title="上一页" onclick="loadConversations(convPage-1)"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+          <span class="text-xs text-[#8c8c8c]">第 <b id="convPage">1</b> 页</span>
+          <button class="toolbar-icon-btn" title="下一页" onclick="loadConversations(convPage+1)"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+        </div>
+      </div>
+      <div class="flex-1 overflow-y-auto bg-white mx-0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th><th style="width:120px">操作</th>
+            </tr></thead>
+            <tbody id="convTbody"></tbody>
+          </table>
+          <div id="convEmpty" class="empty-tip hidden">暂无会话数据</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FAQ 管理 -->
+    <div id="view-faq" class="hidden flex-1 flex flex-col overflow-hidden">
+      <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <h1 class="text-[18px] font-bold">FAQ 管理</h1>
+            <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="faqTotal">-</span> 条</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button class="btn-ghost" onclick="reingestFaq()"><i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> 从文档重灌</button>
+            <button class="btn-primary" onclick="openFaqModal()"><i data-lucide="plus" class="w-4 h-4"></i> 新建问答</button>
+          </div>
+        </div>
+        <div class="text-xs text-[#8c8c8c] mt-1">手工新增的条目来源标记为 manual；重灌只覆盖文档解析条目，不影响手工数据</div>
+      </div>
+      <div id="faqUnavailable" class="hidden mx-5 mt-3 bg-[#fffbe6] border border-[#ffe58f] text-[#8c6c00] text-[13px] rounded-lg px-4 py-2.5 flex items-center gap-2">
+        <i data-lucide="alert-triangle" class="w-4 h-4"></i> Milvus 或嵌入服务未配置，FAQ 功能不可用
+      </div>
+      <div class="bg-white px-5 py-2.5 border-b border-[#f0f0f0] flex items-center gap-2">
+        <div class="relative w-[320px]">
+          <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
+          <input id="faqSearch" onkeydown="if(event.key==='Enter')loadFaq()" type="text" placeholder="搜索问题 / 答案"
+                 class="text-input w-full pl-9">
+        </div>
+        <button class="btn-ghost" onclick="loadFaq()"><i data-lucide="search" class="w-3.5 h-3.5"></i> 搜索</button>
+      </div>
+      <div class="flex-1 overflow-y-auto bg-white">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th style="width:30%">问题</th><th style="width:34%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
+            </tr></thead>
+            <tbody id="faqTbody"></tbody>
+          </table>
+          <div id="faqEmpty" class="empty-tip hidden">暂无 FAQ 数据</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 知识库 -->
+    <div id="view-kb" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- 库列表态 -->
+      <div id="kbListPane" class="flex-1 flex flex-col overflow-hidden">
+        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[18px] font-bold">知识库</h1>
+              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">共 <span id="kbLibTotal">-</span> 个</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="relative w-[240px]">
+                <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#bfbfbf]"></i>
+                <input id="kbLibSearch" oninput="renderKbLibs()" type="text" placeholder="搜索知识库名称 / 描述"
+                       class="text-input w-full pl-9">
+              </div>
+              <div class="flex items-center border border-[#d9d9d9] rounded-lg overflow-hidden" title="切换视图">
+                <button id="kbViewCard" onclick="setKbView('card')" class="kb-view-btn active"><i data-lucide="layout-grid" class="w-4 h-4"></i></button>
+                <button id="kbViewList" onclick="setKbView('list')" class="kb-view-btn"><i data-lucide="list" class="w-4 h-4"></i></button>
+              </div>
+              <button class="btn-primary" onclick="openLibModal()"><i data-lucide="plus" class="w-4 h-4"></i> 新建知识库</button>
+            </div>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-1">先创建知识库，再在库中上传文档；每个文档可单独设置切片策略</div>
+        </div>
+        <!-- 卡片视图（默认） -->
+        <div id="kbLibCards" class="flex-1 overflow-y-auto p-5">
+          <div id="kbLibCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+          <div id="kbLibEmpty" class="empty-tip hidden">还没有知识库，点击右上角「新建知识库」创建</div>
+        </div>
+        <!-- 列表视图 -->
+        <div id="kbLibTablePane" class="hidden flex-1 overflow-y-auto bg-white">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>创建时间</th><th style="width:200px">操作</th>
+              </tr></thead>
+              <tbody id="kbLibTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <!-- 库内文档态 -->
+      <div id="kbDocsPane" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3 min-w-0">
+              <button class="toolbar-icon-btn" title="返回知识库列表" onclick="kbBackToList()"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+              <h1 class="text-[18px] font-bold truncate" id="kbDocsTitle">知识库</h1>
+              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full whitespace-nowrap"><span id="kbDocTotal">-</span> 文档 / <span id="kbChunkTotal">-</span> 分块</span>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <input type="file" id="kbFile" class="hidden" multiple onchange="uploadKb(this.files)">
+              <button class="btn-ghost" onclick="openLibModal(currentKbLibId)"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> 库设置</button>
+              <button class="btn-primary" onclick="document.getElementById('kbFile').click()"><i data-lucide="upload" class="w-4 h-4"></i> 导入知识</button>
+            </div>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-1">不指定切片策略时动态解析（表格类按行切片，其余按标题段落）；文档可单独覆盖策略后重传生效</div>
+        </div>
+        <div class="flex-1 overflow-y-auto bg-white">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>文档 ID</th><th>标题</th><th>切片策略</th><th>分块数</th><th>摄取时间</th><th style="width:230px">操作</th>
+              </tr></thead>
+              <tbody id="kbTbody"></tbody>
+            </table>
+            <div id="kbEmpty" class="empty-tip hidden">库内暂无文档，点击右上角「导入知识」上传</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 模型管理 -->
+    <div id="view-models" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="bg-white border-b border-[#f0f0f0] px-5 py-3">
+          <div class="flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+              <h1 class="text-[18px] font-bold">模型管理</h1>
+              <span class="text-xs px-2 py-0.5 bg-[#f0f5ff] text-[#1677ff] border border-[#d6e4ff] rounded-full">保存即热生效，无需重启</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn-primary" onclick="openModelModal('CHAT')"><i data-lucide="plus" class="w-4 h-4"></i> 新增对话模型</button>
+              <button class="btn-primary" onclick="openModelModal('EMBED')"><i data-lucide="plus" class="w-4 h-4"></i> 新增向量模型</button>
+            </div>
+          </div>
+          <div class="text-xs text-[#8c8c8c] mt-1">对话模型按优先级升序构成兜底链（FALLBACK 角色排链尾）；向量模型仅一条生效（优先级最小者），dims 修改后需重启</div>
+        </div>
+        <div class="flex-1 overflow-y-auto bg-white">
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>状态</th><th style="width:210px">操作</th>
+              </tr></thead>
+              <tbody id="modelTbody"></tbody>
+            </table>
+            <div id="modelEmpty" class="empty-tip hidden">暂无模型配置</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 会话详情弹窗（右侧内容区域内居中，不遮盖左侧菜单） -->
+    <div id="convDrawerMask" class="hidden absolute inset-0 bg-black/45 z-[4000]" onclick="if(event.target===this)closeConvDrawer()">
+      <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white rounded-xl w-[900px] max-w-[94%] h-[86%] flex flex-col overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+        <div class="h-[56px] min-h-[56px] px-5 border-b border-[#f0f0f0] flex items-center gap-2 flex-shrink-0">
+          <div class="min-w-0 flex-1">
+            <div class="font-bold text-[16px]" id="drawerTitle">会话详情</div>
+            <div class="text-[11px] text-[#8c8c8c] font-mono truncate mt-0.5" id="drawerSub"></div>
+          </div>
+          <button class="toolbar-icon-btn" onclick="closeConvDrawer()"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="px-5 border-b border-[#f0f0f0] flex items-center gap-6 flex-shrink-0">
+          <button class="conv-tab active" data-tab="messages" onclick="switchConvTab('messages')">消息</button>
+          <button class="conv-tab" data-tab="turns" onclick="switchConvTab('turns')">轮次</button>
+          <button class="conv-tab" data-tab="events" onclick="switchConvTab('events')">事件回放</button>
+        </div>
+        <div class="flex-1 overflow-y-auto bg-white" id="drawerContent"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 新建/编辑知识库弹窗 -->
+<div id="libModalMask" class="hidden modal-mask" onclick="if(event.target===this)closeLibModal()">
+  <div class="bg-white rounded-xl w-[560px] max-w-[94vw] max-h-[90vh] overflow-y-auto">
+    <div class="px-5 py-4 border-b border-[#f0f0f0] flex items-center">
+      <div class="font-bold text-[15px]" id="libModalTitle">新建知识库</div>
+      <button class="toolbar-icon-btn ml-auto" onclick="closeLibModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="form-label">知识库名称 <span class="text-[#ff4d4f]">*</span></label>
+        <input id="libName" type="text" class="text-input w-full" maxlength="128" placeholder="如：RTK 产品知识库">
+      </div>
+      <div>
+        <label class="form-label">知识库描述</label>
+        <textarea id="libDesc" rows="3" class="form-area" maxlength="512" placeholder="这个知识库用来回答什么问题"></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="form-label">向量化模型</label>
+          <select id="libEmbed" class="text-input w-full">
+            <option value="">默认（hiox.embed 配置）</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">默认切片策略</label>
+          <select id="libSlice" class="text-input w-full" onchange="document.getElementById('libCustomBox').classList.toggle('hidden', this.value!=='CUSTOM')">
+            <option value="AUTO">动态解析（推荐）</option>
+            <option value="HEADING_TITLE">按标题段落切</option>
+            <option value="QA_PAIR">按问答对切片</option>
+            <option value="BY_LINE">按行切片（表格）</option>
+            <option value="CUSTOM">自定义切片</option>
+            <option value="BY_PAGE">按页切片（pdf/ppt）</option>
+            <option value="SINGLE">按单个切片（表格）</option>
+          </select>
+        </div>
+      </div>
+      <div id="libCustomBox" class="hidden border border-[#f0f0f0] rounded-lg p-4 bg-[#fafafa]">
+        <div class="text-[13px] font-medium mb-3">自定义切片参数</div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="form-label">分隔符</label><input id="libSep" type="text" class="text-input w-full" value="\n" placeholder="\n"></div>
+          <div><label class="form-label">切片重叠</label><input id="libOverlap" type="number" class="text-input w-full" value="50" min="0"></div>
+          <div><label class="form-label">切片最小长度</label><input id="libMin" type="number" class="text-input w-full" value="1" min="1"></div>
+          <div><label class="form-label">切片最大长度</label><input id="libMax" type="number" class="text-input w-full" value="500" min="1"></div>
+        </div>
+      </div>
+    </div>
+    <div class="px-5 py-4 border-t border-[#f0f0f0] flex justify-end gap-2">
+      <button class="btn-ghost" onclick="closeLibModal()">取消</button>
+      <button class="btn-primary" id="libSaveBtn" onclick="saveLib()"><i data-lucide="save" class="w-4 h-4"></i> 创建</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文档设置弹窗（切片策略，保存后重传生效） -->
+<div id="sliceModalMask" class="hidden modal-mask" onclick="if(event.target===this)closeSliceModal()">
+  <div class="bg-white rounded-xl w-[640px] max-w-[94vw] max-h-[90vh] overflow-y-auto">
+    <div class="px-5 py-4 border-b border-[#f0f0f0] flex items-center">
+      <div class="font-bold text-[15px]">文档设置</div>
+      <div class="text-[11px] text-[#8c8c8c] ml-3 truncate" id="sliceDocName"></div>
+      <button class="toolbar-icon-btn ml-auto" onclick="closeSliceModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="form-label">切片模式</label>
+        <select id="sliceMode" class="text-input w-full" onchange="document.getElementById('sliceCustomBox').classList.toggle('hidden', this.value!=='CUSTOM')">
+          <option value="AUTO">动态解析（表格类按行，其余标题段落）</option>
+          <option value="HEADING_TITLE">按标题段落切（txt,doc,pdf,url,docx,ppt,pptx,md）</option>
+          <option value="QA_PAIR">按问答对切片（txt,doc,pdf,url,docx,ppt,pptx,md）</option>
+          <option value="BY_LINE">按行切片（xls,xlsx,csv）</option>
+          <option value="CUSTOM">自定义切片（txt,doc,pdf,url,docx,ppt,pptx,md）</option>
+          <option value="BY_PAGE">按页切片（pdf,ppt,pptx）</option>
+          <option value="SINGLE">按单个切片（xls,xlsx,csv）</option>
+        </select>
+      </div>
+      <div id="sliceCustomBox" class="hidden border border-[#f0f0f0] rounded-lg p-4 bg-[#fafafa]">
+        <div class="text-[13px] font-medium mb-3">自定义切片参数</div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="form-label">分隔符</label><input id="sliceSep" type="text" class="text-input w-full" value="\n"></div>
+          <div><label class="form-label">切片重叠</label><input id="sliceOverlap" type="number" class="text-input w-full" value="50" min="0"></div>
+          <div><label class="form-label">切片最小长度</label><input id="sliceMin" type="number" class="text-input w-full" value="1" min="1"></div>
+          <div><label class="form-label">切片最大长度</label><input id="sliceMax" type="number" class="text-input w-full" value="500" min="1"></div>
+        </div>
+      </div>
+      <div class="text-xs text-[#fa8c16] bg-[#fffbe6] border border-[#ffe58f] rounded-lg px-3 py-2">保存后需重新上传该文档（同 docId 重传 = 按新策略重新切片）</div>
+    </div>
+    <div class="px-5 py-4 border-t border-[#f0f0f0] flex justify-end gap-2">
+      <button class="btn-ghost" onclick="closeSliceModal()">取消</button>
+      <button class="btn-primary" onclick="saveSlice()">保存</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.conv-tab{position:relative;padding:12px 2px;font-size:13px;color:#8c8c8c;background:none;border:none;cursor:pointer;transition:color .15s}
+.kb-view-btn{width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#8c8c8c;border:none;cursor:pointer;transition:.15s}
+.kb-view-btn:first-child{border-right:1px solid #f0f0f0}
+.kb-view-btn.active{background:#e6f4ff;color:#1677ff}
+.kb-lib-card{background:#fff;border:1px solid #f0f0f0;border-radius:14px;padding:18px;cursor:pointer;transition:box-shadow .2s,border-color .2s,transform .2s;display:flex;flex-direction:column;gap:12px}
+.kb-lib-card:hover{border-color:#91caff;box-shadow:0 6px 20px rgba(22,119,255,.10);transform:translateY(-2px)}
+.kb-lib-icon{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#e6f4ff,#f0f5ff);display:flex;align-items:center;justify-content:center;color:#1677ff;flex-shrink:0}
+.kb-lib-stat{text-align:center}
+.kb-lib-stat .num{font-size:17px;font-weight:700;color:#262626}
+.kb-lib-stat .lbl{font-size:11px;color:#8c8c8c;margin-top:2px}
+.kb-card-setting{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:6px;background:transparent;color:#bfbfbf;cursor:pointer;transition:.15s;flex-shrink:0}
+.kb-card-setting:hover{background:#e6f4ff;color:#1677ff}
+.conv-tab:hover{color:#1677ff}
+.conv-tab.active{color:#1677ff;font-weight:600}
+.conv-tab.active::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:#1677ff;border-radius:2px}
+.msg-card{border:1px solid #f0f0f0;border-radius:10px;padding:12px 14px;margin-bottom:12px;background:#fafafa}
+.msg-role-tag{display:inline-flex;align-items:center;padding:1px 10px;border-radius:4px;font-size:12px;font-weight:600;border:1px solid}
+.msg-role-tag.user{background:#e6f7ff;color:#1677ff;border-color:#91caff}
+.msg-role-tag.assistant{background:#f6ffed;color:#52c41a;border-color:#b7eb8f}
+.msg-time{font-size:11px;color:#bfbfbf;font-family:monospace}
+.msg-text{margin-top:8px;font-size:13px;line-height:1.7;color:#262626;white-space:pre-wrap;word-break:break-word}
+.turn-card{border:1px solid #f0f0f0;border-radius:10px;margin-bottom:12px;overflow:hidden}
+.turn-head{display:flex;align-items:center;gap:8px;padding:9px 14px;background:#fafafa;border-bottom:1px solid #f0f0f0;font-size:12px}
+.turn-body{display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+.turn-bubble{font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+.turn-bubble .who{display:inline-block;font-size:11px;font-weight:600;margin-bottom:2px}
+.ev-row{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid #f5f5f5}
+.ev-seq{width:38px;flex-shrink:0;text-align:right;color:#bfbfbf;font-size:12px;font-family:monospace;padding-top:2px}
+.ev-type{color:#1677ff;font-size:12.5px;font-weight:600;font-family:monospace}
+.ev-json{margin:6px 0 0 52px;padding:10px 12px;background:#fafafa;border-radius:8px;font-family:monospace;font-size:12px;line-height:1.6;color:#444;white-space:pre-wrap;word-break:break-all}
+</style>
+
+<!-- FAQ 编辑弹窗 -->
+<div id="faqModalMask" class="hidden modal-mask" onclick="if(event.target===this)closeFaqModal()">
+  <div class="bg-white rounded-xl w-[560px] max-w-[94vw] max-h-[90vh] overflow-y-auto">
+    <div class="px-5 py-4 border-b border-[#f0f0f0] flex items-center">
+      <div class="font-bold text-[15px]" id="faqModalTitle">新建问答</div>
+      <button class="toolbar-icon-btn ml-auto" onclick="closeFaqModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div>
+        <label class="form-label">问题 <span class="text-[#ff4d4f]">*</span></label>
+        <textarea id="faqQuestion" rows="2" class="form-area" placeholder="用户会怎么问（将按问题向量化匹配）"></textarea>
+      </div>
+      <div>
+        <label class="form-label">答案 <span class="text-[#ff4d4f]">*</span></label>
+        <textarea id="faqAnswer" rows="5" class="form-area" placeholder="标准答案"></textarea>
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="form-label">产品线</label>
+          <select id="faqProductLine" class="text-input w-full">
+            <option value="RTK">RTK</option>
+            <option value="MARINE">MARINE（海洋）</option>
+            <option value="THREE_D">THREE_D（三维）</option>
+            <option value="TOTAL_STATION">TOTAL_STATION（全站仪）</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">分类</label>
+          <input id="faqCategory" type="text" class="text-input w-full" placeholder="如 售后政策 / 操作配置">
+        </div>
+      </div>
+    </div>
+    <div class="px-5 py-4 border-t border-[#f0f0f0] flex justify-end gap-2">
+      <button class="btn-ghost" onclick="closeFaqModal()">取消</button>
+      <button class="btn-primary" id="faqSaveBtn" onclick="saveFaq()"><i data-lucide="save" class="w-4 h-4"></i> 保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 文件在线预览弹窗（办公三件套 / PDF / 文本 / 图片） -->
+<div id="previewMask" class="hidden modal-mask">
+  <div class="bg-white rounded-xl w-[92vw] h-[92vh] flex flex-col overflow-hidden">
+    <div class="h-[52px] min-h-[52px] px-4 border-b border-[#f0f0f0] flex items-center gap-2">
+      <i data-lucide="eye" class="w-4 h-4 text-[#1677ff]"></i>
+      <div class="font-bold text-[14px] truncate flex-1" id="previewTitle">预览</div>
+      <a id="previewDownload" class="btn-ghost !h-[28px] !px-2 !text-[12px] no-underline" href="#" target="_blank"><i data-lucide="download" class="w-3.5 h-3.5"></i> 下载原文件</a>
+      <button class="toolbar-icon-btn" onclick="closePreview()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div id="previewBody" class="flex-1 overflow-auto bg-[#f5f5f7]"></div>
+  </div>
+</div>
+
+<!-- 模型配置编辑弹窗（对话/向量共用） -->
+<div id="modelModalMask" class="hidden modal-mask" onclick="if(event.target===this)closeModelModal()">
+  <div class="bg-white rounded-xl w-[620px] max-w-[94vw] max-h-[90vh] overflow-y-auto">
+    <div class="px-5 py-4 border-b border-[#f0f0f0] flex items-center">
+      <div class="font-bold text-[15px]" id="modelModalTitle">新增对话模型</div>
+      <button class="toolbar-icon-btn ml-auto" onclick="closeModelModal()"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="p-5 space-y-4">
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="form-label">模型名称 <span class="text-[#ff4d4f]">*</span></label>
+          <input id="mcName" type="text" class="text-input w-full" placeholder="如 deepseek-chat / bge-m3">
+        </div>
+        <div>
+          <label class="form-label">API Key <span class="text-[#8c8c8c] text-[11px]">（留空 = 保留原值）</span></label>
+          <input id="mcApiKey" type="password" class="text-input w-full" placeholder="sk-...">
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Base URL（OpenAI 兼容协议） <span class="text-[#ff4d4f]">*</span></label>
+        <input id="mcBaseUrl" type="text" class="text-input w-full" placeholder="https://api.deepseek.com/v1">
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label class="form-label">API Key 环境变量名（可选）</label>
+          <input id="mcApiKeyEnv" type="text" class="text-input w-full" placeholder="如 DEEPSEEK_API_KEY">
+        </div>
+        <div>
+          <label class="form-label">优先级 <span class="text-[#8c8c8c] text-[11px]">（小者优先）</span></label>
+          <input id="mcPriority" type="number" class="text-input w-full" value="100">
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-4">
+        <div>
+          <label class="form-label">上下文窗口</label>
+          <input id="mcContextWindow" type="number" class="text-input w-full" value="32768">
+        </div>
+        <div>
+          <label class="form-label">角色</label>
+          <select id="mcRole" class="text-input w-full">
+            <option value="NORMAL">NORMAL</option>
+            <option value="FALLBACK">FALLBACK（兜底）</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label">成本档位</label>
+          <select id="mcCostTier" class="text-input w-full">
+            <option value="HIGH">HIGH</option>
+            <option value="MID">MID</option>
+            <option value="LOW">LOW</option>
+          </select>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input id="mcMultimodal" type="checkbox" class="w-4 h-4 rounded border-[#d9d9d9] text-[#1677ff]">
+        <span class="text-[13px] text-[#595959]">支持多模态（图片理解）</span>
+      </label>
+      <div class="border border-[#f0f0f0] rounded-lg p-4 bg-[#fafafa] space-y-3">
+        <div class="text-[13px] font-medium">思考参数（可选，按模型协议书写，如 enable_thinking / reasoning_effort）</div>
+        <textarea id="mcThinking" rows="2" class="form-area font-mono" placeholder='{"enable_thinking": true, "thinking": {"type": "enabled", "effort": "high"}}'></textarea>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="form-label">思考 Token 预算</label><input id="mcThinkingBudget" type="number" class="text-input w-full" value="4096"></div>
+          <div id="mcDimsBox" class="hidden"><label class="form-label">向量维度 dims <span class="text-[#fa8c16]">（改后需重启）</span></label><input id="mcDims" type="number" class="text-input w-full" value="1024"></div>
+        </div>
+      </div>
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input id="mcEnabled" type="checkbox" checked class="w-4 h-4 rounded border-[#d9d9d9] text-[#1677ff]">
+        <span class="text-[13px] text-[#595959]">启用（参与兜底链/向量检索）</span>
+      </label>
+    </div>
+    <div class="px-5 py-4 border-t border-[#f0f0f0] flex justify-end gap-2">
+      <button class="btn-ghost" onclick="closeModelModal()">取消</button>
+      <button class="btn-primary" id="modelSaveBtn" onclick="saveModel()">保存（热生效）</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastBox"></div>
+
+<!-- 上传进度通知（右下角，类似网盘上传体验） -->
+<div id="uploadToasts" class="fixed bottom-5 right-5 z-[5000] w-[340px] space-y-2"></div>
+
+<script th:inline="javascript">
+/* ===================== 通用 ===================== */
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function showToast(msg, type) {
+  const color = type === 'error' ? '#ff4d4f' : type === 'success' ? '#52c41a' : '#1677ff';
+  const icon = type === 'error' ? 'alert-circle' : type === 'success' ? 'check-circle-2' : 'info';
+  const box = document.getElementById('toastBox');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<i data-lucide="${icon}" class="w-4 h-4" style="color:${color}"></i><span>${esc(msg)}</span>`;
+  box.appendChild(el);
+  lucide.createIcons();
+  setTimeout(() => el.remove(), 3000);
+}
+async function api(path, opts) {
+  // cache:'no-store'：控制台数据接口禁用浏览器缓存——否则新建/删除后重新拉取
+  // 会命中 GET 缓存，出现"操作成功但列表不变"的假象
+  const res = await fetch(path, Object.assign({ cache: 'no-store' }, opts || {}));
+  const data = await res.json().catch(() => ({}));
+  // 统一 Result 信封 { code, msg, data }（code=200 成功）；失败抛 msg（面向用户）
+  if (!res.ok || (typeof data.code === 'number' && data.code !== 200)) {
+    throw new Error(data.msg || data.error || ('HTTP ' + res.status));
+  }
+  return data.data !== undefined ? data.data : data;
+}
+
+/* ===================== 视图切换 ===================== */
+let currentView = 'overview';
+const VIEW_NAMES = { overview: '概览', conversations: '对话审计', faq: 'FAQ 管理', kb: '知识库', models: '模型管理' };
+function switchView(name) {
+  currentView = name;
+  document.querySelectorAll('#sideNav .nav-item').forEach(a =>
+    a.classList.toggle('nav-active', a.dataset.view === name));
+  ['overview', 'conversations', 'faq', 'kb', 'models'].forEach(v => {
+    const el = document.getElementById('view-' + v);
+    el.classList.toggle('hidden', v !== name);
+    el.classList.toggle('flex', v === name);
+  });
+  document.getElementById('breadcrumbCurrent').textContent = VIEW_NAMES[name] || name;
+  if (name === 'overview') loadOverview();
+  if (name === 'conversations') loadConversations(1);
+  if (name === 'faq') loadFaq();
+  if (name === 'kb') loadKb();
+  if (name === 'models') loadModels();
+}
+
+/* ===================== 侧栏折叠 ===================== */
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('is-collapsed');
+}
+
+/* ===================== 概览 ===================== */
+function setBadge(id, ok, okText, badText) {
+  const el = document.getElementById(id);
+  el.textContent = ok ? (okText || '正常') : (badText || '不可用');
+  el.className = 'text-[11px] px-2 py-0.5 rounded-full border ' + (ok
+    ? 'bg-[#f6ffed] text-[#52c41a] border-[#b7eb8f]'
+    : 'bg-[#fff1f0] text-[#ff4d4f] border-[#ffccc7]');
+}
+function setDot(id, state) {
+  const el = document.getElementById(id);
+  el.className = 'w-2 h-2 rounded-full ' + (state === 'bad' ? 'bg-[#ff4d4f]'
+    : state === 'warn' ? 'bg-[#faad14]' : state ? 'bg-[#52c41a]' : 'bg-[#d9d9d9]');
+}
+async function loadOverview() {
+  try {
+    const d = await api('/admin/api/overview');
+    const pgOk = d.conversations >= 0;
+    document.getElementById('statConversations').textContent = pgOk ? d.conversations : '—';
+    setBadge('statPgBadge', pgOk);
+    setDot('dotPg', pgOk ? 'ok' : 'bad');
+    document.getElementById('statusPg').textContent = pgOk ? 'PostgreSQL · 已连接' : '未接入（文件模式）';
+
+    const faqOk = !!d.faqAvailable && d.faqCount >= 0;
+    document.getElementById('statFaq').textContent = faqOk ? d.faqCount : '—';
+    setBadge('statFaqBadge', d.faqAvailable);
+    setDot('dotMilvus', d.faqAvailable ? 'ok' : 'bad');
+    document.getElementById('statusMilvus').textContent = d.faqAvailable
+      ? 'Milvus · 已连接（' + d.faqCount + ' 条）' : 'Milvus / 嵌入服务未配置';
+
+    document.getElementById('statKbDocs').textContent = d.kbDocuments;
+    document.getElementById('statKbChunks').textContent = d.kbChunks;
+    setDot('dotKb', d.kbChunks > 0 ? 'ok' : 'warn');
+    document.getElementById('statusKb').textContent = d.kbDocuments + ' 文档 · ' + d.kbChunks + ' 分块';
+  } catch (e) { showToast('概览加载失败：' + e.message, 'error'); }
+
+  // 主模型状态：best-effort（失败不打断概览）
+  try {
+    const h = await api('/admin/models/health');
+    const breakers = h.breakers || [];
+    const open = breakers.filter(b => b.state === 'OPEN').length;
+    document.getElementById('statusModel').textContent = h.primaryModel
+      + (breakers.length ? '（熔断器 ' + breakers.length + ' 个' + (open ? '，' + open + ' 个打开' : '，全部闭合') + '）' : '');
+    setDot('dotModel', open > 0 ? 'warn' : (h.primaryModel ? 'ok' : 'bad'));
+  } catch (e) {
+    document.getElementById('statusModel').textContent = '状态未知';
+    setDot('dotModel', 'warn');
+  }
+}
+
+/* ===================== 对话审计 ===================== */
+let convPage = 1;
+let currentConvUser = '-';
+async function loadConversations(page) {
+  const q = document.getElementById('convSearch').value.trim();
+  try {
+    const d = await api(`/admin/api/conversations?query=${encodeURIComponent(q)}&page=${page}&size=20`);
+    convPage = d.page;
+    document.getElementById('convTotal').textContent = d.total < 0 ? '不可用' : d.total;
+    document.getElementById('convPage').textContent = d.page;
+    const tbody = document.getElementById('convTbody');
+    const items = d.items || [];
+    document.getElementById('convEmpty').classList.toggle('hidden', items.length > 0);
+    tbody.innerHTML = items.map(c => `
+      <tr class="cursor-pointer" onclick="openConversation('${esc(c.id)}','${esc(c.title || '')}','${esc(c.userid || c.userId || '-')}')">
+        <td class="font-mono text-[12px] text-[#1677ff]">${esc(c.id)}</td>
+        <td class="max-w-[220px] truncate">${esc(c.title || '（无标题）')}</td>
+        <td>${esc(c.userid || c.userId || '-')}</td>
+        <td><span class="so-tag so-tag--cyan">${esc(c.channel || '-')}</span></td>
+        <td>${esc(c.turncount ?? c.turnCount ?? 0)}</td>
+        <td class="text-[#8c8c8c] text-[12px]">${esc(c.createdat || c.createdAt || '-')}</td>
+        <td class="text-[#8c8c8c] text-[12px]">${esc(c.lastactiveat || c.lastActiveAt || '-')}</td>
+        <td onclick="event.stopPropagation()">
+          <button class="btn-danger-mini" onclick="deleteConversation('${esc(c.id)}')"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
+        </td>
+      </tr>`).join('');
+    lucide.createIcons();
+  } catch (e) { showToast('会话列表加载失败：' + e.message, 'error'); }
+}
+/* ===================== 会话详情（居中弹窗：消息/轮次/事件回放） ===================== */
+let currentConvId = null;
+let convDetail = { turns: [] };
+let convTab = 'messages';
+
+function switchConvTab(tab) {
+  convTab = tab;
+  document.querySelectorAll('.conv-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  renderConvTab();
+}
+
+async function openConversation(id, title, user) {
+  currentConvId = id;
+  currentConvUser = user || '-';
+  document.getElementById('drawerTitle').textContent = title || '（无标题）';
+  document.getElementById('drawerSub').textContent = id + ' · 用户 ' + currentConvUser;
+  document.getElementById('drawerContent').innerHTML = '<div class="empty-tip">加载中…</div>';
+  document.getElementById('convDrawerMask').classList.remove('hidden');
+  convDetail = { turns: [] };
+  convTab = 'messages';
+  document.querySelectorAll('.conv-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === 'messages'));
+  try {
+    const d = await api('/admin/api/conversations/' + encodeURIComponent(id));
+    convDetail = d;
+    renderConvTab();
+  } catch (e) {
+    document.getElementById('drawerContent').innerHTML = '<div class="empty-tip">加载失败：' + esc(e.message) + '</div>';
+  }
+}
+function closeConvDrawer() {
+  document.getElementById('convDrawerMask').classList.add('hidden');
+  currentConvId = null;
+}
+
+function renderConvTab() {
+  const box = document.getElementById('drawerContent');
+  const turns = convDetail.turns || [];
+  if (convTab === 'messages') {
+    // 轮次展开为逐条消息流（USER/ASSISTANT 标签卡，同参考原型）
+    if (turns.length === 0) { box.innerHTML = '<div class="empty-tip">该会话暂无持久化轮次</div>'; return; }
+    box.style.padding = '16px 20px';
+    box.innerHTML = turns.flatMap(t => [
+      `<div class="msg-card">
+         <span class="msg-role-tag user">USER</span><span class="msg-time" style="margin-left:10px">TEXT</span>
+         <span class="msg-time" style="float:right">${esc(t.createdat || t.createdAt || '')}</span>
+         <div class="msg-text">${esc(t.userpreview ?? t.userPreview ?? '')}</div>
+       </div>`,
+      `<div class="msg-card">
+         <span class="msg-role-tag assistant">ASSISTANT</span><span class="msg-time" style="margin-left:10px">TEXT</span>
+         <div class="msg-text">${esc(t.assistantdigest ?? t.assistantDigest ?? '')}</div>
+       </div>`,
+    ]).join('');
+    return;
+  }
+  if (convTab === 'turns') {
+    // 按轮分组（turn #序号 + 时间 + 一问一答）
+    if (turns.length === 0) { box.innerHTML = '<div class="empty-tip">该会话暂无持久化轮次</div>'; return; }
+    box.style.padding = '16px 20px';
+    box.innerHTML = turns.map(t => `
+      <div class="turn-card">
+        <div class="turn-head">
+          <span class="font-bold text-[#1677ff]">Turn #${esc(t.turnseq ?? t.turnSeq ?? '-')}</span>
+          <span class="text-[#bfbfbf]">${esc(t.createdat || t.createdAt || '')}</span>
+        </div>
+        <div class="turn-body">
+          <div class="turn-bubble"><span class="who" style="color:#1677ff">用户</span><br>${esc(t.userpreview ?? t.userPreview ?? '')}</div>
+          <div class="turn-bubble"><span class="who" style="color:#52c41a">助手</span><br>${esc(t.assistantdigest ?? t.assistantDigest ?? '')}</div>
+        </div>
+      </div>`).join('');
+    return;
+  }
+  // 事件回放：懒加载（首次切到该 Tab 才拉 rollout）
+  if (box.dataset.evConv !== currentConvId || !box.dataset.evLoaded) {
+    box.style.padding = '14px 20px';
+    box.innerHTML = '<div class="empty-tip">加载中…</div>';
+    box.dataset.evConv = currentConvId;
+    api('/admin/api/conversations/' + encodeURIComponent(currentConvId) + '/events?limit=200')
+      .then(d => {
+        box.dataset.evLoaded = '1';
+        const evs = d.events || [];
+        box.innerHTML = evs.length === 0
+          ? '<div class="empty-tip">该会话暂无事件流水（rollout 为空或服务重启前未开启持久化）</div>'
+          : evs.map(ev => `
+              <div class="ev-row">
+                <div class="ev-seq">#${esc(ev.seq)}</div>
+                <div class="flex-1 min-w-0">
+                  <div class="ev-type">${esc(ev.type)}</div>
+                  <div class="ev-json">${esc(ev.payloadJson)}</div>
+                </div>
+              </div>`).join('');
+      })
+      .catch(e => {
+        box.dataset.evLoaded = '';
+        box.innerHTML = '<div class="empty-tip">事件加载失败：' + esc(e.message) + '</div>';
+      });
+  }
+}
+async function deleteConversation(id) {
+  if (!confirm('确认删除会话 ' + id + ' ？其持久化记录将一并移除。')) return;
+  try {
+    await api('/admin/api/conversations/' + encodeURIComponent(id), { method: 'DELETE' });
+    showToast('已删除', 'success');
+    loadConversations(convPage);
+  } catch (e) { showToast('删除失败：' + e.message, 'error'); }
+}
+
+/* ===================== FAQ 管理 ===================== */
+async function loadFaq() {
+  const q = document.getElementById('faqSearch').value.trim();
+  const availableBox = document.getElementById('faqUnavailable');
+  try {
+    const d = await api('/admin/api/faq?query=' + encodeURIComponent(q) + '&limit=200');
+    availableBox.classList.toggle('hidden', d.available !== false);
+    document.getElementById('faqTotal').textContent = d.total ?? '-';
+    const tbody = document.getElementById('faqTbody');
+    const items = d.items || [];
+    document.getElementById('faqEmpty').classList.toggle('hidden', items.length > 0);
+    const lineColor = { RTK: 'so-tag--blue', MARINE: 'so-tag--cyan', THREE_D: 'so-tag--purple', TOTAL_STATION: 'so-tag--orange' };
+    tbody.innerHTML = items.map(f => `
+      <tr>
+        <td class="font-medium">${esc(f.question)}</td>
+        <td class="text-[#595959]"><div class="max-w-[420px] line-clamp-2">${esc(f.answer)}</div></td>
+        <td><span class="so-tag ${lineColor[f.productline || f.productLine] || 'so-tag--info'}">${esc(f.productline || f.productLine || '-')}</span></td>
+        <td>${esc(f.category || '-')}</td>
+        <td><span class="so-tag ${((f.source || '') === 'manual') ? 'so-tag--success' : 'so-tag--info'}">${esc(f.source || '-')}</span></td>
+        <td>
+          <div class="flex items-center gap-1.5">
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="editFaq(this)" data-entry='${esc(JSON.stringify(f))}'>编辑</button>
+            <button class="btn-danger-mini" onclick="deleteFaq('${esc(f.source || '')}', this)" data-q="${esc(f.question)}">删除</button>
+          </div>
+        </td>
+      </tr>`).join('');
+    lucide.createIcons();
+  } catch (e) { showToast('FAQ 加载失败：' + e.message, 'error'); }
+}
+let editingFaq = null;
+function openFaqModal() {
+  editingFaq = null;
+  document.getElementById('faqModalTitle').textContent = '新建问答';
+  document.getElementById('faqQuestion').value = '';
+  document.getElementById('faqAnswer').value = '';
+  document.getElementById('faqCategory').value = '';
+  document.getElementById('faqProductLine').value = 'RTK';
+  document.getElementById('faqModalMask').classList.remove('hidden');
+}
+function editFaq(btn) {
+  const f = JSON.parse(btn.dataset.entry);
+  editingFaq = { question: f.question };
+  document.getElementById('faqModalTitle').textContent = '编辑问答';
+  document.getElementById('faqQuestion').value = f.question || '';
+  document.getElementById('faqAnswer').value = f.answer || '';
+  document.getElementById('faqCategory').value = f.category || '';
+  document.getElementById('faqProductLine').value = f.productline || f.productLine || 'RTK';
+  document.getElementById('faqModalMask').classList.remove('hidden');
+}
+function closeFaqModal() { document.getElementById('faqModalMask').classList.add('hidden'); }
+async function saveFaq() {
+  const body = {
+    question: document.getElementById('faqQuestion').value.trim(),
+    answer: document.getElementById('faqAnswer').value.trim(),
+    productLine: document.getElementById('faqProductLine').value,
+    category: document.getElementById('faqCategory').value.trim(),
+  };
+  if (!body.question || !body.answer) { showToast('问题和答案必填', 'error'); return; }
+  const btn = document.getElementById('faqSaveBtn');
+  btn.disabled = true;
+  try {
+    const d = await api('/admin/api/faq', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    // api() 已按 ApiResult 信封抛错，这里成功即返回 data
+    showToast('已保存', 'success');
+    closeFaqModal();
+    loadFaq();
+  } catch (e) { showToast('保存失败：' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+async function deleteFaq(source, btn) {
+  const question = btn.dataset.q;
+  if (!confirm('确认删除该问答？\n' + question)) return;
+  try {
+    await api('/admin/api/faq/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, question }),
+    });
+    showToast('已删除', 'success');
+    loadFaq();
+  } catch (e) { showToast('删除失败：' + e.message, 'error'); }
+}
+async function reingestFaq() {
+  if (!confirm('从 docs/faq 目录全量重灌文档解析条目？（不影响 manual 手工条目）')) return;
+  try { await api('/admin/faq/reingest', { method: 'POST' }); showToast('重灌任务已提交', 'success'); }
+  catch (e) { showToast('重灌提交失败：' + e.message, 'error'); }
+}
+
+/* ===================== 知识库（两级：库列表 → 库内文档） ===================== */
+let currentKbLibId = null;
+const SLICE_NAMES = {
+  AUTO: '动态解析', HEADING_TITLE: '按标题段落切', QA_PAIR: '按问答对切片',
+  BY_LINE: '按行切片', CUSTOM: '自定义切片', BY_PAGE: '按页切片', SINGLE: '按单个切片',
+};
+const SQL_KEY = o => ({
+  libraryId: o.libraryid ?? o.libraryId, name: o.name, description: o.description,
+  embedModel: o.embedmodel ?? o.embedModel, sliceMode: o.slicemode ?? o.sliceMode,
+  sliceConfig: o.sliceconfig ?? o.sliceConfig, createdAt: o.createdat ?? o.createdAt,
+  docCount: o.doccount ?? o.docCount, chunkCount: o.chunkcount ?? o.chunkCount,
+  docId: o.docid ?? o.docId, title: o.title, ossKey: o.osskey ?? o.ossKey,
+  chunks: o.chunks, ingestedAt: o.ingestedat ?? o.ingestedAt,
+});
+
+async function loadKb() {
+  if (currentKbLibId) { await loadKbDocs(currentKbLibId); return; }
+  await loadKbLibraries();
+}
+
+async function loadKbLibraries() {
+  currentKbLibId = null;
+  document.getElementById('kbListPane').classList.remove('hidden');
+  document.getElementById('kbDocsPane').classList.add('hidden');
+  try {
+    const d = await api('/admin/api/kb/libraries');
+    // 接口 data 为裸数组（Result<List<KbLibraryVO>>）
+    kbLibCache = (Array.isArray(d) ? d : (d.items || [])).map(SQL_KEY);
+    renderKbLibs();
+  } catch (e) { showToast('知识库列表加载失败：' + e.message, 'error'); }
+}
+
+let kbLibCache = [];
+let kbLibView = localStorage.getItem('kb_lib_view') || 'card';
+
+function setKbView(v) {
+  kbLibView = v;
+  localStorage.setItem('kb_lib_view', v);
+  renderKbLibs();
+}
+
+function renderKbLibs() {
+  const q = (document.getElementById('kbLibSearch').value || '').trim().toLowerCase();
+  const items = kbLibCache.filter(l =>
+    !q || (l.name || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q));
+  document.getElementById('kbLibTotal').textContent = items.length;
+
+  // 视图切换按钮态 + 容器显隐
+  document.getElementById('kbViewCard').classList.toggle('active', kbLibView === 'card');
+  document.getElementById('kbViewList').classList.toggle('active', kbLibView === 'list');
+  document.getElementById('kbLibCards').classList.toggle('hidden', kbLibView !== 'card');
+  document.getElementById('kbLibTablePane').classList.toggle('hidden', kbLibView !== 'list');
+
+  const strategyTag = m => `<span class="so-tag so-tag--blue">${esc(SLICE_NAMES[m] || m || '动态解析')}</span>`;
+  const empty = q
+    ? '没有匹配的知识库'
+    : '还没有知识库，点击右上角「新建知识库」创建';
+  document.getElementById('kbLibEmpty').classList.toggle('hidden', items.length > 0);
+  document.getElementById('kbLibEmpty').textContent = empty;
+
+  if (kbLibView === 'card') {
+    // 卡片：图标+名称/策略标签 → 描述 → 分隔线 → 三列统计（时间/文档/分块）→ 操作
+    document.getElementById('kbLibCardsGrid').innerHTML = items.map(l => `
+      <div class="kb-lib-card" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')">
+        <div class="flex items-start gap-3">
+          <div class="kb-lib-icon"><i data-lucide="book-marked" class="w-5 h-5"></i></div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-[15px] truncate">${esc(l.name)}</span>
+              ${strategyTag(l.sliceMode)}
+            </div>
+            <div class="text-[11px] text-[#bfbfbf] font-mono mt-1 truncate">ID: ${esc(l.libraryId)}</div>
+          </div>
+          <button class="kb-card-setting" title="库设置" onclick="event.stopPropagation();openLibModal('${esc(l.libraryId)}')"><i data-lucide="settings-2" class="w-4 h-4"></i></button>
+        </div>
+        <div class="text-[12.5px] text-[#595959] line-clamp-2 min-h-[2.6em]">${esc(l.description || '暂无描述')}</div>
+        <div class="border-t border-[#f5f5f5] pt-3 grid grid-cols-3">
+          <div class="kb-lib-stat"><div class="num">${esc(l.createdAt || '-')}</div><div class="lbl">创建时间</div></div>
+          <div class="kb-lib-stat"><div class="num">${esc(l.docCount ?? 0)}</div><div class="lbl">文档数</div></div>
+          <div class="kb-lib-stat"><div class="num">${esc(l.chunkCount ?? 0)}</div><div class="lbl">切片数</div></div>
+        </div>
+        <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
+          <button class="btn-ghost !h-[28px] !px-3 !text-[12px] flex-1 justify-center" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i> 打开</button>
+          <button class="btn-danger-mini !h-[28px]" onclick="deleteKbLib('${esc(l.libraryId)}','${esc(l.name)}')" title="删除"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
+        </div>
+      </div>`).join('');
+  } else {
+    // 列表：智谱式信息密度，但配色/标签/操作自设计
+    const tbody = document.getElementById('kbLibTbody');
+    tbody.innerHTML = items.map(l => `
+      <tr class="cursor-pointer" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')">
+        <td>
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-[#e6f4ff] flex items-center justify-center text-[#1677ff] flex-shrink-0"><i data-lucide="book-marked" class="w-4 h-4"></i></div>
+            <div class="min-w-0">
+              <div class="font-medium">${esc(l.name)}</div>
+              <div class="text-[11px] text-[#bfbfbf] font-mono">ID: ${esc(l.libraryId)}</div>
+            </div>
+          </div>
+        </td>
+        <td class="max-w-[240px] truncate text-[#595959]">${esc(l.description || '-')}</td>
+        <td>${strategyTag(l.sliceMode)}</td>
+        <td>${esc(l.docCount ?? 0)}</td>
+        <td>${esc(l.chunkCount ?? 0)}</td>
+        <td class="text-[#8c8c8c] text-[12px]">${esc(l.createdAt || '-')}</td>
+        <td onclick="event.stopPropagation()">
+          <div class="flex items-center gap-1.5">
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="openKbLib('${esc(l.libraryId)}','${esc(l.name)}')"><i data-lucide="folder-open" class="w-3 h-3"></i> 打开</button>
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="openLibModal('${esc(l.libraryId)}')"><i data-lucide="settings-2" class="w-3 h-3"></i> 设置</button>
+            <button class="btn-danger-mini" onclick="deleteKbLib('${esc(l.libraryId)}','${esc(l.name)}')"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
+          </div>
+        </td>
+      </tr>`).join('');
+  }
+  lucide.createIcons();
+}
+
+function kbBackToList() { loadKbLibraries(); }
+
+async function openKbLib(libraryId, name) {
+  currentKbLibId = libraryId;
+  document.getElementById('kbDocsTitle').textContent = name;
+  document.getElementById('kbListPane').classList.add('hidden');
+  document.getElementById('kbDocsPane').classList.remove('hidden');
+  await loadKbDocs(libraryId);
+}
+
+async function loadKbDocs(libraryId) {
+  try {
+    const d = await api('/admin/api/kb/libraries/' + encodeURIComponent(libraryId) + '/documents');
+    // 接口 data 为 KbLibraryDetailVO { library, documents }
+    const items = (d.documents || []).map(SQL_KEY);
+    document.getElementById('kbDocTotal').textContent = items.length;
+    document.getElementById('kbChunkTotal').textContent =
+      items.reduce((s, k) => s + (Number(k.chunks) || 0), 0);
+    const tbody = document.getElementById('kbTbody');
+    document.getElementById('kbEmpty').classList.toggle('hidden', items.length > 0);
+    tbody.innerHTML = items.map(k => {
+      const hasFile = !!k.ossKey && !!k.ossKey.trim();
+      return `
+      <tr>
+        <td class="font-mono text-[12px] text-[#1677ff]">${esc(k.docId)}</td>
+        <td>${esc(k.title || '（无标题）')}</td>
+        <td><span class="so-tag so-tag--blue">${esc(SLICE_NAMES[k.sliceMode] || k.sliceMode || '动态解析')}</span></td>
+        <td><span class="so-tag so-tag--orange">${esc(k.chunks)}</span></td>
+        <td class="text-[#8c8c8c] text-[12px]">${esc(k.ingestedAt || '-')}</td>
+        <td>
+          <div class="flex items-center gap-1.5">
+            ${hasFile ? `<button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="previewKb('${esc(k.docId)}', this)" data-name="${esc(fileNameOf(k))}"><i data-lucide="eye" class="w-3 h-3"></i> 预览</button>` : ''}
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="openSliceModal('${esc(k.docId)}','${esc(k.title || '')}','${esc(k.sliceMode || 'AUTO')}')"><i data-lucide="settings-2" class="w-3 h-3"></i> 设置</button>
+            <button class="btn-danger-mini" onclick="deleteKbDoc('${esc(k.docId)}')"><i data-lucide="trash-2" class="w-3 h-3"></i> 删除</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+    lucide.createIcons();
+  } catch (e) { showToast('库内文档加载失败：' + e.message, 'error'); }
+}
+
+/* ---------- 新建/编辑知识库 ---------- */
+let editingLibId = null;
+function openLibModal(libraryId) {
+  editingLibId = libraryId || null;
+  document.getElementById('libModalTitle').textContent = editingLibId ? '知识库设置' : '新建知识库';
+  document.getElementById('libSaveBtn').textContent = editingLibId ? '保存' : '创建';
+  document.getElementById('libName').value = '';
+  document.getElementById('libDesc').value = '';
+  document.getElementById('libSlice').value = 'AUTO';
+  document.getElementById('libCustomBox').classList.add('hidden');
+  if (editingLibId) {
+    api('/admin/api/kb/libraries').then(d => {
+      const libs = Array.isArray(d) ? d : (d.items || []);
+      const lib = libs.map(SQL_KEY).find(l => l.libraryId === editingLibId);
+      if (!lib) return;
+      document.getElementById('libName').value = lib.name || '';
+      document.getElementById('libDesc').value = lib.description || '';
+      document.getElementById('libSlice').value = lib.sliceMode || 'AUTO';
+      document.getElementById('libSlice').dispatchEvent(new Event('change'));
+      try {
+        const cfg = typeof lib.sliceConfig === 'string' ? JSON.parse(lib.sliceConfig) : (lib.sliceConfig || {});
+        document.getElementById('libSep').value = cfg.separator || '\\n';
+        document.getElementById('libOverlap').value = cfg.overlap ?? 50;
+        document.getElementById('libMin').value = cfg.min ?? 1;
+        document.getElementById('libMax').value = cfg.max ?? 500;
+      } catch (ignore) { /* 配置解析失败按默认 */ }
+    }).catch(() => {});
+  }
+  document.getElementById('libModalMask').classList.remove('hidden');
+}
+function closeLibModal() { document.getElementById('libModalMask').classList.add('hidden'); }
+async function saveLib() {
+  const name = document.getElementById('libName').value.trim();
+  if (!name) { showToast('知识库名称必填', 'error'); return; }
+  const sliceMode = document.getElementById('libSlice').value;
+  const sliceConfig = sliceMode === 'CUSTOM' ? {
+    separator: document.getElementById('libSep').value || '\\n',
+    min: Number(document.getElementById('libMin').value) || 1,
+    max: Number(document.getElementById('libMax').value) || 500,
+    overlap: Number(document.getElementById('libOverlap').value) || 0,
+  } : {};
+  const body = {
+    libraryId: editingLibId || undefined,
+    name,
+    description: document.getElementById('libDesc').value.trim(),
+    embedModel: document.getElementById('libEmbed').value,
+    sliceMode, sliceConfig,
+  };
+  const btn = document.getElementById('libSaveBtn');
+  btn.disabled = true;
+  try {
+    const d = await api('/admin/api/kb/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    // api() 已按 ApiResult 信封抛错，这里成功即返回 data
+    showToast(editingLibId ? '已保存' : '知识库已创建', 'success');
+    closeLibModal();
+    if (editingLibId && currentKbLibId === editingLibId) {
+      document.getElementById('kbDocsTitle').textContent = name;
+    }
+    loadKbLibraries();
+  } catch (e) { showToast('保存失败：' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+async function deleteKbLib(libraryId, name) {
+  if (!confirm('确认删除知识库「' + name + '」？库内文档将解挂（不删除文档本身）。')) return;
+  try {
+    await api('/admin/api/kb/libraries/' + encodeURIComponent(libraryId), { method: 'DELETE' });
+    showToast('已删除', 'success');
+    loadKbLibraries();
+  } catch (e) { showToast('删除失败：' + e.message, 'error'); }
+}
+
+/* ---------- 文档切片设置 ---------- */
+let sliceDocId = null;
+function openSliceModal(docId, title, sliceMode) {
+  sliceDocId = docId;
+  document.getElementById('sliceDocName').textContent = docId + ' · ' + (title || '');
+  document.getElementById('sliceMode').value = sliceMode || 'AUTO';
+  document.getElementById('sliceCustomBox').classList.toggle('hidden', (sliceMode || 'AUTO') !== 'CUSTOM');
+  document.getElementById('sliceModalMask').classList.remove('hidden');
+}
+function closeSliceModal() { document.getElementById('sliceModalMask').classList.add('hidden'); }
+async function saveSlice() {
+  const sliceMode = document.getElementById('sliceMode').value;
+  const sliceConfig = sliceMode === 'CUSTOM' ? {
+    separator: document.getElementById('sliceSep').value || '\\n',
+    min: Number(document.getElementById('sliceMin').value) || 1,
+    max: Number(document.getElementById('sliceMax').value) || 500,
+    overlap: Number(document.getElementById('sliceOverlap').value) || 0,
+  } : {};
+  try {
+    const d = await api('/admin/api/kb/documents/' + encodeURIComponent(sliceDocId) + '/slice', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ libraryId: currentKbLibId, sliceMode, sliceConfig }),
+    });
+    // api() 已按 ApiResult 信封抛错，这里成功即返回 data
+    showToast('已保存（生效模式：' + (SLICE_NAMES[d.effectiveMode] || d.effectiveMode) + '），重新上传该文档后按新策略切片', 'success');
+    closeSliceModal();
+    loadKbDocs(currentKbLibId);
+  } catch (e) { showToast('保存失败：' + e.message, 'error'); }
+}
+function fileNameOf(k) {
+  const key = k.ossKey || '';
+  let name = key.substring(key.lastIndexOf('/') + 1);
+  try { name = decodeURIComponent(name); } catch (ignore) { /* 保留原值 */ }
+  return name;
+}
+
+/* ===================== 文件在线预览（办公三件套 / PDF / 文本 / 图片） ===================== */
+const scriptCache = {};
+function loadScript(url) {
+  if (!scriptCache[url]) {
+    scriptCache[url] = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = url;
+      s.onload = resolve;
+      s.onerror = () => { delete scriptCache[url]; reject(new Error('组件加载失败: ' + url)); };
+      document.head.appendChild(s);
+    });
+  }
+  return scriptCache[url];
+}
+
+async function previewKb(docId, btn) {
+  const fileName = btn.dataset.name || '';
+  const ext = (fileName.split('.').pop() || '').toLowerCase();
+  document.getElementById('previewTitle').textContent = fileName || docId;
+  document.getElementById('previewDownload').href = '/admin/api/kb/documents/' + encodeURIComponent(docId) + '/file';
+  const body = document.getElementById('previewBody');
+  body.innerHTML = '<div class="empty-tip">加载中…</div>';
+  document.getElementById('previewMask').classList.remove('hidden');
+  try {
+    const res = await fetch('/admin/api/kb/documents/' + encodeURIComponent(docId) + '/file', { cache: 'no-store' });
+    if (!res.ok) throw new Error('原文件未归档（HTTP ' + res.status + '）');
+    const buf = await res.arrayBuffer();
+    await renderPreview(ext, buf);
+  } catch (e) {
+    body.innerHTML = '<div class="empty-tip">预览失败：' + esc(e.message) + '</div>';
+  }
+}
+
+async function renderPreview(ext, buf) {
+  const body = document.getElementById('previewBody');
+  const url = URL.createObjectURL(new Blob([buf]));
+
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) {
+    body.innerHTML = `<div class="flex justify-center p-6"><img src="${url}" class="max-w-full rounded-lg shadow" onerror="this.parentElement.innerHTML='<div class=\\'empty-tip\\'>图片加载失败</div>'"></div>`;
+    return;
+  }
+  if (ext === 'pdf') {
+    body.innerHTML = `<iframe src="${url}" class="w-full h-full border-0"></iframe>`;
+    return;
+  }
+  if (['txt', 'md', 'csv', 'log', 'json', 'xml', 'yml', 'yaml'].includes(ext)) {
+    const text = new TextDecoder('utf-8').decode(buf);
+    body.innerHTML = `<pre class="p-5 text-[13px] leading-6 text-[#262626] whitespace-pre-wrap break-all font-mono">${esc(text)}</pre>`;
+    return;
+  }
+  if (ext === 'docx') {
+    await loadScript('https://cdn.jsdelivr.net/npm/docx-preview@0.3.2/dist/docx-preview.min.js');
+    body.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'bg-white max-w-[900px] mx-auto my-4 p-8 rounded-lg shadow-sm min-h-[60%]';
+    body.appendChild(wrap);
+    await docx.renderAsync(buf, wrap);
+    return;
+  }
+  if (['xlsx', 'xlsm', 'csv'].includes(ext)) {
+    await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+    const wb = XLSX.read(buf, { type: 'array' });
+    body.innerHTML = '<div class="bg-white max-w-[1100px] mx-auto my-4 p-5 rounded-lg shadow-sm">' +
+      wb.SheetNames.map(name =>
+        `<div class="sheet-name">${esc(name)}</div>` + XLSX.utils.sheet_to_html(wb.Sheets[name])
+      ).join('') + '</div>';
+    return;
+  }
+  if (ext === 'pptx') {
+    await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+    await loadScript('https://cdn.jsdelivr.net/npm/pptx-preview@1.0.8/dist/pptx-preview.umd.js');
+    body.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'bg-[#e8e8e8] min-h-full p-4';
+    body.appendChild(wrap);
+    const lib = window.PPTXPreview || window.pptxPreview || window['pptx-preview'];
+    const initFn = lib && (lib.init || (lib.default && lib.default.init));
+    if (!initFn) throw new Error('PPTX 预览组件不可用');
+    const previewer = initFn(wrap, { width: Math.min(body.clientWidth - 60, 960) });
+    await previewer.preview(buf);
+    return;
+  }
+  if (['doc', 'xls', 'ppt'].includes(ext)) {
+    body.innerHTML = '<div class="empty-tip">旧版 Office 二进制格式暂不支持在线预览，请转存为 docx / xlsx / pptx 后重新上传</div>';
+    return;
+  }
+  body.innerHTML = '<div class="empty-tip">该格式（.' + esc(ext) + '）暂不支持在线预览，请下载原文件查看</div>';
+}
+
+function closePreview() {
+  const body = document.getElementById('previewBody');
+  body.querySelectorAll('iframe').forEach(f => { const u = f.src; f.src = 'about:blank'; if (u.startsWith('blob:')) URL.revokeObjectURL(u); });
+  body.querySelectorAll('img').forEach(i => { if (i.src.startsWith('blob:')) URL.revokeObjectURL(i.src); });
+  body.innerHTML = '';
+  document.getElementById('previewMask').classList.add('hidden');
+}
+
+/* ===================== 上传进度通知（右下角卡片，类似网盘上传） ===================== */
+function uploadCard(file) {
+  const box = document.getElementById('uploadToasts');
+  const card = document.createElement('div');
+  card.className = 'up-card bg-white border border-[#f0f0f0] rounded-xl shadow-[0_6px_20px_rgba(0,0,0,.12)] p-3';
+  card.innerHTML = `
+    <div class="flex items-center gap-2">
+      <i data-lucide="file-up" class="w-4 h-4 text-[#1677ff] flex-shrink-0"></i>
+      <span class="text-[13px] font-medium truncate flex-1">${esc(file.name)}</span>
+      <button class="text-[#bfbfbf] hover:text-[#595959] leading-none" onclick="this.closest('.up-card').remove()">✕</button>
+    </div>
+    <div class="mt-2 h-1.5 bg-[#f0f0f0] rounded-full overflow-hidden">
+      <div class="up-bar h-full bg-[#1677ff] rounded-full transition-all duration-200" style="width:0%"></div>
+    </div>
+    <div class="up-status mt-1 text-[11px] text-[#8c8c8c]">上传中 0%</div>`;
+  box.appendChild(card);
+  lucide.createIcons();
+  return {
+    progress(pct) {
+      const bar = card.querySelector('.up-bar');
+      bar.style.width = Math.min(100, pct) + '%';
+      const st = card.querySelector('.up-status');
+      st.textContent = '上传中 ' + Math.floor(pct) + '%';
+    },
+    parsing() {
+      card.querySelector('.up-bar').style.width = '100%';
+      const st = card.querySelector('.up-status');
+      st.textContent = '解析入库中…';
+    },
+    done(chunks) {
+      const bar = card.querySelector('.up-bar');
+      bar.style.width = '100%';
+      bar.classList.replace('bg-[#1677ff]', 'bg-[#52c41a]');
+      const st = card.querySelector('.up-status');
+      st.textContent = '已入库 · ' + chunks + ' 个分块';
+      st.classList.add('text-[#52c41a]');
+      setTimeout(() => card.remove(), 4000);
+    },
+    fail(msg) {
+      const bar = card.querySelector('.up-bar');
+      bar.style.width = '100%';
+      bar.classList.replace('bg-[#1677ff]', 'bg-[#ff4d4f]');
+      const st = card.querySelector('.up-status');
+      st.textContent = '失败：' + msg;
+      st.classList.add('text-[#ff4d4f]');
+    },
+  };
+}
+
+/* XHR 上传（fetch 拿不到上传进度） */
+function uploadXhr(url, fd, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total * 100); };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch (ignore) { /* 空响应体 */ }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new Error(data.error || data.message || ('HTTP ' + xhr.status)));
+    };
+    xhr.onerror = () => reject(new Error('网络异常'));
+    xhr.send(fd);
+  });
+}
+
+async function uploadKb(files) {
+  if (!files || !files.length) return;
+  if (!currentKbLibId) { showToast('请先打开一个知识库再上传', 'error'); return; }
+  for (const file of files) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('libraryId', currentKbLibId);
+    const card = uploadCard(file);
+    try {
+      const r = await uploadXhr('/admin/kb/documents', fd, p => card.progress(p));
+      const d = r.data || r; // Result 信封解包
+      card.done(d.chunks);
+    } catch (e) { card.fail(e.message); }
+  }
+  document.getElementById('kbFile').value = '';
+  loadKbDocs(currentKbLibId);
+}
+async function deleteKbDoc(docId) {
+  if (!confirm('确认删除知识库文档 ' + docId + ' ？')) return;
+  try {
+    const res = await fetch('/admin/kb/documents/' + encodeURIComponent(docId), { method: 'DELETE' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    showToast('已删除', 'success');
+    loadKbDocs(currentKbLibId);
+  } catch (e) { showToast('删除失败：' + e.message, 'error'); }
+}
+
+/* ===================== 模型管理 ===================== */
+async function loadModels() {
+  try {
+    const [chat, embed] = await Promise.all([
+      api('/admin/api/models/chat'),
+      api('/admin/api/models/embed'),
+    ]);
+    const rows = [
+      ...(chat || []).map(m => ({ ...m, configType: 'CHAT' })),
+      ...(embed || []).map(m => ({ ...m, configType: 'EMBED' })),
+    ];
+    const tbody = document.getElementById('modelTbody');
+    document.getElementById('modelEmpty').classList.toggle('hidden', rows.length > 0);
+    const typeTag = t => t === 'CHAT'
+      ? '<span class="so-tag so-tag--blue">对话</span>'
+      : '<span class="so-tag so-tag--cyan">向量</span>';
+    tbody.innerHTML = rows.map(m => `
+      <tr>
+        <td>${typeTag(m.configType)}</td>
+        <td class="font-medium">${esc(m.name)}</td>
+        <td class="font-mono text-[11px] text-[#8c8c8c] max-w-[220px] truncate">${esc(m.baseUrl)}</td>
+        <td class="font-mono text-[11px]">${esc(m.apiKeyMasked || '-')}</td>
+        <td>${esc(m.priority)}</td>
+        <td>${esc(m.contextWindow)}</td>
+        <td><span class="so-tag so-tag--info">${esc(m.role)}</span></td>
+        <td>${m.enabled ? '<span class="so-tag so-tag--success">启用</span>' : '<span class="so-tag so-tag--info">停用</span>'}</td>
+        <td>
+          <div class="flex items-center gap-1.5">
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="editModel(this)" data-entry='${esc(JSON.stringify(m))}'><i data-lucide="pencil" class="w-3 h-3"></i> 编辑</button>
+            <button class="btn-ghost !h-[26px] !px-2 !text-[12px]" onclick="toggleModel('${esc(m.id)}', ${!m.enabled})">${m.enabled ? '停用' : '启用'}</button>
+            <button class="btn-danger-mini" onclick="deleteModel('${esc(m.id)}')"><i data-lucide="trash-2" class="w-3 h-3"></i></button>
+          </div>
+        </td>
+      </tr>`).join('');
+    lucide.createIcons();
+  } catch (e) { showToast('模型配置加载失败：' + e.message, 'error'); }
+}
+
+let editingModelId = null;
+let editingModelType = null;
+function openModelModal(type) {
+  editingModelId = null;
+  editingModelType = type;
+  document.getElementById('modelModalTitle').textContent =
+    type === 'CHAT' ? '新增对话模型' : '新增向量模型';
+  ['mcName', 'mcBaseUrl', 'mcApiKey', 'mcApiKeyEnv', 'mcThinking'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('mcPriority').value = 100;
+  document.getElementById('mcContextWindow').value = 32768;
+  document.getElementById('mcThinkingBudget').value = 4096;
+  document.getElementById('mcRole').value = 'NORMAL';
+  document.getElementById('mcCostTier').value = 'MID';
+  document.getElementById('mcMultimodal').checked = false;
+  document.getElementById('mcEnabled').checked = true;
+  document.getElementById('mcDimsBox').classList.toggle('hidden', type !== 'EMBED');
+  document.getElementById('mcDims').value = 1024;
+  document.getElementById('modelModalMask').classList.remove('hidden');
+}
+function editModel(btn) {
+  const m = JSON.parse(btn.dataset.entry);
+  editingModelId = m.id;
+  editingModelType = m.configType;
+  document.getElementById('modelModalTitle').textContent =
+    m.configType === 'CHAT' ? '编辑对话模型' : '编辑向量模型';
+  document.getElementById('mcName').value = m.name || '';
+  document.getElementById('mcBaseUrl').value = m.baseUrl || '';
+  document.getElementById('mcApiKey').value = ''; // 留空 = 保留原密钥
+  document.getElementById('mcApiKeyEnv').value = m.apiKeyEnv || '';
+  document.getElementById('mcPriority').value = m.priority ?? 100;
+  document.getElementById('mcContextWindow').value = m.contextWindow ?? 32768;
+  document.getElementById('mcRole').value = m.role || 'NORMAL';
+  document.getElementById('mcCostTier').value = m.costTier || 'MID';
+  document.getElementById('mcMultimodal').checked = !!m.multimodal;
+  document.getElementById('mcEnabled').checked = m.enabled !== false;
+  try {
+    const cfg = typeof m.thinkingConfig === 'string' && m.thinkingConfig
+      ? JSON.parse(m.thinkingConfig) : (m.thinkingConfig || {});
+    document.getElementById('mcThinking').value =
+      Object.keys(cfg).length ? JSON.stringify(cfg) : '';
+  } catch (ignore) { document.getElementById('mcThinking').value = ''; }
+  document.getElementById('mcThinkingBudget').value = m.thinkingBudget ?? 4096;
+  document.getElementById('mcDimsBox').classList.toggle('hidden', m.configType !== 'EMBED');
+  document.getElementById('mcDims').value = m.dims ?? 1024;
+  document.getElementById('modelModalMask').classList.remove('hidden');
+}
+function closeModelModal() { document.getElementById('modelModalMask').classList.add('hidden'); }
+async function saveModel() {
+  const body = {
+    id: editingModelId || undefined,
+    configType: editingModelType,
+    name: document.getElementById('mcName').value.trim(),
+    baseUrl: document.getElementById('mcBaseUrl').value.trim(),
+    apiKey: document.getElementById('mcApiKey').value.trim(),
+    apiKeyEnv: document.getElementById('mcApiKeyEnv').value.trim(),
+    priority: Number(document.getElementById('mcPriority').value) || 100,
+    multimodal: document.getElementById('mcMultimodal').checked,
+    contextWindow: Number(document.getElementById('mcContextWindow').value) || 32768,
+    role: document.getElementById('mcRole').value,
+    costTier: document.getElementById('mcCostTier').value,
+    thinking: {},
+    thinkingBudget: Number(document.getElementById('mcThinkingBudget').value) || 4096,
+    dims: Number(document.getElementById('mcDims').value) || 1024,
+    enabled: document.getElementById('mcEnabled').checked,
+  };
+  const thinkingRaw = document.getElementById('mcThinking').value.trim();
+  if (thinkingRaw) {
+    try { body.thinking = JSON.parse(thinkingRaw); }
+    catch (e) { showToast('思考参数不是合法 JSON：' + e.message, 'error'); return; }
+  }
+  if (!body.name || !body.baseUrl) { showToast('模型名称 / Base URL 必填', 'error'); return; }
+  const btn = document.getElementById('modelSaveBtn');
+  btn.disabled = true;
+  try {
+    const path = editingModelType === 'CHAT' ? '/admin/api/models/chat' : '/admin/api/models/embed';
+    const d = await api(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!d.ok) throw new Error(d.message || '保存失败');
+    showToast(d.message || '已保存并热生效', 'success');
+    closeModelModal();
+    loadModels();
+  } catch (e) { showToast('保存失败：' + e.message, 'error'); }
+  finally { btn.disabled = false; }
+}
+async function toggleModel(id, enabled) {
+  try {
+    const d = await api(`/admin/api/models/${encodeURIComponent(id)}/enabled?enabled=${enabled}`, { method: 'POST' });
+    showToast(d.ok ? (enabled ? '已启用并热生效' : '已停用并热生效') : '操作失败', d.ok ? 'success' : 'error');
+    loadModels();
+  } catch (e) { showToast('操作失败：' + e.message, 'error'); }
+}
+async function deleteModel(id) {
+  if (!confirm('确认删除该模型配置？')) return;
+  try {
+    const d = await api('/admin/api/models/' + encodeURIComponent(id), { method: 'DELETE' });
+    showToast(d.ok ? '已删除并热生效' : '删除失败', d.ok ? 'success' : 'error');
+    loadModels();
+  } catch (e) { showToast('删除失败：' + e.message, 'error'); }
+}
+
+/* ===================== 启动 ===================== */
+lucide.createIcons();
+switchView('overview');
+</script>
+</body>
+</html>

@@ -1,5 +1,5 @@
 # 集成测试专用配置：屏蔽外部依赖，保证冒烟测试确定性
-# （真实模型供应商 / MinIO 均不参与测试；PG 保持 memory 模式）
+# （真实模型供应商 / MinIO 均不参与测试；MySQL 保持 memory 模式）
 hiox:
   dev:
     fake-model: true

@@ -89,7 +89,7 @@ hiox:
 hiox-common         错误码/熔断器/JSON/扩展点标记            （零业务）
 hiox-model-gateway  ChatModel SPI·OpenAI兼容SSE解析·FailoverChain  （零Spring）
 hiox-agent-core     ★自研Harness: TurnLoop/事件通道/Rollout/工具沙箱/前置管道  （零Spring）
-hiox-rag            分块·词法混合检索(bigram倒排)·摄取        （pgvector适配位预留）
+hiox-rag            分块·摄取·FAQ解析                        （向量端口对接 Milvus）
 hiox-tools          web_search/product_catalog/document_delivery/knowledge_search/
                     ask_clarify/create_ticket + 占位符解析器
 hiox-media          AsrProvider SPI + 分发器(多厂商failover)
@@ -125,23 +125,23 @@ mvn -pl hiox-agent-core test # 单模块
 
 后端所有存储都走端口接口，两种形态按配置切换，业务代码零改动：
 
-| 能力 | memory + local（默认，开箱即跑） | postgres + minio（生产） |
+| 能力 | memory + local（默认，开箱即跑） | mysql + minio（生产） |
 |---|---|---|
-| 会话/槽位/澄清挂起 | 进程内存 | `PgSessionRepository`（busy 条件更新实现跨副本回合互斥，崩溃残留 6 分钟可抢占自愈） |
-| 事件流水(Rollout) | 本地 jsonl（codex 式） | `rollout_event` 表（jsonb，多副本可安全重放） |
-| 知识库 RAG | bigram 词法检索 | **pgvector(HNSW) + tsvector 双路融合检索器**（配 `hiox.embed` 后向量路自动激活） |
+| 会话/槽位/澄清挂起 | 进程内存 | `MySqlSessionRepository`（busy 条件更新实现跨副本回合互斥，崩溃残留 6 分钟可抢占自愈） |
+| 事件流水(Rollout) | 本地 jsonl（codex 式） | `rollout_event` 表（JSON，多副本可安全重放） |
+| 知识库 RAG | 内存实现 | **Milvus 双路向量检索（FAQ 问答 + KB 分块）+ MySQL FULLTEXT(ngram) 关键词召回**（配 `hiox.embed` 后向量路自动激活） |
 | 产品/文档白名单 | 内存种子 | product/support_doc 表（首启幂等播种演示数据） |
 | 图片/语音资产 | 本地磁盘+站内回源 | MinIO 私有桶 + 15min 预签名 URL（302 跳转） |
 
 一键拉起依赖：
 
 ```bash
-docker compose up -d        # postgres(pgvector/pg16, 5432) + minio(9000/控制台9001)
+docker compose up -d        # mysql(8.0, 3306) + minio(9000/控制台9001)；Milvus 用外接实例
 ```
 
-然后改 `application.yml`：`hiox.store.mode: postgres`、`hiox.oss.mode: minio`，
-并导出 `MINIO_ACCESS_KEY=MINIO_ACCESS_KEY`(`minioadmin`)、`MINIO_SECRET_KEY`(minioadmin)。
-Schema 由 `db/schema.sql` 首启幂等安装（pgvector 缺失时自动降级为关键词路）。
+然后改 `application.yml`：`hiox.store.mode: mysql`、`hiox.oss.mode: minio`，
+并导出 `MINIO_ACCESS_KEY`(minioadmin)、`MINIO_SECRET_KEY`(minioadmin)。
+Schema 由 `db/schema.sql` 首启幂等安装（MySQL 8，索引内联建表）。
 
 ### 文档解析上传即摄取
 
@@ -156,7 +156,7 @@ curl -X DELETE localhost:8088/admin/kb/documents/D99  # 下线某文档
 
 ## 当前边界（P1 路线图见架构文档 §20）
 
-- 知识库检索：pgvector 路需配置 `hiox.embed`（bge-m3 等 /embeddings 服务）+ 空 KB 首次摄取后自动生效；未配置时自动关键词路；
+- 知识库检索：向量路需配置 `hiox.embed`（bge-m3 等 /embeddings 服务）+ 文档摄取后自动镜像进 Milvus；未配置时自动降级 MySQL 关键词路；
 - 集成冒烟测试通过 `test` profile 强制走演示模型，与真实供应商解耦（可离线回归）；
 - ASR 阿里云 provider 为协议骨架，实时 WS 链路待接入；
 - compact 采用"滑窗裁剪"策略，小模型摘要压缩待接。

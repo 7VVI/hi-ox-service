@@ -23,7 +23,7 @@ import java.util.stream.Stream;
  * 启动时全部装载、启动后增量落盘 —— 服务重启不丢会话，会话可跨进程存活。
  *
  * 快照为全量覆盖写（写临时文件 + 原子改名，避免崩溃产生半截文件）；
- * 单实例部署形态与 FileRolloutStore 对齐；多副本生产切换 PgSessionRepository。
+ * 单实例部署形态与 FileRolloutStore 对齐；多副本生产切换 MySqlSessionRepository。
  */
 public final class FileSessionRepository implements SessionRepository {
 
