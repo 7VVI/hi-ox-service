@@ -1,28 +1,49 @@
-<script setup>
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Search as SearchIcon, ChevronLeft, ChevronRight, Eye, X } from 'lucide-vue-next'
-import SearchBox from '../components/SearchBox.vue'
-import { api } from '../api.js'
-import { store } from '../store.js'
-import { showToast } from '../store.js'
+import SearchBox from '@/components/SearchBox.vue'
+import { api } from '@/api'
+import { store } from '@/store'
+import { showToast } from '@/hooks/useToast'
+import type { ConversationRow } from '@/types'
 
 const CONV_PAGE_SIZE = 20
 const page = ref(1)
 const hasMore = ref(false)
 const search = ref('')
-const rows = ref([])
-const total = ref('-')
+const rows = ref<ConversationRow[]>([])
+const total = ref<string | number>('-')
 const loading = ref(false)
 
-const detail = ref(null)          // 会话详情数据
+interface TurnRow {
+  turnseq?: number | string
+  turnSeq?: number | string
+  createdat?: string
+  createdAt?: string
+  userpreview?: string
+  userPreview?: string
+  assistantdigest?: string
+  assistantDigest?: string
+}
+
+interface ConversationDetail {
+  id: string
+  turns: TurnRow[]
+  loadError?: string
+}
+
+const detail = ref<ConversationDetail | null>(null)
+/** 模板安全引用：detail 为 null 时给空数组 */
+const turns = computed<TurnRow[]>(() => detail.value?.turns ?? [])
+const detailError = ref('')
 const detailVisible = ref(false)
 const detailTitle = ref('')
 const detailSub = ref('')
 const detailUser = ref('-')
-const convTab = ref('messages')
+const convTab = ref<'messages' | 'turns' | 'events'>('messages')
 const detailLoading = ref(false)
 const eventsLoadedFor = ref('')
-const events = ref([])
+const events = ref<Array<{ seq: number | string; type: string; payloadJson: string }>>([])
 const eventsError = ref('')
 
 // 事件回放：懒加载（首次切到该 Tab 才拉 rollout）
@@ -33,21 +54,23 @@ watch(convTab, tab => {
   events.value = []
   const cid = detail.value.id
   api('/admin/api/conversations/' + encodeURIComponent(cid) + '/events?limit=200')
-    .then(d => {
+    .then((d: any) => {
       if (detail.value && detail.value.id === cid) {
         eventsLoadedFor.value = cid
-        events.value = (d.events || []).map(ev => ({ seq: ev.seq, type: ev.type, payloadJson: ev.payloadJson }))
+        events.value = (d.events || []).map((ev: any) => ({
+          seq: ev.seq, type: ev.type, payloadJson: ev.payloadJson,
+        }))
       }
     })
-    .catch(e => { eventsError.value = e.message })
+    .catch((e: Error) => { eventsError.value = e.message })
 })
 
-async function load(p = 1) {
+async function load(p = 1): Promise<void> {
   p = Math.max(1, Number(p) || 1)
   loading.value = true
   try {
     const d = await api(`/admin/api/conversations?query=${encodeURIComponent(search.value.trim())}&page=${p}&size=${CONV_PAGE_SIZE}`)
-    let items = d.items || []
+    const items: ConversationRow[] = d.items || []
     // 页码越界保护：空页且非首页 → 回退到最后一页（按 total 计算，total 未知则退一页）
     if (items.length === 0 && p > 1) {
       const totalPages = (d.total != null && d.total >= 0) ? Math.max(1, Math.ceil(d.total / CONV_PAGE_SIZE)) : p - 1
@@ -59,35 +82,45 @@ async function load(p = 1) {
       && (d.total == null || d.total < 0 || page.value * CONV_PAGE_SIZE < d.total)
     total.value = d.total < 0 ? '不可用' : d.total
     rows.value = items
-  } catch (e) { showToast(e.message, 'error') }
+  } catch (e) { showToast((e as Error).message, 'error') }
   finally { loading.value = false }
 }
 
-function resetSearch() {
+function resetSearch(): void {
   search.value = ''
   load(1)
 }
 
-async function openConversation(c) {
+interface ConvRef {
+  id: string
+  title?: string
+  user?: string
+}
+
+async function openConversation(c: ConvRef): Promise<void> {
   detailTitle.value = c.title || '（无标题）'
   detailUser.value = c.user || '-'
   detailSub.value = c.id + ' · 用户 ' + detailUser.value
   detailVisible.value = true
+  detailError.value = ''
   detail.value = { id: c.id, turns: [] }
   convTab.value = 'messages'
   detailLoading.value = true
   try {
     detail.value = await api('/admin/api/conversations/' + encodeURIComponent(c.id))
-  } catch (e) { detail.value = { id: c.id, turns: [], loadError: e.message } }
+  } catch (e) {
+    detailError.value = (e as Error).message
+    detail.value = { id: c.id, turns: [] }
+  }
   detailLoading.value = false
 }
 
-function closeDetail() {
+function closeDetail(): void {
   detailVisible.value = false
   detail.value = null
 }
 
-function onKeydown(e) {
+function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') detailVisible.value = false
 }
 
@@ -177,9 +210,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           <div class="flex-1 overflow-y-auto px-5 py-4">
             <template v-if="detailLoading"><div class="empty-tip">加载中…</div></template>
             <template v-else-if="convTab === 'messages' || convTab === 'turns'">
-              <div v-if="!(detail.turns || []).length" class="empty-tip">该会话暂无持久化轮次</div>
+              <div v-if="!(turns || []).length" class="empty-tip">该会话暂无持久化轮次</div>
               <template v-else-if="convTab === 'messages'">
-                <template v-for="t in detail.turns" :key="t.turnseq ?? t.turnSeq">
+                <template v-for="t in turns" :key="t.turnseq ?? t.turnSeq">
                   <div class="msg-card">
                     <span class="msg-role-tag user">USER</span><span class="msg-time" style="margin-left:10px">TEXT</span>
                     <span class="msg-time" style="float:right">{{ t.createdat || t.createdAt || '' }}</span>
@@ -192,7 +225,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 </template>
               </template>
               <template v-else>
-                <div v-for="t in detail.turns" :key="'turn-' + (t.turnseq ?? t.turnSeq)" class="turn-card">
+                <div v-for="t in turns" :key="'turn-' + (t.turnseq ?? t.turnSeq)" class="turn-card">
                   <div class="turn-head">
                     <span class="font-bold text-[#1677ff]">Turn #{{ t.turnseq ?? t.turnSeq ?? '-' }}</span>
                     <span class="text-[#bfbfbf]">{{ t.createdat || t.createdAt || '' }}</span>
@@ -215,7 +248,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 </div>
               </div>
             </template>
-            <div v-if="detail && detail.loadError" class="empty-tip">加载失败：{{ detail.loadError }}</div>
+            <div v-if="detail && detailError" class="empty-tip">加载失败：{{ detailError }}</div>
           </div>
         </div>
       </div>

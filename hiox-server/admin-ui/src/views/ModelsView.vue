@@ -1,28 +1,77 @@
-<script setup>
-import { onMounted, onUnmounted, ref } from 'vue'
-import { Bot, SquareDashed, Blend, Gauge, HeartCrack, Plus, Pencil, Trash2, Server, Info, Cpu, CircleCheck, CircleX, LoaderCircle } from 'lucide-vue-next'
-import StatCard from '../components/StatCard.vue'
-import { api } from '../api.js'
-import { store } from '../store.js'
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import {
+  Bot, SquareDashed, Blend, Gauge, HeartCrack, Plus, Pencil,
+  Trash2, Server, Info, Cpu, CircleCheck, CircleX, LoaderCircle,
+} from 'lucide-vue-next'
+import StatCard from '@/components/StatCard.vue'
+import { api } from '@/api'
+import { showToast } from '@/hooks/useToast'
+import { store } from '@/store'
 
-const MTYPE = {
-  LLM: ['大语言模型', 'pill-blue', 'bg-blue-50 text-blue-500', Bot],
-  EMBED: ['向量模型', 'pill-violet', 'bg-violet-50 text-violet-500', SquareDashed],
-  RERANK: ['重排模型', 'pill-amber', 'bg-amber-50 text-amber-500', Blend],
+interface ModelRow {
+  id: string
+  configType: 'CHAT' | 'EMBED'
+  name: string
+  baseUrl: string
+  apiKeyMasked?: string
+  apiKeyEnv?: string
+  priority: number
+  contextWindow: number
+  role: string
+  enabled: boolean
+  status?: string
+  latency?: number
+  dims?: number
+  costTier?: string
+  multimodal?: boolean
+  thinkingConfig?: string | Record<string, unknown>
+  thinkingBudget?: number
 }
 
-const rows = ref([])
+const MTYPE: Record<string, [string, string, string, string, string]> = {
+  LLM: ['大语言模型', 'pill-blue', 'bg-blue-50 text-blue-500', 'bot', 'LLM'],
+  Embedding: ['向量模型', 'pill-violet', 'bg-violet-50 text-violet-500', 'vector', 'Embedding'],
+  Rerank: ['重排模型', 'pill-amber', 'bg-amber-50 text-amber-500', 'rerank', 'Rerank'],
+}
+
+const rows = ref<ModelRow[]>([])
 const loading = ref(false)
 
 const modalVisible = ref(false)
 const modalTitle = ref('接入模型')
-const editingId = ref(null)
-const editingType = ref('CHAT')
-const form = ref({})
+const editingId = ref<string | null>(null)
+const editingType = ref<'CHAT' | 'EMBED'>('CHAT')
 const saving = ref(false)
-const testingIds = ref(new Set())
+const form = ref({
+  name: '', baseUrl: '', apiKey: '', apiKeyEnv: '', priority: 100,
+  contextWindow: 32768, role: 'NORMAL', costTier: 'MID', multimodal: false,
+  thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
+})
 
-function openModal(type) {
+const enabledRows = computed(() => rows.value.filter(m => m.enabled))
+const avgLatency = computed(() => {
+  const lat = enabledRows.value.filter(m => m.latency).map(m => m.latency as number)
+  return lat.length ? Math.round(lat.reduce((t, x) => t + x, 0) / lat.length) : 0
+})
+const errorCount = computed(() => rows.value.filter(m => m.status === 'error').length)
+
+async function load(): Promise<void> {
+  loading.value = true
+  try {
+    const [chat, embed] = await Promise.all([
+      api('/admin/api/models/chat'),
+      api('/admin/api/models/embed'),
+    ])
+    rows.value = [
+      ...((chat || []) as ModelRow[]).map(m => ({ ...m, configType: 'CHAT' as const })),
+      ...((embed || []) as ModelRow[]).map(m => ({ ...m, configType: 'EMBED' as const })),
+    ]
+  } catch (e) { showToast(`模型配置加载失败：${(e as Error).message}`, 'error') }
+  finally { loading.value = false }
+}
+
+function openModal(type: 'CHAT' | 'EMBED'): void {
   editingId.value = null
   editingType.value = type
   modalTitle.value = type === 'CHAT' ? '新增对话模型' : '新增向量模型'
@@ -34,13 +83,14 @@ function openModal(type) {
   modalVisible.value = true
 }
 
-function editModal(m) {
+function editModal(m: ModelRow): void {
   editingId.value = m.id
   editingType.value = m.configType
   modalTitle.value = m.configType === 'CHAT' ? '编辑对话模型' : '编辑向量模型'
   let thinking = ''
   try {
-    const cfg = typeof m.thinkingConfig === 'string' && m.thinkingConfig ? JSON.parse(m.thinkingConfig) : (m.thinkingConfig || {})
+    const cfg = typeof m.thinkingConfig === 'string' && m.thinkingConfig
+      ? JSON.parse(m.thinkingConfig) : (m.thinkingConfig || {})
     thinking = Object.keys(cfg).length ? JSON.stringify(cfg) : ''
   } catch (ignore) { /* 配置解析失败按默认 */ }
   form.value = {
@@ -53,13 +103,13 @@ function editModal(m) {
   modalVisible.value = true
 }
 
-async function save() {
+async function save(): Promise<void> {
   const f = form.value
   if (!f.name?.trim() || !f.baseUrl?.trim()) { showToast('模型名称 / Base URL 必填', 'error'); return }
-  let thinking = {}
+  let thinking: Record<string, unknown> = {}
   if (f.thinking?.trim()) {
     try { thinking = JSON.parse(f.thinking) }
-    catch (e) { showToast('思考参数不是合法 JSON：' + e.message, 'error'); return }
+    catch (e) { showToast('思考参数不是合法 JSON：' + (e as Error).message, 'error'); return }
   }
   const body = {
     id: editingId.value || undefined,
@@ -76,76 +126,47 @@ async function save() {
   saving.value = true
   try {
     const path = editingType.value === 'CHAT' ? '/admin/api/models/chat' : '/admin/api/models/embed'
-    const d = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const d = await api(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
     if (!d.ok) throw new Error(d.message || '保存失败')
     showToast(d.message || '已保存并热生效', 'success')
     modalVisible.value = false
     load()
-  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+  } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
   finally { saving.value = false }
 }
 
-async function toggle(m, enabled) {
-  if (enabled && m.enabled === false && m.configType === 'EMBED' && rows.value.filter(x => x.configType === 'EMBED' && x.enabled).length >= 1 && m.enabled) {
-    // 向量模型仅一条生效的提示保留给后端判定，这里不做前端拦截
-  }
+async function toggle(m: ModelRow, enabled: boolean): Promise<void> {
   try {
-    await api(`/admin/api/models/${encodeURIComponent(m.id)}/enabled?enabled=${enabled}`, { method: 'POST' })
-    showToast(enabled ? '已启用并热生效' : '已停用并热生效', 'success')
+    const d = await api(`/admin/api/models/${encodeURIComponent(m.id)}/enabled?enabled=${enabled}`, { method: 'POST' })
+    showToast(d.ok ? (enabled ? '已启用并热生效' : '已停用并热生效') : '操作失败', d.ok ? 'success' : 'error')
     load()
-  } catch (e) { showToast('操作失败：' + e.message, 'error'); load() }
+  } catch (e) { showToast(`操作失败：${(e as Error).message}`, 'error') }
 }
 
-async function remove(m) {
-  if (!confirm('确定移除模型 ' + m.name + ' ？')) return
+async function remove(m: ModelRow): Promise<void> {
+  if (!confirm(`确定移除模型 ${m.name} ？`)) return
   try {
-    await api(`/admin/api/models/${encodeURIComponent(m.id)}`, { method: 'DELETE' })
+    await api('/admin/api/models/' + encodeURIComponent(m.id), { method: 'DELETE' })
     showToast('模型已移除', 'success')
     load()
-  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+  } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
 }
 
-async function load() {
-  loading.value = true
-  try {
-    const [chat, embed] = await Promise.all([
-      api('/admin/api/models/chat'),
-      api('/admin/api/models/embed'),
-    ])
-    rows.value = [
-      ...(chat || []).map(m => ({ ...m, configType: 'CHAT' })),
-      ...(embed || []).map(m => ({ ...m, configType: 'EMBED' })),
-    ]
-  } catch (e) { showToast('模型配置加载失败：' + e.message, 'error') }
-  finally { loading.value = false }
-}
-
-const enabledRows = () => rows.value.filter(m => m.enabled)
-const avgLatency = () => {
-  const lat = enabledRows().filter(m => m.latency).map(m => m.latency)
-  return lat.length ? Math.round(lat.reduce((t, x) => t + x, 0) / lat.length) : 0
-}
-const errorCount = () => rows.value.filter(m => m.status === 'error').length
-
-onMounted(() => {
-  load()
-  // 概览快捷入口：自动打开接入模型弹窗
-  if (store.pendingAction === 'model:new') {
-    store.pendingAction = null
-    openModal('CHAT')
-  }
-})
+onMounted(load)
 </script>
 
 <template>
   <div class="flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 shrink-0">
       <StatCard label="已接入模型" :value="rows.length" :icon="Cpu" bg="bg-indigo-50" fg="text-indigo-600"
-                :trend="enabledRows().length + ' 个启用'" trend-up sub="对话 / 向量" />
-      <StatCard label="平均响应延迟" :value="avgLatency() + ' ms'" :icon="Gauge" bg="bg-sky-50" fg="text-sky-600"
+                :trend="enabledRows.length + ' 个启用'" trend-up sub="对话 / 向量" />
+      <StatCard label="平均响应延迟" :value="avgLatency + ' ms'" :icon="Gauge" bg="bg-sky-50" fg="text-sky-600"
                 trend="-12ms" :trend-up="false" sub="基于在线模型" />
-      <StatCard label="连接异常" :value="errorCount()" :icon="HeartCrack" bg="bg-red-50" fg="text-red-500"
-                :trend="errorCount() ? '需处理' : '正常'" :trend-up="!errorCount()" sub="检查密钥与端点" />
+      <StatCard label="连接异常" :value="errorCount" :icon="HeartCrack" bg="bg-red-50" fg="text-red-500"
+                :trend="errorCount ? '需处理' : '正常'" :trend-up="!errorCount" sub="检查密钥与端点" />
     </div>
 
     <div class="card-r flex-1 flex flex-col overflow-hidden">
@@ -182,7 +203,7 @@ onMounted(() => {
                   <span v-if="m.enabled" class="pill pill-green inline-flex items-center gap-1"><CircleCheck class="w-3 h-3" />启用</span>
                   <span v-else class="pill pill-slate">停用</span>
                 </td>
-                <td><label class="sw"><input type="checkbox" :checked="m.enabled" @change="toggle(m, $event.target.checked)"><i></i></label></td>
+                <td><label class="sw"><input type="checkbox" :checked="m.enabled" @change="toggle(m, ($event.target as HTMLInputElement).checked)"><i></i></label></td>
                 <td>
                   <div class="flex items-center gap-1.5">
                     <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="editModal(m)"><Pencil class="w-3 h-3" /> 编辑</button>

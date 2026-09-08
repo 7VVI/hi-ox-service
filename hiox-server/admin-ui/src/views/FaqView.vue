@@ -1,60 +1,72 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { Search as SearchIcon, RefreshCw, FileUp, Plus, Pencil, Trash2, AlertTriangle, X, ChevronLeft, ChevronRight } from 'lucide-vue-next'
-import SearchBox from '../components/SearchBox.vue'
-import { api, uploadXhr } from '../api.js'
-import { store, addUploadCard } from '../store.js'
+import SearchBox from '@/components/SearchBox.vue'
+import { api, uploadXhr } from '@/api'
+import { store } from '@/store'
+import { addUploadCard } from '@/hooks/useUploadCards'
+import { showToast } from '@/hooks/useToast'
+import type { FaqRow } from '@/types'
 
-const LINE_COLOR = { RTK: 'so-tag--blue', MARINE: 'so-tag--cyan', THREE_D: 'so-tag--purple', TOTAL_STATION: 'so-tag--orange' }
+const LINE_COLOR: Record<string, string> = { RTK: 'so-tag--blue', MARINE: 'so-tag--cyan', THREE_D: 'so-tag--purple', TOTAL_STATION: 'so-tag--orange' }
 
 const search = ref('')
 /** 当前页可见行 */
-const rows = ref([])
+const rows = ref<FaqRow[]>([])
 /** 一次取回的全量（后端按 query 过滤，最多 500）——本地分页 */
-const allRows = ref([])
-const total = ref('-')
+const allRows = ref<FaqRow[]>([])
+const total = ref<number>(0)
 const page = ref(1)
 const PAGE_SIZE = 8
-const totalPages = computed(() => Math.max(1, Math.ceil((Number(total.value) || 0) / PAGE_SIZE)))
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
 const unavailable = ref(false)
 const loading = ref(false)
 
 const modalVisible = ref(false)
 const modalTitle = ref('新建问答')
 const form = ref({ question: '', answer: '', category: '', productLine: 'RTK' })
-let editing = null // { question } 定位旧条目
+let editing: string | null = null // 旧条目 question，定位更新
 
-async function load(resetPage = true) {
+function applyPage(): void {
+  rows.value = allRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
+}
+
+async function load(resetPage = true): Promise<void> {
   loading.value = true
   try {
     const d = await api('/admin/api/faq?query=' + encodeURIComponent(search.value.trim()) + '&limit=500')
     unavailable.value = d.available === false
-    total.value = d.total ?? 0
+    total.value = Number(d.total ?? 0)
     allRows.value = d.items || []
     if (resetPage) page.value = 1
-    else page.value = Math.min(page.value, totalPages.value)
-    rows.value = allRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE)
-  } catch (e) { showToast(e.message, 'error') }
+    page.value = Math.min(page.value, totalPages.value)
+    applyPage()
+  } catch (e) { showToast((e as Error).message, 'error') }
   finally { loading.value = false }
 }
 
-function prevPage() { if (page.value > 1) { page.value--; rows.value = allRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE) } }
-function nextPage() { if (page.value < totalPages.value) { page.value++; rows.value = allRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE) } }
+function prevPage(): void {
+  if (page.value > 1) { page.value--; applyPage() }
+}
 
-function resetSearch() {
+function nextPage(): void {
+  if (page.value < totalPages.value) { page.value++; applyPage() }
+}
+
+function resetSearch(): void {
   search.value = ''
   load()
 }
 
-function openModal() {
+function openModal(): void {
   editing = null
   modalTitle.value = '新建问答'
   form.value = { question: '', answer: '', category: '', productLine: 'RTK' }
   modalVisible.value = true
 }
 
-function editModal(f) {
-  editing = { question: f.question }
+function editModal(f: FaqRow): void {
+  editing = f.question
   modalTitle.value = '编辑问答'
   form.value = {
     question: f.question || '', answer: f.answer || '',
@@ -63,7 +75,7 @@ function editModal(f) {
   modalVisible.value = true
 }
 
-async function save() {
+async function save(): Promise<void> {
   const body = {
     question: form.value.question.trim(),
     answer: form.value.answer.trim(),
@@ -79,10 +91,10 @@ async function save() {
     showToast('已保存', 'success')
     modalVisible.value = false
     load()
-  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+  } catch (e) { showToast('保存失败：' + (e as Error).message, 'error') }
 }
 
-async function remove(f) {
+async function remove(f: FaqRow): Promise<void> {
   if (!confirm('确认删除该问答？\n' + f.question)) return
   try {
     await api('/admin/api/faq/delete', {
@@ -91,13 +103,15 @@ async function remove(f) {
     })
     showToast('已删除', 'success')
     load()
-  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+  } catch (e) { showToast('删除失败：' + (e as Error).message, 'error') }
 }
 
-const importInput = ref(null)
-async function importFile(e) {
-  const file = e.target?.files?.[0]
-  e.target.value = ''
+const importInput = ref<HTMLInputElement | null>(null)
+
+async function importFile(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
   const card = addUploadCard(file)
   try {
@@ -110,7 +124,7 @@ async function importFile(e) {
     card.done(payload.imported, `导入完成 · ${payload.imported} 条问答`)
     showToast(`「${file.name}」导入成功，共 ${payload.imported} 条问答`, 'success')
     load()
-  } catch (e) { card.fail(e.message) }
+  } catch (e) { card.fail((e as Error).message) }
 }
 
 onMounted(() => {
@@ -153,7 +167,7 @@ onMounted(() => {
               <tr v-for="f in rows" :key="f.question">
                 <td class="font-medium">{{ f.question }}</td>
                 <td class="text-[#595959]"><div class="max-w-[420px] line-clamp-2">{{ f.answer }}</div></td>
-                <td><span class="so-tag" :class="LINE_COLOR[f.productline || f.productLine] || 'so-tag--info'">{{ f.productline || f.productLine || '-' }}</span></td>
+                <td><span class="so-tag" :class="LINE_COLOR[f.productline || f.productLine || ''] || 'so-tag--info'">{{ f.productline || f.productLine || '-' }}</span></td>
                 <td>{{ f.category || '-' }}</td>
                 <td><span class="so-tag" :class="(f.source || '') === 'manual' ? 'so-tag--success' : 'so-tag--info'">{{ f.source || '-' }}</span></td>
                 <td>

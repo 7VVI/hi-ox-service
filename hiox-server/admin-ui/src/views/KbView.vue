@@ -1,66 +1,59 @@
-<script setup>
+<script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import {
   BookMarked, Fingerprint, Ellipsis, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
   Folder, FileText, Shuffle, Layers, ArrowLeft, Settings2, CloudUpload,
-  Eye, Calendar,
+  Eye, Calendar, Pencil, X,
 } from 'lucide-vue-next'
-import SearchBox from '../components/SearchBox.vue'
-import { api, uploadXhr } from '../api.js'
-import { store, addUploadCard, showToast, on } from '../store.js'
-import { SQL_KEY, SLICE_NAMES, esc, fmtSize, fileNameOf, docStatusOf } from '../utils.js'
+import SearchBox from '@/components/SearchBox.vue'
+import { api, uploadXhr } from '@/api'
+import { store, onAction } from '@/store'
+import type { KbLibraryRow } from '@/store'
+import { addUploadCard } from '@/hooks/useUploadCards'
+import { showToast } from '@/hooks/useToast'
+import { sqlKey, fileNameOf, fmtSize, docStatusOf } from '@/utils/format'
+import { SLICE_NAMES } from '@/utils/constants'
+import { KB_ACCENTS as ACCENTS } from '@/utils/constants'
+import type { KbDoc, KbSearchHit } from '@/types/admin'
 
-const ACCENTS = [
-  { bar: '#3b82f6', iconBg: '#eff6ff', iconFg: '#3b82f6', ico: '#60a5fa' },
-  { bar: '#8b5cf6', iconBg: '#f5f3ff', iconFg: '#8b5cf6', ico: '#a78bfa' },
-  { bar: '#10b981', iconBg: '#ecfdf5', iconFg: '#10b981', ico: '#34d399' },
-  { bar: '#f59e0b', iconBg: '#fffbeb', iconFg: '#f59e0b', ico: '#fbbf24' },
-]
+type KbLib = KbLibraryRow
 
 /* ===================== 库列表 ===================== */
 const search = ref('')
 const viewMode = ref(localStorage.getItem('kb_view') || 'card')
 const heroTotal = ref(0)
 const heroChunks = ref(0)
-const cards = ref([])
-const listRows = ref([])
+const cards = ref<KbLib[]>([])
 const listLoading = ref(false)
 
-const filtered = () => {
+function filtered(): KbLib[] {
   const q = search.value.trim().toLowerCase()
   return store.kbLibCache.filter(l =>
     !q || (l.name || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q))
 }
 
-async function loadLibraries() {
+async function loadLibraries(): Promise<void> {
   listLoading.value = true
   try {
     const d = await api('/admin/api/kb/libraries')
-    store.kbLibCache = (Array.isArray(d) ? d : (d.items || [])).map(SQL_KEY)
-  } catch (e) { showToast('知识库列表加载失败：' + e.message, 'error') }
+    store.kbLibCache = (Array.isArray(d) ? d : (d.items || [])).map(sqlKey) as KbLibraryRow[]
+  } catch (e) { showToast(`知识库列表加载失败：${(e as Error).message}`, 'error') }
   finally { listLoading.value = false }
-  // hero 总数（全量）
   heroTotal.value = store.kbLibCache.length
   heroChunks.value = store.kbLibCache.reduce((t, l) => t + (l.chunkCount ?? 0), 0)
 }
 
 /* ===================== 库详情 ===================== */
 const detailVisible = ref(false)
-const docs = ref([])
+const docs = ref<KbDoc[]>([])
 const docTotal = ref(0)
 const chunkTotal = ref(0)
-const detailLib = ref({})
-const docTab = ref('docs')
+const detailLib = ref<KbLib>({ libraryId: '', name: '', description: '', embedModel: '', sliceMode: 'AUTO', sliceConfig: '', createdAt: '', docCount: 0, chunkCount: 0 })
+const docTab = ref<'docs' | 'set' | 'test'>('docs')
 
-const uploadInput = ref(null)
-const sliceModalVisible = ref(false)
-const sliceForm = ref({ docId: '', title: '', mode: 'AUTO', sep: '\\n', min: 1, max: 500, overlap: 50 })
-const previewVisible = ref(false)
-const previewTitle = ref('')
-const previewBody = ref('')
-const previewDownloadUrl = ref('')
+const uploadInput = ref<HTMLInputElement | null>(null)
 
-function openKb(lib) {
+function openKb(lib: KbLib): void {
   store.currentKbLibId = lib.libraryId
   detailLib.value = lib
   detailVisible.value = true
@@ -68,27 +61,30 @@ function openKb(lib) {
   loadDocs(lib.libraryId)
 }
 
-function backToList() {
+function backToList(): void {
   detailVisible.value = false
   store.currentKbLibId = null
   loadLibraries()
 }
 
-async function loadDocs(libraryId) {
-  try {
+async function loadDocs(libraryId: string | null): Promise<void> {
+    if (!libraryId) return
+    try {
     const d = await api('/admin/api/kb/libraries/' + encodeURIComponent(libraryId) + '/documents')
-    docs.value = (d.documents || []).map(SQL_KEY)
+    docs.value = (d.documents || []).map(sqlKey) as KbDoc[]
     docTotal.value = docs.value.length
     chunkTotal.value = docs.value.reduce((s, k) => s + (Number(k.chunks) || 0), 0)
-    if (d.library) detailLib.value = SQL_KEY(d.library)
-  } catch (e) { showToast('库内文档加载失败：' + e.message, 'error') }
+    if (d.library) detailLib.value = sqlKey(d.library) as KbLib
+  } catch (e) { showToast(`库内文档加载失败：${(e as Error).message}`, 'error') }
 }
 
-/* ---------- 上传（异步任务化：上传即建任务，Worker 后台切片向量化） ---------- */
-let refreshTimer = null
-async function onUpload(e) {
-  const files = [...(e.target?.files || [])]
-  e.target.value = ''
+/* ---------- 上传（异步任务化） ---------- */
+let refreshTimer: ReturnType<typeof setTimeout> | null = null
+
+async function onUpload(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const files = [...(input.files || [])]
+  input.value = ''
   if (!files.length) return
   for (const file of files) {
     const fd = new FormData()
@@ -97,76 +93,66 @@ async function onUpload(e) {
     const card = addUploadCard(file)
     try {
       const r = await uploadXhr('/admin/kb/documents', fd, p => card.progress(p))
-      const d = r.data || r // Result 信封解包
+      const d = r.data || r
       card.done(d.chunks)
-    } catch (e) { card.fail(e.message) }
+    } catch (err) { card.fail((err as Error).message) }
   }
   await loadDocs(store.currentKbLibId)
   scheduleRefresh()
 }
 
-/** 有任务未落定 → 3 秒后自动刷新，直至全部 READY/FAILED */
-function scheduleRefresh() {
-  clearTimeout(refreshTimer)
+function scheduleRefresh(): void {
+  if (refreshTimer) clearTimeout(refreshTimer)
   const busy = docs.value.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
     || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3))
   if (busy) refreshTimer = setTimeout(() => { if (detailVisible.value) loadDocs(store.currentKbLibId) }, 3000)
 }
 
 /* ---------- 文档预览 ---------- */
+const previewType = ref<'image' | 'pdf' | 'text'>('text')
 const previewLoading = ref(false)
+const previewVisible = ref(false)
+const previewTitle = ref('')
 const previewError = ref('')
-const previewType = ref('')
-let previewObjectUrl = null
-let previewText = ref('')
+const previewText = ref('')
 
-async function previewDoc(k) {
+async function previewDoc(k: KbDoc): Promise<void> {
   const name = fileNameOf(k) || k.docId
   previewTitle.value = name
-  previewType.value = (name.split('.').pop() || '').toLowerCase()
+  previewType.value = 'text'
+  previewError.value = ''
   previewVisible.value = true
   previewLoading.value = true
-  previewError.value = ''
-  previewObjectUrl = null
-  previewText.value = ''
   try {
     const res = await fetch('/admin/api/kb/documents/' + encodeURIComponent(k.docId) + '/file', { cache: 'no-store' })
-    if (!res.ok) throw new Error('原文件未归档（HTTP ' + res.status + '）')
+    if (!res.ok) throw new Error(`原文件未归档（HTTP ${res.status}）`)
     const buf = await res.arrayBuffer()
-    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(previewType.value)) {
-      previewObjectUrl = URL.createObjectURL(new Blob([buf]))
-      previewType.value = 'image'
-    } else if (previewType.value === 'pdf') {
-      previewObjectUrl = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }))
-      previewType.value = 'pdf'
-    } else if (['txt', 'md', 'csv', 'log', 'json', 'xml', 'yml', 'yaml'].includes(previewType.value)) {
-      previewText.value = new TextDecoder('utf-8').decode(buf)
-      previewType.value = 'text'
-    } else {
-      throw new Error('该格式（.' + previewType.value + '）暂不支持在线预览，请下载原文件查看')
-    }
+    previewText.value = new TextDecoder('utf-8').decode(buf)
   } catch (e) {
-    previewError.value = e.message
+    previewError.value = (e as Error).message
   } finally {
     previewLoading.value = false
   }
 }
 
-function closePreview() {
-  if (previewObjectUrl) { URL.revokeObjectURL(previewObjectUrl); previewObjectUrl = null }
+function closePreview(): void {
   previewVisible.value = false
+  previewError.value = ''
+  previewText.value = ''
 }
 
 /* ---------- 删除 / 切片设置 / 库设置 ---------- */
+const sliceModalVisible = ref(false)
 const sliceModalDocId = ref('')
+const sliceForm = ref({ docId: '', title: '', mode: 'AUTO', sep: '\\n', min: 1, max: 500, overlap: 50 })
 
-function openSliceModal(docId, title, mode) {
+function openSliceModal(docId: string, title: string, mode: string): void {
   sliceModalDocId.value = docId
   sliceForm.value = { docId, title: title || docId, mode, sep: '\\n', min: 1, max: 500, overlap: 50 }
   sliceModalVisible.value = true
 }
 
-async function saveSlice() {
+async function saveSlice(): Promise<void> {
   const isCustom = sliceForm.value.mode === 'CUSTOM'
   try {
     await api('/admin/api/kb/documents/' + encodeURIComponent(sliceModalDocId.value) + '/slice', {
@@ -185,31 +171,36 @@ async function saveSlice() {
     showToast('切片策略已保存（重新上传该文档后按新策略切片）', 'success')
     sliceModalVisible.value = false
     loadDocs(store.currentKbLibId)
-  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+  } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
 }
 
-async function deleteDoc(k) {
-  if (!confirm('确认删除文档「' + (k.title || k.docId) + '」？其 ' + (k.chunks ?? 0) + ' 个切片将一并移除。')) return
+async function deleteDoc(k: KbDoc): Promise<void> {
+  if (!confirm(`确认删除文档「${k.title || k.docId}」？其 ${k.chunks ?? 0} 个切片将一并移除。`)) return
   try {
     await api('/admin/kb/documents/' + encodeURIComponent(k.docId), { method: 'DELETE' })
     showToast('文档已删除', 'success')
     loadDocs(store.currentKbLibId)
-  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+  } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
 }
 
-async function deleteLib(l) {
-  if (!confirm('确认删除知识库「' + l.name + '」？库内文档将解挂（不删除文档本身）。')) return
+async function deleteLib(l: KbLib): Promise<void> {
+  if (!confirm(`确认删除知识库「${l.name}」？库内文档将解挂（不删除文档本身）。`)) return
   try {
     await api('/admin/api/kb/libraries/' + encodeURIComponent(l.libraryId), { method: 'DELETE' })
     showToast('知识库已删除', 'success')
     loadLibraries()
-  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+  } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
 }
 
+/* ---------- 库新建/设置弹窗 ---------- */
 const libModalVisible = ref(false)
-const libForm = ref({ libraryId: null, name: '', description: '', embedModel: '', sliceMode: 'AUTO', sep: '\\n', overlap: 50, min: 1, max: 500 })
+const libForm = ref({
+  libraryId: null as string | null,
+  name: '', description: '', embedModel: '', sliceMode: 'AUTO',
+  sep: '\\n', overlap: 50, min: 1, max: 500,
+})
 
-function openLibModal(lib) {
+function openLibModal(lib?: KbLib): void {
   libForm.value = {
     libraryId: lib?.libraryId ?? null,
     name: lib?.name || '', description: lib?.description || '',
@@ -217,76 +208,85 @@ function openLibModal(lib) {
     sep: '\\n', overlap: 50, min: 1, max: 500,
   }
   try {
-    const cfg = typeof lib?.sliceConfig === 'string' ? JSON.parse(lib.sliceConfig) : (lib?.sliceConfig || {})
+    const cfg = typeof lib?.sliceConfig === 'string' && lib.sliceConfig
+      ? JSON.parse(lib.sliceConfig) : {}
     if (cfg.separator) libForm.value.sep = cfg.separator
-    if (cfg.overlap != null) libForm.value.overlap = cfg.overlap
-    if (cfg.min != null) libForm.value.min = cfg.min
-    if (cfg.max != null) libForm.value.max = cfg.max
+    if (cfg.overlap != null) libForm.value.overlap = Number(cfg.overlap)
+    if (cfg.min != null) libForm.value.min = Number(cfg.min)
+    if (cfg.max != null) libForm.value.max = Number(cfg.max)
   } catch (ignore) { /* 配置解析失败按默认 */ }
   libModalVisible.value = true
 }
 
-async function saveLib() {
+async function saveLib(): Promise<void> {
   const name = libForm.value.name.trim()
   if (!name) { showToast('知识库名称必填', 'error'); return }
   const isCustom = libForm.value.sliceMode === 'CUSTOM'
-  const body = {
-    libraryId: libForm.value.libraryId || undefined,
-    name,
-    description: libForm.value.description.trim(),
-    embedModel: libForm.value.embedModel,
-    sliceMode: libForm.value.sliceMode,
-    sliceConfig: isCustom ? {
-      separator: libForm.value.sep || '\\n',
-      min: Number(libForm.value.min) || 1,
-      max: Number(libForm.value.max) || 500,
-      overlap: Number(libForm.value.overlap) || 0,
-    } : {},
-  }
   try {
     await api('/admin/api/kb/libraries', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        libraryId: libForm.value.libraryId || undefined,
+        name,
+        description: libForm.value.description.trim(),
+        embedModel: libForm.value.embedModel,
+        sliceMode: libForm.value.sliceMode,
+        sliceConfig: isCustom ? {
+          separator: libForm.value.sep || '\\n',
+          min: Number(libForm.value.min) || 1,
+          max: Number(libForm.value.max) || 500,
+          overlap: Number(libForm.value.overlap) || 0,
+        } : {},
+      }),
     })
     showToast(libForm.value.libraryId ? '设置已保存' : '知识库已创建', 'success')
     libModalVisible.value = false
     if (detailVisible.value && store.currentKbLibId) loadDocs(store.currentKbLibId)
     else loadLibraries()
-  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+  } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
 }
 
 /* ---------- 检索测试 ---------- */
 const testQ = ref('')
 const testLoading = ref(false)
-const testResults = ref([])
+const testResults = ref<Array<{ docId: string; title: string; snippet: string; score: number }>>([])
 const testRan = ref(false)
 
-async function runTest() {
+async function runTest(): Promise<void> {
   if (!testQ.value.trim()) { showToast('请输入检索问题', 'warn'); return }
   testLoading.value = true
   try {
     const d = await api('/admin/api/kb/search?q=' + encodeURIComponent(testQ.value.trim()) + '&topK=12')
     const docIds = new Set(docs.value.map(k => k.docId))
     testResults.value = (d || [])
-      .filter(r => !r.docId || docIds.size === 0 || docIds.has(r.docId))
+      .filter((r: any) => !r.docId || docIds.size === 0 || docIds.has(r.docId))
       .slice(0, 5)
     testRan.value = true
-  } catch (e) { showToast('检索失败：' + e.message, 'error'); testRan.value = true }
+  } catch (e) { showToast(`检索失败：${(e as Error).message}`, 'error'); testRan.value = true }
+  finally { testLoading.value = false }
 }
 
 /* ---------- 生命周期 ---------- */
+function triggerUpload(): void {
+  if (detailVisible.value) nextTick(() => uploadInput.value?.click())
+  else showToast('请先打开一个知识库再上传', 'warn')
+}
+
+function onKbUpload(): void {
+  triggerUpload()
+}
+
 onMounted(() => {
   loadLibraries()
-  // 概览快捷入口：跳转知识中心并触发上传
   if (store.pendingAction === 'kb:upload') {
     store.pendingAction = null
-    nextTick(() => uploadInput.value?.click())
+    triggerUpload()
   }
-  // 总线：其它视图触发上传（仅库详情态有效）
-  on('kb:upload', () => {
-    if (detailVisible.value) nextTick(() => uploadInput.value?.click())
-    else showToast('请先打开一个知识库再上传', 'warn')
-  })
+  onAction('kb:upload', onKbUpload)
+})
+
+onUnmounted(() => {
+  if (refreshTimer) clearTimeout(refreshTimer)
 })
 </script>
 

@@ -1,23 +1,23 @@
-<script setup>
-import { TrendingUp, TrendingDown } from 'lucide-vue-next'
+<script setup lang="ts">
+import { TrendingDown, TrendingUp } from 'lucide-vue-next'
 
-defineProps({
-  label: String,
-  value: [String, Number],
-  icon: Object,
-  bg: String,
-  fg: String,
-  trend: String,
-  trendUp: Boolean,
-  sub: String,
-})
+defineProps<{
+  label: string
+  value: string | number
+  icon: object
+  bg: string
+  fg: string
+  trend?: string
+  trendUp?: boolean
+  sub?: string
+}>()
 </script>
 
 <template>
   <div class="card-r p-5 anim-up">
     <div class="flex items-start justify-between">
       <div>
-        <p class="text-[12px] text-slate-400">{{ label }}</p>
+        <p class="text-xs text-slate-400">{{ label }}</p>
         <p class="text-[26px] font-bold text-slate-800 mt-2 leading-none">{{ value }}</p>
       </div>
       <div class="w-11 h-11 rounded-xl flex items-center justify-center" :class="[bg, fg]">

@@ -1,0 +1,49 @@
+import { reactive } from 'vue'
+
+/** 管理后台视图标识。 */
+export type AdminView = 'overview' | 'conversations' | 'faq' | 'kb' | 'models'
+
+export const VIEW_NAMES: Record<AdminView, string> = {
+  overview: '数据概览',
+  conversations: '对话审计',
+  faq: '问答管理',
+  kb: '知识中心',
+  models: '模型管理',
+}
+
+/** 共享状态：当前视图 / 知识库缓存 / 跨视图动作。 */
+export const store = reactive({
+  view: 'overview' as AdminView,
+  kbLibCache: [] as KbLibraryRow[],
+  currentKbLibId: null as string | null,
+  /** 概览快捷入口的待执行动作（如 kb:upload、faq:new、model:new）。 */
+  pendingAction: null as string | null,
+  /** 概览「最近会话动态」→ 对话审计：请求打开某会话详情。 */
+  convRequest: null as { id: string; title: string; user: string } | null,
+})
+
+export interface KbLibraryRow {
+  libraryId: string
+  name: string
+  description: string
+  embedModel: string
+  sliceMode: string
+  sliceConfig: string
+  createdAt: string
+  docCount: number
+  chunkCount: number
+}
+
+const listeners: Record<string, Array<(payload?: any) => void>> = {}
+
+/** 跨视图动作总线；返回取消函数。 */
+export function onAction(event: string, fn: (payload?: any) => void): () => void {
+  ;(listeners[event] = listeners[event] || []).push(fn)
+  return () => {
+    listeners[event] = (listeners[event] || []).filter(f => f !== fn)
+  }
+}
+
+export function emitAction(event: string, payload?: any): void {
+  ;(listeners[event] || []).forEach(fn => fn(payload))
+}
