@@ -1,5 +1,7 @@
 package com.hiox.server.service.console.impl;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.hiox.agent.rollout.RolloutStore;
 import com.hiox.common.Json;
 import com.hiox.common.response.PageResult;
@@ -42,10 +44,10 @@ public class ConsoleConversationServiceImpl implements ConsoleConversationServic
         String sd = dateOrNull(startDate);
         String ed = dateOrNull(endDate);
         try {
-            long total = consoleQuery.countConversations(q, sd, ed);
-            List<ConversationRowVO> rows = consoleQuery.selectConversationPage(
-                    q, sd, ed, safeSize, (long) (safePage - 1) * safeSize);
-            return PageResult.of(total, rows);
+            // 分页（count + LIMIT）由 MyBatis-Plus 分页插件物理执行
+            Page<ConversationRowVO> p = new Page<>(safePage, safeSize);
+            IPage<ConversationRowVO> result = consoleQuery.selectConversationPage(p, q, sd, ed);
+            return PageResult.of(result.getTotal(), result.getRecords());
         } catch (Exception dbDown) {
             log.warn("[console] 会话分页查询失败: {}", dbDown.toString());
             return PageResult.of(-1, List.of());

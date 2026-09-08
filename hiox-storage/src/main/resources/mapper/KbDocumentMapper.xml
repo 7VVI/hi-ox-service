@@ -25,4 +25,42 @@
           retry_count = 0,
           last_error  = ''
     </insert>
+
+    <select id="selectById" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        SELECT * FROM kb_document WHERE doc_id = #{docId}
+    </select>
+
+    <select id="selectTitleById" resultType="string">
+        SELECT title FROM kb_document WHERE doc_id = #{docId}
+    </select>
+
+    <!-- 按内容摘要查文档（sha256 去重：同内容重传复用 docId 覆盖） -->
+    <select id="selectBySha256" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        SELECT * FROM kb_document WHERE sha256 = #{sha256} LIMIT 1
+    </select>
+
+    <!-- 归档元数据回写（原文件 OSS 键 + MIME，后台在线预览用） -->
+    <update id="updateArchiveMeta">
+        UPDATE kb_document SET mime = #{mime}, oss_key = #{ossKey} WHERE doc_id = #{docId}
+    </update>
+
+    <!-- 待处理任务：PENDING（含等待自动重试的行，retry_count &lt; 上限由服务层判断） -->
+    <select id="selectProcessable" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        SELECT * FROM kb_document WHERE status = 'PENDING' ORDER BY ingested_at LIMIT 5
+    </select>
+
+    <!-- 启动恢复：上次进程中断遗留的 PROCESSING 行放回队列 -->
+    <update id="resetProcessingToPending">
+        UPDATE kb_document SET status = 'PENDING' WHERE status = 'PROCESSING'
+    </update>
+
+    <!-- 任务态流转：PENDING→PROCESSING→READY/FAILED(PENDING 重试) -->
+    <update id="updateTaskState">
+        UPDATE kb_document SET status = #{status}, retry_count = #{retryCount},
+               last_error = #{lastError}, chunk_count = #{chunkCount} WHERE doc_id = #{docId}
+    </update>
+
+    <delete id="deleteByDocId">
+        DELETE FROM kb_document WHERE doc_id = #{docId}
+    </delete>
 </mapper>

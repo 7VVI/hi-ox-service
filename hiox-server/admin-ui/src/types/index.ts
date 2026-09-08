@@ -26,8 +26,9 @@ export interface KbDocument {
   ingestedAt: string
 }
 
-/** FAQ 行（Milvus 条目）。 */
+/** FAQ 行（Milvus 条目，id 为 Milvus 自增主键）。 */
 export interface FaqRow {
+  id: number
   question: string
   answer: string
   source: string

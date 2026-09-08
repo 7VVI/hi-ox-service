@@ -27,8 +27,7 @@ const loading = ref(false)
 
 const modalVisible = ref(false)
 const modalTitle = ref('新建问答')
-const form = ref({ question: '', answer: '', category: '', productLine: 'RTK' })
-let editing: string | null = null // 旧条目 question，定位更新
+const form = ref({ id: null as number | null, question: '', answer: '', category: '', productLine: 'RTK' })
 
 function applyPage(): void {
   rows.value = allRows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
@@ -62,16 +61,15 @@ function resetSearch(): void {
 }
 
 function openModal(): void {
-  editing = null
   modalTitle.value = '新建问答'
-  form.value = { question: '', answer: '', category: '', productLine: 'RTK' }
+  form.value = { id: null, question: '', answer: '', category: '', productLine: 'RTK' }
   modalVisible.value = true
 }
 
 function editModal(f: FaqRow): void {
-  editing = f.question
   modalTitle.value = '编辑问答'
   form.value = {
+    id: f.id,
     question: f.question || '', answer: f.answer || '',
     category: f.category || '', productLine: f.productline || f.productLine || 'RTK',
   }
@@ -82,6 +80,7 @@ const saving = ref(false)
 
 async function save(): Promise<void> {
   const body = {
+    id: form.value.id,
     question: form.value.question.trim(),
     answer: form.value.answer.trim(),
     productLine: form.value.productLine,
@@ -106,7 +105,7 @@ async function remove(f: FaqRow): Promise<void> {
     try {
       await api('/admin/api/faq/delete', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: f.source || '', question: f.question }),
+        body: JSON.stringify({ id: f.id }),
       })
       showToast('已删除', 'success')
       load()
@@ -191,10 +190,10 @@ onMounted(() => {
         <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th class="cell-left" style="width:30%">问题</th><th class="cell-left" style="width:34%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
+              <th class="cell-left" style="width:30%">问题</th><th class="cell-left" style="width:32%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
             </tr></thead>
             <tbody>
-              <tr v-for="f in rows" :key="f.question">
+              <tr v-for="f in rows" :key="f.id">
                 <td class="cell-left font-medium">{{ f.question }}</td>
                 <td class="cell-left text-[#595959]"><div class="max-w-[420px] line-clamp-2">{{ f.answer }}</div></td>
                 <td><span class="so-tag" :class="LINE_COLOR[f.productline || f.productLine || ''] || 'so-tag--info'">{{ f.productline || f.productLine || '-' }}</span></td>

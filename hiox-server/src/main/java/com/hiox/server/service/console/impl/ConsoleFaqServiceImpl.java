@@ -41,7 +41,7 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
             expr = "question like \"" + like + "\" or answer like \"" + like + "\"";
         }
         List<FaqRowVO> rows = faqStore.listEntries(expr, Math.min(Math.max(limit, 1), 500)).stream()
-                .map(r -> new FaqRowVO(r.question(), r.answer(), r.source(),
+                .map(r -> new FaqRowVO(r.id(), r.question(), r.answer(), r.source(),
                         r.category(), r.productLine(), r.problemType()))
                 .toList();
         return new FaqListVO(true, faqStore.count(), rows);
@@ -64,9 +64,14 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
             entry.setSource("manual");
             // 与 ingestFile 路径一致：补齐 models/keywords/problemType 等非空字段
             com.hiox.rag.faq.FaqFieldExtractor.enrich(entry);
+            // 编辑：按旧自增 id 删旧条目；新增：按 source+question 兜底去重
             // Milvus 过滤表达式字符串字面量须用单引号（双引号会空匹配且不报错），单引号转义为两个
-            faqStore.deleteByExpr("source == 'manual' and question == '"
-                    + escSingle(question) + "'");
+            if (req.id() != null && req.id() > 0) {
+                faqStore.deleteByExpr("id == " + req.id());
+            } else {
+                faqStore.deleteByExpr("source == 'manual' and question == '"
+                        + escSingle(question) + "'");
+            }
             faqStore.insertEntry(entry);
         } catch (ConsoleException e) {
             throw e;
@@ -79,13 +84,10 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
 
     @Override
     public void delete(FaqDeleteReqVO req) {
-        String source = nz(req.source());
-        String question = nz(req.question());
-        if (source.isEmpty() || question.isEmpty()) {
-            throw new ConsoleException("source/question 必填");
+        if (req.id() <= 0) {
+            throw new ConsoleException("id 必填");
         }
-        faqStore.deleteByExpr("source == '" + escSingle(source)
-                + "' and question == '" + escSingle(question) + "'");
+        faqStore.deleteByExpr("id == " + req.id());
     }
 
     /** Milvus 过滤表达式字符串字面量用单引号包裹，值内单引号双写转义。 */

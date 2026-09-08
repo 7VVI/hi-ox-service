@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.ProductMapper">
+
+    <select id="selectOnSaleBySku" resultType="com.hiox.storage.mysql.entity.ProductEntity">
+        SELECT sku, name, category, specs AS specs, image_url, detail_url, status
+        FROM catalog_product WHERE sku = #{sku} AND status = 'ONSALE'
+    </select>
+
+    <select id="searchOnSale" resultType="com.hiox.storage.mysql.entity.ProductEntity">
+        SELECT sku, name, category, specs AS specs, image_url, detail_url, status
+        FROM catalog_product
+        WHERE status = 'ONSALE'
+          AND (#{keyword} = '' OR name LIKE CONCAT('%', #{keyword}, '%')
+               OR category LIKE CONCAT('%', #{keyword}, '%')
+               OR specs LIKE CONCAT('%', #{keyword}, '%')
+               OR sku LIKE CONCAT('%', #{keyword}, '%'))
+        ORDER BY sku
+        LIMIT #{limit}
+    </select>
+
+    <!-- 首启播种演示 SKU（幂等；保留运营侧改动） -->
+    <insert id="insertIgnoreConflict" parameterType="com.hiox.storage.mysql.entity.ProductEntity">
+        INSERT IGNORE INTO catalog_product(sku, name, category, specs, image_url, detail_url)
+        VALUES (#{sku}, #{name}, #{category}, #{specs}, #{imageUrl}, #{detailUrl})
+    </insert>
+</mapper>

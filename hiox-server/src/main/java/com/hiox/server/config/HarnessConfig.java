@@ -92,6 +92,16 @@ public class HarnessConfig {
 
     private static final Logger log = LoggerFactory.getLogger(HarnessConfig.class);
 
+    /** MyBatis-Plus 分页插件：物理分页 + 自动 count，替代手写 LIMIT/OFFSET。 */
+    @Bean
+    public com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor mybatisPlusInterceptor() {
+        com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor interceptor =
+                new com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor();
+        interceptor.addInnerInterceptor(new com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor(
+                com.baomidou.mybatisplus.annotation.DbType.MYSQL));
+        return interceptor;
+    }
+
     // ============================== 配置绑定 ==============================
 
     public static class ModelChainSettings {

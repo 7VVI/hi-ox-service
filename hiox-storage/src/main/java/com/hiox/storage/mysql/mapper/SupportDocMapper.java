@@ -3,30 +3,15 @@ package com.hiox.storage.mysql.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.hiox.storage.mysql.entity.SupportDocEntity;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 
-/** catalog_support_doc 白名单文档 Mapper（BaseMapper 通用 CRUD + 检索定制）。 */
+/** catalog_support_doc 白名单文档 Mapper（BaseMapper 通用 CRUD + 检索定制，SQL 全部在 XML）。 */
 public interface SupportDocMapper extends BaseMapper<SupportDocEntity> {
 
-    @Select("""
-            SELECT doc_id AS docId, product_sku AS productSku, title AS title,
-                   doc_type AS docType, version AS version, format AS format,
-                   size_label AS sizeLabel, oss_key AS ossKey,
-                   download_url AS downloadUrl, status
-            FROM catalog_support_doc WHERE doc_id = #{docId} AND status = 'PUBLISHED'""")
+    /** 按 docId 查已发布的支持文档；不存在或未发布返回 null。 */
     SupportDocEntity selectPublishedById(@Param("docId") String docId);
 
-    @Select("""
-            SELECT doc_id AS docId, product_sku AS productSku, title AS title,
-                   doc_type AS docType, version AS version, format AS format,
-                   size_label AS sizeLabel, oss_key AS ossKey,
-                   download_url AS downloadUrl, status
-            FROM catalog_support_doc
-            WHERE status = 'PUBLISHED'
-              AND (#{keyword} = '' OR title LIKE CONCAT('%', #{keyword}, '%'))
-            ORDER BY doc_id
-            LIMIT #{limit}""")
+    /** 按标题关键词搜索已发布文档（空关键词返回全部，按 docId 排序限 limit 条）。 */
     List<SupportDocEntity> searchPublished(@Param("keyword") String keyword, @Param("limit") int limit);
 }

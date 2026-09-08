@@ -401,13 +401,14 @@ public final class MilvusFaqStore {
             var resp = client().query(io.milvus.param.dml.QueryParam.newBuilder()
                     .withCollectionName(collection)
                     .withExpr(expr == null || expr.isBlank() ? "" : expr)
-                    .withOutFields(List.of("question", "answer", "source",
+                    .withOutFields(List.of("id", "question", "answer", "source",
                             "category", "product_line", "problem_type"))
                     .withLimit((long) Math.max(1, limit))
                     .build());
             check(resp, "query");
             var rows = new io.milvus.response.QueryResultsWrapper(resp.getData()).getRowRecords();
             return rows.stream().map(r -> new FaqRow(
+                    r.get("id") instanceof Number n ? n.longValue() : -1L,
                     String.valueOf(r.get("question")),
                     r.get("answer") == null ? "" : String.valueOf(r.get("answer")),
                     r.get("source") == null ? "" : String.valueOf(r.get("source")),
@@ -437,10 +438,12 @@ public final class MilvusFaqStore {
     }
 
     /**
-     * 后台管理：单条插入（不做删除，调用方需先按 source+question 自行删旧）。
+     * 后台管理：单条插入（不做删除，调用方需先按 id 或 source+question 自行删旧）。
      * 只对 question 向量化；插入其产品线分区。
+     *
+     * @return Milvus 自增主键 id（未取回时返回 -1）
      */
-    public void insertEntry(FaqEntry entry) {
+    public long insertEntry(FaqEntry entry) {
         if (!available()) {
             throw new IllegalStateException("Milvus/Embedding 未配置，无法写入 FAQ");
         }
@@ -486,6 +489,17 @@ public final class MilvusFaqStore {
                 .build());
         check(r, "insertEntry");
         flushBestEffort();
+        long generated = -1L;
+        try {
+            var wrapper = new io.milvus.response.MutationResultWrapper(r.getData());
+            var ids = wrapper.getLongIDs();
+            if (ids != null && !ids.isEmpty()) {
+                generated = ids.get(0);
+            }
+        } catch (Exception idWarn) {
+            log.debug("[milvus] insertEntry 未取回自增 id: {}", idWarn.toString());
+        }
+        return generated;
     }
 
     private static String s0(String s) {
@@ -497,8 +511,8 @@ public final class MilvusFaqStore {
         return escape(s);
     }
 
-    /** 后台管理条目（列表视图）。 */
-    public record FaqRow(String question, String answer, String source,
+    /** 后台管理条目（列表视图）；id 为 Milvus 自增主键。 */
+    public record FaqRow(long id, String question, String answer, String source,
                          String category, String productLine, String problemType) {
     }
 

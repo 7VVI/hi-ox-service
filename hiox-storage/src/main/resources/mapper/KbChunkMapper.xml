@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.KbChunkMapper">
+
+    <insert id="insertChunk">
+        INSERT INTO kb_chunk(chunk_id, document_id, title, page_no, content)
+        VALUES (#{chunkId}, #{documentId}, #{title}, #{pageNo}, #{content})
+    </insert>
+
+    <delete id="deleteByDocument">
+        DELETE FROM kb_chunk WHERE document_id = #{docId}
+    </delete>
+
+    <select id="selectAll" resultType="com.hiox.storage.mysql.entity.KbChunkEntity">
+        SELECT chunk_id AS chunkId, document_id AS documentId, title AS title,
+               page_no AS pageNo, content AS content
+        FROM kb_chunk ORDER BY chunk_id ASC
+    </select>
+
+    <select id="countAll" resultType="long">
+        SELECT COUNT(*) FROM kb_chunk
+    </select>
+</mapper>

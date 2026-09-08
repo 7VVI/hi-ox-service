@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.RolloutEventMapper">
+
+    <!-- append-only 事件流水 -->
+    <insert id="append" parameterType="com.hiox.storage.mysql.entity.RolloutEventEntity">
+        INSERT IGNORE INTO chat_rollout_event(conversation_id, seq, ts, event_type, payload)
+        VALUES (#{conversationId}, #{seq}, #{ts}, #{eventType}, #{payload})
+    </insert>
+
+    <select id="selectAfter" resultType="com.hiox.storage.mysql.entity.RolloutEventEntity">
+        SELECT conversation_id AS conversationId, seq AS seq, ts AS ts,
+               event_type AS eventType, payload AS payload
+        FROM chat_rollout_event
+        WHERE conversation_id = #{id} AND seq &gt; #{afterSeq}
+        ORDER BY seq ASC
+    </select>
+
+    <select id="tailSeq" resultType="long">
+        SELECT COALESCE(MAX(seq), 0) FROM chat_rollout_event WHERE conversation_id = #{id}
+    </select>
+</mapper>

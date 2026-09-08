@@ -3,47 +3,28 @@ package com.hiox.storage.mysql.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.hiox.storage.mysql.entity.ConversationEntity;
 import com.hiox.storage.mysql.entity.ConversationHistoryEntity;
-import org.apache.ibatis.annotations.Delete;
-import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.annotations.Select;
-import org.apache.ibatis.annotations.Update;
 
 import java.util.List;
 
 /**
  * chat_conversation / chat_conversation_history 的 MyBatis-Plus Mapper。
- * busy 回合互斥与历史快照重建为铁律 SQL，标注化维护。
+ * busy 回合互斥与历史快照重建为铁律 SQL，全部维护在 resources/mapper/ConversationMapper.xml。
  */
 public interface ConversationMapper extends BaseMapper<ConversationEntity> {
 
-    @Update("""
-            UPDATE chat_conversation SET busy = TRUE, busy_since = NOW(6)
-            WHERE id = #{id}
-              AND (busy = FALSE OR busy_since < DATE_SUB(NOW(6), INTERVAL #{stealAfterSeconds} SECOND))""")
+    /** 抢占回合互斥锁：会话未被占用或占用超过 stealAfterSeconds 秒时置 busy=TRUE；返回 1 表示抢到，0 表示仍被占用。 */
     int markBusy(@Param("id") String id, @Param("stealAfterSeconds") long stealAfterSeconds);
 
-    @Update("UPDATE chat_conversation SET busy = FALSE WHERE id = #{id}")
+    /** 释放会话 busy 互斥锁（回合正常结束或异常清理时调用）。 */
     int releaseBusy(@Param("id") String id);
 
-    @Select("""
-            SELECT user_preview AS userPreview,
-                   assistant_digest AS assistantDigest,
-                   turn_seq AS turnSeq,
-                   injected_messages AS injectedMessagesJson
-            FROM chat_conversation_history
-            WHERE conversation_id = #{id}
-            ORDER BY turn_seq DESC
-            LIMIT #{limit}""")
+    /** 按轮次倒序取最近 limit 条历史快照（拼接上下文用）。 */
     List<ConversationHistoryEntity> selectHistoryDesc(@Param("id") String id, @Param("limit") int limit);
 
-    @Delete("DELETE FROM chat_conversation_history WHERE conversation_id = #{id}")
+    /** 删除某会话的全部历史快照（会话级联删除时调用）。 */
     int deleteHistory(@Param("id") String id);
 
-    @Insert("""
-            INSERT INTO chat_conversation_history(conversation_id, turn_seq, user_preview,
-                                             assistant_digest, injected_messages)
-            VALUES (#{conversationId}, #{turnSeq}, #{userPreview},
-                    #{assistantDigest}, #{injectedMessagesJson})""")
+    /** 追加一条会话轮次历史快照。 */
     int insertHistory(ConversationHistoryEntity row);
 }

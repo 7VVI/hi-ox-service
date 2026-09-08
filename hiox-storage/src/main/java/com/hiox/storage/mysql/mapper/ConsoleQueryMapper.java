@@ -1,5 +1,6 @@
 package com.hiox.storage.mysql.mapper;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.hiox.storage.mysql.vo.ConversationDetailVO;
 import com.hiox.storage.mysql.vo.ConversationRowVO;
 import com.hiox.storage.mysql.vo.KbDocVO;
@@ -18,40 +19,51 @@ public interface ConsoleQueryMapper {
 
     // ------------------------------------------------------------- 对话审计
 
-    List<ConversationRowVO> selectConversationPage(@Param("query") String query,
-                                                   @Param("startDate") String startDate,
-                                                   @Param("endDate") String endDate,
-                                                   @Param("limit") int limit,
-                                                   @Param("offset") long offset);
+    /** 会话分页：query 模糊匹配 ID/标题/用户；startDate/endDate 限定创建时间范围（YYYY-MM-DD，空串不限）；最近活跃在前。分页由 MyBatis-Plus 分页插件物理执行（自动 count + LIMIT）。 */
+    IPage<ConversationRowVO> selectConversationPage(IPage<ConversationRowVO> page,
+                                                    @Param("query") String query,
+                                                    @Param("startDate") String startDate,
+                                                    @Param("endDate") String endDate);
 
+    /** 会话总数（筛选条件同 selectConversationPage，供分页计算）。 */
     long countConversations(@Param("query") String query,
                             @Param("startDate") String startDate,
                             @Param("endDate") String endDate);
 
+    /** 会话全部轮次（旧→新，审计阅读顺序）。 */
     List<TurnRowVO> selectTurnsAsc(@Param("id") String id);
 
+    /** 删除会话主记录（历史轮次由 ConversationMapper/ConversationHistoryMapper 级联清理）。 */
     int deleteConversation(@Param("id") String id);
 
     // ------------------------------------------------------------- 知识库后台
 
+    /** 全部文档清单（含归档元数据与异步摄取任务态），最近摄取在前。 */
     List<KbDocVO> selectKbDocuments();
 
+    /** 单文档归档元数据（后台预览回源用）；不存在返回 null。 */
     KbDocVO selectKbArchiveMeta(@Param("docId") String docId);
 
     // ------------------------------------------------------------- 知识库实体
 
+    /** 知识库新建/设置（同 libraryId 幂等覆盖）。 */
     int upsertLibrary(@Param("libraryId") String libraryId, @Param("name") String name,
                       @Param("description") String description, @Param("embedModel") String embedModel,
                       @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig);
 
+    /** 知识库列表（附文档数/分块数汇总），按创建时间倒序。 */
     List<KbLibraryVO> selectLibraries();
 
+    /** 按 ID 查单个知识库（附文档数/分块数汇总）；不存在返回 null。 */
     KbLibraryVO selectLibrary(@Param("libraryId") String libraryId);
 
+    /** 删除知识库记录（仅删 kb_library 行，文档解挂保留）。 */
     int deleteLibrary(@Param("libraryId") String libraryId);
 
+    /** 某知识库下的文档清单（含文档级切片策略与摄取任务态）。 */
     List<KbDocVO> selectLibraryDocuments(@Param("libraryId") String libraryId);
 
+    /** 文档挂载到知识库 + 记录文档级切片策略覆盖。 */
     int attachDocument(@Param("docId") String docId, @Param("libraryId") String libraryId,
                        @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig);
 }
