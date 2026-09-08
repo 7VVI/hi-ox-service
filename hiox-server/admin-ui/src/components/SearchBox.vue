@@ -20,16 +20,17 @@ function onInput(e: Event): void {
 </script>
 
 <template>
+  <!-- 默认 240×32（高度与创建时间范围选择器 .dr-box 一致） -->
   <div
-    class="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-2.5 transition-colors focus-within:border-[#1677ff]"
-    :style="{ width }"
+    class="flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-2.5 h-8 transition-colors focus-within:border-[#1677ff]"
+    :style="{ width: width || '240px' }"
   >
-    <Search class="w-4 h-4 text-slate-400 shrink-0" />
+    <Search class="w-3.5 h-3.5 text-slate-400 shrink-0" />
     <input
       :value="modelValue"
       :placeholder="placeholder"
       type="text"
-      class="w-full h-9 bg-transparent outline-none text-[13px] text-slate-700 placeholder:text-slate-400"
+      class="w-full h-full bg-transparent outline-none text-[12px] text-slate-700 placeholder:text-slate-400"
       @input="onInput"
       @keydown.enter="emit('enter')"
     />

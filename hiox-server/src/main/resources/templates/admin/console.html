@@ -20,6 +20,18 @@
   /* 骨架壳的少量基础样式（其余组件样式由 Vue 应用注入） */
   html, body { height: 100%; }
   body { margin: 0; background: #f4f6fb; color: #1f2329; font-family: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  /* 顶部栏图标按钮 */
+  .top-icon-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; border-radius: 8px; color: #595959; cursor: pointer; transition: .15s; flex-shrink: 0; }
+  .top-icon-btn:hover { background: #f2f3f5; color: #1677ff; }
+  .top-icon-btn svg { width: 17px; height: 17px; }
+  /* 侧栏折叠（图标模式）：文字禁止换行，宽度过渡期间只裁切不竖排，避免闪动 */
+  #sidebar { transition: width .22s ease; }
+  .sidebar-header-text, .nav-text { white-space: nowrap; }
+  body.sb-mini #sidebar { width: 64px; }
+  body.sb-mini #sidebar .sidebar-header { justify-content: center; padding-left: 0; padding-right: 0; }
+  body.sb-mini #sidebar .sidebar-header-text { display: none; }
+  body.sb-mini #sidebar .nav-item { justify-content: center; padding-left: 0; padding-right: 0; }
+  body.sb-mini #sidebar .nav-text { display: none; }
 </style>
 </head>
 <body class="antialiased">
@@ -55,8 +67,14 @@
 
   <!-- ======= 主内容区（Thymeleaf 渲染顶栏骨架，内容区挂载 Vue 应用） ======= -->
   <main class="relative flex-1 flex flex-col overflow-hidden min-w-0">
-    <header class="h-[48px] min-h-[48px] bg-white border-b border-[#f0f0f0] flex items-center px-3 gap-3 flex-shrink-0 z-30">
-      <div class="top-breadcrumb flex items-center gap-1.5 text-[13px] min-w-0">
+    <header class="h-[48px] min-h-[48px] bg-white border-b border-[#f0f0f0] flex items-center px-3 gap-2 flex-shrink-0 z-30">
+      <button type="button" class="top-icon-btn" title="收起/展开菜单" th:attr="onclick=|AdminUI.toggleSidebar();return false|">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <button type="button" class="top-icon-btn" title="刷新当前页面" th:attr="onclick=|AdminUI.refresh();return false|">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+      <div class="top-breadcrumb flex items-center gap-1.5 text-[13px] min-w-0 pl-1">
         <span class="text-[#8c8c8c]">运营后台</span>
         <span class="text-[#d9d9d9]">/</span>
         <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">数据概览</span>

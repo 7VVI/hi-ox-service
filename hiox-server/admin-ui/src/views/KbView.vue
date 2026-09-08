@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import {
-  BookMarked, Fingerprint, Ellipsis, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
+  BookMarked, Fingerprint, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
   Folder, FileText, Shuffle, Layers, ArrowLeft, Settings2, CloudUpload,
   Eye, Calendar, Pencil, X,
 } from 'lucide-vue-next'
 import SearchBox from '@/components/SearchBox.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import { api, uploadXhr } from '@/api'
 import { store, onAction } from '@/store'
 import type { KbLibraryRow } from '@/store'
@@ -13,10 +14,22 @@ import { addUploadCard } from '@/hooks/useUploadCards'
 import { showToast } from '@/hooks/useToast'
 import { sqlKey, fileNameOf, fmtSize, docStatusOf } from '@/utils/format'
 import { SLICE_NAMES } from '@/utils/constants'
-import { KB_ACCENTS as ACCENTS } from '@/utils/constants'
+import { kbThemeOf } from '@/utils/constants'
 import type { KbDoc, KbSearchHit } from '@/types/admin'
 
 type KbLib = KbLibraryRow
+
+/** 卡片主题 → 内联 CSS 变量（--kb-*）。 */
+function themeVars(i: number): Record<string, string> {
+  const t = kbThemeOf(i)
+  return { '--kb-bar': t.bar, '--kb-soft': t.soft, '--kb-line': t.line, '--kb-ink': t.ink, '--kb-grad': t.grad, '--kb-sh': t.sh }
+}
+
+/** 详情态库信息卡沿用该库在列表中的主题色。 */
+const detailThemeVars = computed<Record<string, string>>(() => {
+  const idx = store.kbLibCache.findIndex(x => x.libraryId === detailLib.value.libraryId)
+  return themeVars(idx >= 0 ? idx : 0)
+})
 
 /* ===================== 库列表 ===================== */
 const search = ref('')
@@ -175,21 +188,41 @@ async function saveSlice(): Promise<void> {
 }
 
 async function deleteDoc(k: KbDoc): Promise<void> {
-  if (!confirm(`确认删除文档「${k.title || k.docId}」？其 ${k.chunks ?? 0} 个切片将一并移除。`)) return
-  try {
-    await api('/admin/kb/documents/' + encodeURIComponent(k.docId), { method: 'DELETE' })
-    showToast('文档已删除', 'success')
-    loadDocs(store.currentKbLibId)
-  } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
+  askConfirm(`确认删除文档「${k.title || k.docId}」？其 ${k.chunks ?? 0} 个切片将一并移除。`, async () => {
+    try {
+      await api('/admin/kb/documents/' + encodeURIComponent(k.docId), { method: 'DELETE' })
+      showToast('文档已删除', 'success')
+      loadDocs(store.currentKbLibId)
+    } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
+  })
 }
 
 async function deleteLib(l: KbLib): Promise<void> {
-  if (!confirm(`确认删除知识库「${l.name}」？库内文档将解挂（不删除文档本身）。`)) return
-  try {
-    await api('/admin/api/kb/libraries/' + encodeURIComponent(l.libraryId), { method: 'DELETE' })
-    showToast('知识库已删除', 'success')
-    loadLibraries()
-  } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
+  askConfirm(`确认删除知识库「${l.name}」？\n库内文档将解挂（不删除文档本身）。`, async () => {
+    try {
+      await api('/admin/api/kb/libraries/' + encodeURIComponent(l.libraryId), { method: 'DELETE' })
+      showToast('知识库已删除', 'success')
+      loadLibraries()
+    } catch (e) { showToast(`删除失败：${(e as Error).message}`, 'error') }
+  })
+}
+
+/* ---------- 删除二次确认弹窗（替代浏览器原生 confirm） ---------- */
+const confirmVisible = ref(false)
+const confirmMessage = ref('')
+let confirmAction: (() => void) | null = null
+
+function askConfirm(message: string, action: () => void): void {
+  confirmMessage.value = message
+  confirmAction = action
+  confirmVisible.value = true
+}
+
+function onConfirm(): void {
+  confirmVisible.value = false
+  const action = confirmAction
+  confirmAction = null
+  action?.()
 }
 
 /* ---------- 库新建/设置弹窗 ---------- */
@@ -276,17 +309,20 @@ function onKbUpload(): void {
   triggerUpload()
 }
 
+let offUploadAction: (() => void) | null = null
+
 onMounted(() => {
   loadLibraries()
   if (store.pendingAction === 'kb:upload') {
     store.pendingAction = null
     triggerUpload()
   }
-  onAction('kb:upload', onKbUpload)
+  offUploadAction = onAction('kb:upload', onKbUpload)
 })
 
 onUnmounted(() => {
   if (refreshTimer) clearTimeout(refreshTimer)
+  offUploadAction?.()
 })
 </script>
 
@@ -333,33 +369,42 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 卡片视图 -->
+        <!-- 卡片视图（主题色同参考原型：渐变底 + 左侧色条 + 右上装饰圆） -->
         <div v-if="viewMode === 'card'" class="flex-1 overflow-y-auto p-5">
           <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-            <div v-for="(l, i) in filtered()" :key="l.libraryId" class="kb-lib-card" :style="{ borderLeft: '4px solid ' + ACCENTS[i % 4].bar }" @click="openKb(l)">
-              <div class="flex items-start justify-between">
+            <div v-for="(l, i) in filtered()" :key="l.libraryId" class="kb-lib-card anim-up" :style="themeVars(i)" @click="openKb(l)">
+              <div class="flex items-start justify-between gap-2 relative">
                 <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" :style="{ background: ACCENTS[i % 4].iconBg, color: ACCENTS[i % 4].iconFg }">
-                    <BookMarked class="w-5 h-5" />
-                  </div>
+                  <div class="kb-ic"><BookMarked class="w-[18px] h-[18px]" /></div>
                   <div class="min-w-0">
-                    <div class="font-bold text-[15px] text-slate-800 truncate">{{ l.name }}</div>
+                    <div class="kb-name font-bold text-[15px] truncate">{{ l.name }}</div>
                     <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1 font-mono truncate">
                       <Fingerprint class="w-3 h-3 shrink-0" />{{ l.libraryId }}
                     </div>
                   </div>
                 </div>
-                <button class="kb-card-more" title="库设置" @click.stop="openLibModal(l)"><Ellipsis class="w-4 h-4" /></button>
+                <div class="flex items-center gap-0.5 shrink-0" @click.stop>
+                  <button class="kb-card-more" title="库设置" @click="openLibModal(l)"><Settings2 class="w-[15px] h-[15px]" /></button>
+                  <button class="kb-card-more kb-card-del" title="删除" @click="deleteLib(l)"><Trash2 class="w-[15px] h-[15px]" /></button>
+                </div>
               </div>
-              <p class="text-[13px] text-slate-400 line-clamp-1 min-h-[1.6em]">{{ l.description || '暂无描述' }}</p>
-              <div class="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2">
-                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><Calendar class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" /><span class="text-[12px] font-mono">{{ (l.createdAt || '-').slice(5, 16) }}</span></div><div class="text-[11px] text-slate-400 mt-1">创建时间</div></div>
-                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><FileText class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" />{{ l.docCount ?? 0 }}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
-                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><Layers class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" />{{ l.chunkCount ?? 0 }}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
+              <p class="text-[13px] text-slate-500 line-clamp-1 min-h-[1.6em] relative">{{ l.description || '暂无描述' }}</p>
+              <div class="grid grid-cols-3 gap-2 relative">
+                <div class="kb-stat">
+                  <div class="flex items-center gap-1.5 text-[14px] font-bold kb-num"><FileText class="w-3.5 h-3.5" />{{ l.docCount ?? 0 }}</div>
+                  <div class="text-[11px] text-slate-400 mt-1">文档数</div>
+                </div>
+                <div class="kb-stat">
+                  <div class="flex items-center gap-1.5 text-[14px] font-bold kb-num"><Layers class="w-3.5 h-3.5" />{{ l.chunkCount ?? 0 }}</div>
+                  <div class="text-[11px] text-slate-400 mt-1">切片数</div>
+                </div>
+                <div class="kb-stat">
+                  <div class="flex items-center gap-1.5 text-[13px] font-bold kb-num truncate"><Calendar class="w-3.5 h-3.5" /><span class="text-[12px] font-mono" :title="l.createdAt">{{ (l.createdAt || '-').slice(5, 16) }}</span></div>
+                  <div class="text-[11px] text-slate-400 mt-1">创建时间</div>
+                </div>
               </div>
-              <div class="flex items-center gap-2" @click.stop>
+              <div class="flex items-center gap-2 relative" @click.stop>
                 <button class="kb-open-btn" @click="openKb(l)"><FolderOpen class="w-3.5 h-3.5" /> 打开</button>
-                <button class="kb-del-btn" title="删除" @click="deleteLib(l)"><Trash2 class="w-3.5 h-3.5" /></button>
               </div>
             </div>
           </div>
@@ -411,14 +456,13 @@ onUnmounted(() => {
         <ArrowLeft class="w-3.5 h-3.5" />返回知识库列表
       </button>
 
-      <!-- 库信息卡 -->
-      <div class="card-r p-6 flex flex-wrap items-center gap-5 shrink-0">
-        <div class="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-200 shrink-0" style="background:linear-gradient(135deg,#6366f1,#3b82f6)">
-          <BookMarked class="w-7 h-7" />
-        </div>
+      <!-- 库信息卡（沿用列表卡片主题色） -->
+      <div class="p-6 flex flex-wrap items-center gap-5 shrink-0 rounded-2xl" :style="detailThemeVars"
+           style="background:linear-gradient(120deg,var(--kb-soft),#ffffff 60%);border:1px solid var(--kb-line);box-shadow:0 12px 28px -20px var(--kb-sh)">
+        <div class="kb-ic" style="width:56px;height:56px;border-radius:16px"><BookMarked class="w-6 h-6" /></div>
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2.5">
-            <h2 class="text-[19px] font-bold text-slate-800 truncate">{{ detailLib.name }}</h2>
+            <h2 class="text-[19px] font-bold kb-name truncate">{{ detailLib.name }}</h2>
             <span class="pill pill-green">已启用</span>
           </div>
           <p class="text-[12.5px] text-slate-400 mt-1.5 truncate">
@@ -426,10 +470,10 @@ onUnmounted(() => {
           </p>
         </div>
         <div class="flex items-center gap-6 pr-2">
-          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ docTotal }}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
-          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ chunkTotal }}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
-          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ detailLib.embedModel || '默认' }}</div><div class="text-[11px] text-slate-400 mt-1">向量模型</div></div>
-          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ SLICE_NAMES[detailLib.sliceMode] || '动态解析' }}</div><div class="text-[11px] text-slate-400 mt-1">切片策略</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold kb-num">{{ docTotal }}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold kb-num">{{ chunkTotal }}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold kb-num">{{ detailLib.embedModel || '默认' }}</div><div class="text-[11px] text-slate-400 mt-1">向量模型</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold kb-num">{{ SLICE_NAMES[detailLib.sliceMode] || '动态解析' }}</div><div class="text-[11px] text-slate-400 mt-1">切片策略</div></div>
         </div>
       </div>
 
@@ -538,6 +582,9 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- 删除二次确认弹窗 -->
+    <ConfirmDialog :visible="confirmVisible" :message="confirmMessage" @cancel="confirmVisible = false" @confirm="onConfirm" />
 
     <!-- 新建/编辑知识库弹窗 -->
     <Teleport to="body">

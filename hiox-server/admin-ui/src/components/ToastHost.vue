@@ -13,8 +13,9 @@ const state = useToastState()
 </script>
 
 <template>
-  <div class="fixed top-5 right-5 z-[6000] w-[320px] space-y-2.5">
-    <div v-for="t in state.toasts" :key="t.id" class="toast">
+  <!-- 顶部栏下方水平居中（相对 main 主区域绝对定位，top 60px = 48px 顶栏 + 12px 间距） -->
+  <div class="absolute left-1/2 top-[60px] -translate-x-1/2 z-[6000] flex w-max max-w-[80vw] flex-col items-center gap-2.5">
+    <div v-for="t in state.toasts" :key="t.id" class="toast" :class="`toast--${t.type}`">
       <component
         :is="(ICONS[t.type] || ICONS.info).comp"
         class="w-4 h-4 shrink-0"

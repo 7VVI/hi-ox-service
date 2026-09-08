@@ -37,11 +37,13 @@ public class ConsoleConversationController {
     @GetMapping
     public Result<ConversationPageVO> list(
             @RequestParam(defaultValue = "") String query,
+            @RequestParam(defaultValue = "") String startDate,
+            @RequestParam(defaultValue = "") String endDate,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 1);
-        PageResult<ConversationRowVO> pr = conversationService.page(query, safePage, safeSize);
+        PageResult<ConversationRowVO> pr = conversationService.page(query, startDate, endDate, safePage, safeSize);
         return ResponseHelper.ok(new ConversationPageVO(
                 pr.total(), safePage, safeSize, pr.total() < 0, pr.records()));
     }

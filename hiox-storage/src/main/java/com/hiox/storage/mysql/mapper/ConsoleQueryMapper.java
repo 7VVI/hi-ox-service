@@ -19,10 +19,14 @@ public interface ConsoleQueryMapper {
     // ------------------------------------------------------------- 对话审计
 
     List<ConversationRowVO> selectConversationPage(@Param("query") String query,
+                                                   @Param("startDate") String startDate,
+                                                   @Param("endDate") String endDate,
                                                    @Param("limit") int limit,
                                                    @Param("offset") long offset);
 
-    long countConversations(@Param("query") String query);
+    long countConversations(@Param("query") String query,
+                            @Param("startDate") String startDate,
+                            @Param("endDate") String endDate);
 
     List<TurnRowVO> selectTurnsAsc(@Param("id") String id);
 

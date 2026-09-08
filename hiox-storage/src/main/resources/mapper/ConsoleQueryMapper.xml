@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hiox.storage.mysql.mapper.ConsoleQueryMapper">
 
-    <!-- 会话分页（最近活跃在前，NULL 靠后），支持按会话 ID/标题/用户模糊搜索；附轮次数 -->
+    <!-- 会话分页（最近活跃在前，NULL 靠后），支持按会话 ID/标题/用户模糊搜索 + 创建时间范围过滤；附轮次数 -->
     <select id="selectConversationPage" resultType="com.hiox.storage.mysql.vo.ConversationRowVO">
         SELECT c.id                                              AS id,
                c.title                                           AS title,
@@ -13,10 +13,16 @@
                DATE_FORMAT(c.created_at, '%Y-%m-%d %H:%i')       AS createdAt,
                DATE_FORMAT(c.last_active_at, '%Y-%m-%d %H:%i')   AS lastActiveAt
         FROM chat_conversation c
-        WHERE #{query} = ''
+        WHERE (#{query} = ''
            OR c.id LIKE CONCAT('%', #{query}, '%')
            OR c.title LIKE CONCAT('%', #{query}, '%')
-           OR c.user_id LIKE CONCAT('%', #{query}, '%')
+           OR c.user_id LIKE CONCAT('%', #{query}, '%'))
+        <if test="startDate != null and startDate != ''">
+          AND c.created_at &gt;= CONCAT(#{startDate}, ' 00:00:00')
+        </if>
+        <if test="endDate != null and endDate != ''">
+          AND c.created_at &lt;= CONCAT(#{endDate}, ' 23:59:59')
+        </if>
         ORDER BY c.last_active_at IS NULL, c.last_active_at DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
@@ -24,10 +30,16 @@
     <select id="countConversations" resultType="long">
         SELECT count(*)
         FROM chat_conversation c
-        WHERE #{query} = ''
+        WHERE (#{query} = ''
            OR c.id LIKE CONCAT('%', #{query}, '%')
            OR c.title LIKE CONCAT('%', #{query}, '%')
-           OR c.user_id LIKE CONCAT('%', #{query}, '%')
+           OR c.user_id LIKE CONCAT('%', #{query}, '%'))
+        <if test="startDate != null and startDate != ''">
+          AND c.created_at &gt;= CONCAT(#{startDate}, ' 00:00:00')
+        </if>
+        <if test="endDate != null and endDate != ''">
+          AND c.created_at &lt;= CONCAT(#{endDate}, ' 23:59:59')
+        </if>
     </select>
 
     <!-- 会话轮次（旧→新，审计阅读顺序） -->

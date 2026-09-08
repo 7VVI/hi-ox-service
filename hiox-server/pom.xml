@@ -33,8 +33,15 @@
   </dependencies>
 
   <properties>
-    <!-- 打包时是否自动构建管理后台前端（hiox-server/admin-ui）。调试前端时可 -Dadmin-ui.skip=true 跳过 -->
+    <!--
+      管理后台前端构建开关：
+      - 默认（false）：mvn package 时自动构建前端并打进产物
+      - true：打包时跳过前端构建（前端自行 npm run dev / build）
+    -->
     <admin-ui.skip>false</admin-ui.skip>
+    <!-- 开发阶段置 false：后端启动时自动拉起 Vite Dev Server（管理后台 HMR，5175）。
+         需配合 application.yml admin-ui.dev: true 让 /admin 从 5175 热加载。 -->
+    <admin-ui.dev-server.skip>true</admin-ui.dev-server.skip>
   </properties>
 
   <build>
@@ -66,6 +73,29 @@
                 </exec>
                 <exec executable="npm" osfamily="unix" dir="${project.basedir}/admin-ui" failonerror="true">
                   <arg value="run" /><arg value="build" />
+                </exec>
+              </target>
+            </configuration>
+            <goals><goal>run</goal></goals>
+          </execution>
+          <!--
+            开发阶段：后台拉起 Vite Dev Server（http://localhost:5175，管理后台 HMR）。
+            默认关闭；开发时执行
+              mvn spring-boot:run -Dadmin-ui.dev-server.skip=false
+            （配合 application.yml admin-ui.dev: true 让 /admin 从 5175 热加载）。
+            spawn=true：vite 常驻独立进程，不阻塞 Maven，也不随构建退出被杀。
+          -->
+          <execution>
+            <id>dev-admin-ui</id>
+            <phase>generate-resources</phase>
+            <configuration>
+              <skip>${admin-ui.dev-server.skip}</skip>
+              <target>
+                <exec executable="npm.cmd" osfamily="windows" dir="${project.basedir}/admin-ui" spawn="true" failonerror="true">
+                  <arg value="run" /><arg value="dev" />
+                </exec>
+                <exec executable="npm" osfamily="unix" dir="${project.basedir}/admin-ui" spawn="true" failonerror="true">
+                  <arg value="run" /><arg value="dev" />
                 </exec>
               </target>
             </configuration>

@@ -132,8 +132,8 @@ async function load(): Promise<void> {
 
   /* --- 最新 FAQ（真实列表前 5 条） --- */
   try {
-    const d = await api('/admin/api/faq?query=&limit=5')
-    hotFaq.value = (d.items || []).slice(0, 5).map((f: any) => ({
+    const d = await api('/admin/api/faq?query=&limit=2')
+    hotFaq.value = (d.items || []).slice(0, 2).map((f: any) => ({
       q: f.question, line: f.productline || f.productLine || '-',
     }))
   } catch (ignore) {
@@ -253,14 +253,6 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
           <h3 class="text-[14px] font-bold text-slate-800">知识库文档分布</h3>
           <p class="text-[11px] text-slate-400 mt-1 mb-2">各知识库收录文档数量</p>
           <div id="cvDonut" class="w-full" style="height:190px"></div>
-          <div class="mt-3 space-y-2">
-            <div v-for="(d, i) in donutLegend" :key="i" class="flex items-center gap-2 text-[12px]">
-              <span class="w-2.5 h-2.5 rounded-sm" :style="{ background: d.color }"></span>
-              <span class="text-slate-600 flex-1 truncate">{{ d.name }}</span>
-              <span class="font-bold text-slate-700">{{ d.v }}</span>
-            </div>
-            <p v-if="!donutLegend.length" class="text-[12px] text-slate-400">暂无知识库</p>
-          </div>
         </section>
       </div>
 

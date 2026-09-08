@@ -35,19 +35,28 @@ public class ConsoleConversationServiceImpl implements ConsoleConversationServic
     }
 
     @Override
-    public PageResult<ConversationRowVO> page(String query, int page, int size) {
+    public PageResult<ConversationRowVO> page(String query, String startDate, String endDate, int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 1);
         String q = query == null ? "" : query.trim();
+        String sd = dateOrNull(startDate);
+        String ed = dateOrNull(endDate);
         try {
-            long total = consoleQuery.countConversations(q);
+            long total = consoleQuery.countConversations(q, sd, ed);
             List<ConversationRowVO> rows = consoleQuery.selectConversationPage(
-                    q, safeSize, (long) (safePage - 1) * safeSize);
+                    q, sd, ed, safeSize, (long) (safePage - 1) * safeSize);
             return PageResult.of(total, rows);
         } catch (Exception dbDown) {
             log.warn("[console] 会话分页查询失败: {}", dbDown.toString());
             return PageResult.of(-1, List.of());
         }
+    }
+
+    /** 仅接受 YYYY-MM-DD，其余视为不限。 */
+    private String dateOrNull(String value) {
+        if (value == null) return "";
+        String v = value.trim();
+        return v.matches("\\d{4}-\\d{2}-\\d{2}") ? v : "";
     }
 
     @Override

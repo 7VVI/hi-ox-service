@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Search as SearchIcon, ChevronLeft, ChevronRight, Eye, X } from 'lucide-vue-next'
+import { Search as SearchIcon, RotateCcw, ChevronLeft, ChevronRight, Eye, X } from 'lucide-vue-next'
 import SearchBox from '@/components/SearchBox.vue'
+import DateRangePicker from '@/components/DateRangePicker.vue'
+import PageSizeSelect from '@/components/PageSizeSelect.vue'
 import { api } from '@/api'
 import { store } from '@/store'
 import { showToast } from '@/hooks/useToast'
 import type { ConversationRow } from '@/types'
 
-const CONV_PAGE_SIZE = 20
+const CONV_PAGE_SIZES = [10, 20, 30, 40, 50]
+const pageSize = ref(20)
 const page = ref(1)
 const hasMore = ref(false)
 const search = ref('')
+/** 创建时间范围（YYYY-MM-DD，空串不限） */
+const startDate = ref('')
+const endDate = ref('')
 const rows = ref<ConversationRow[]>([])
 const total = ref<string | number>('-')
 const loading = ref(false)
@@ -69,17 +75,17 @@ async function load(p = 1): Promise<void> {
   p = Math.max(1, Number(p) || 1)
   loading.value = true
   try {
-    const d = await api(`/admin/api/conversations?query=${encodeURIComponent(search.value.trim())}&page=${p}&size=${CONV_PAGE_SIZE}`)
+    const d = await api(`/admin/api/conversations?query=${encodeURIComponent(search.value.trim())}&startDate=${encodeURIComponent(startDate.value)}&endDate=${encodeURIComponent(endDate.value)}&page=${p}&size=${pageSize.value}`)
     const items: ConversationRow[] = d.items || []
     // 页码越界保护：空页且非首页 → 回退到最后一页（按 total 计算，total 未知则退一页）
     if (items.length === 0 && p > 1) {
-      const totalPages = (d.total != null && d.total >= 0) ? Math.max(1, Math.ceil(d.total / CONV_PAGE_SIZE)) : p - 1
+      const totalPages = (d.total != null && d.total >= 0) ? Math.max(1, Math.ceil(d.total / pageSize.value)) : p - 1
       const target = Math.min(p - 1, totalPages)
       if (target >= 1 && target < p) return load(target)
     }
     page.value = d.page ?? p
-    hasMore.value = items.length >= CONV_PAGE_SIZE
-      && (d.total == null || d.total < 0 || page.value * CONV_PAGE_SIZE < d.total)
+    hasMore.value = items.length >= pageSize.value
+      && (d.total == null || d.total < 0 || page.value * pageSize.value < d.total)
     total.value = d.total < 0 ? '不可用' : d.total
     rows.value = items
   } catch (e) { showToast((e as Error).message, 'error') }
@@ -88,6 +94,15 @@ async function load(p = 1): Promise<void> {
 
 function resetSearch(): void {
   search.value = ''
+  startDate.value = ''
+  endDate.value = ''
+  load(1)
+}
+
+/** 范围选择器选完 → 记录并刷新列表 */
+function onRangeChange(s: string, e: string): void {
+  startDate.value = s
+  endDate.value = e
   load(1)
 }
 
@@ -136,18 +151,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col overflow-hidden p-6 relative">
+  <div class="flex-1 flex flex-col gap-4 overflow-hidden p-6 relative">
+    <!-- 搜索条件卡片 -->
+    <div class="card-r shrink-0 px-5 py-3 flex flex-wrap items-center gap-3">
+      <SearchBox v-model="search" placeholder="搜索会话 ID / 标题 / 用户" @enter="load(1)" />
+      <div class="flex items-center gap-2">
+        <span class="text-[12px] text-slate-500 shrink-0">创建时间</span>
+        <DateRangePicker :start="startDate" :end="endDate" @change="onRangeChange" />
+      </div>
+      <button class="btn-soft inline-flex items-center gap-1.5" @click="load(1)"><SearchIcon class="w-3.5 h-3.5" /> 搜索</button>
+      <button class="btn-ghost inline-flex items-center gap-1.5" @click="resetSearch()"><RotateCcw class="w-3.5 h-3.5" /> 重置</button>
+    </div>
+
+    <!-- 表格卡片：标题栏（菜单名） -->
     <div class="card-r flex-1 flex flex-col overflow-hidden">
-      <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100">
-        <h1 class="text-[16px] font-bold text-slate-800">对话审计</h1>
-        <div class="ml-auto flex items-center gap-2">
-          <SearchBox v-model="search" placeholder="搜索会话 ID / 标题 / 用户" @enter="load(1)" />
-          <button class="btn-ghost inline-flex items-center gap-1.5" @click="load(1)"><SearchIcon class="w-3.5 h-3.5" /> 搜索</button>
-          <button class="btn-ghost" @click="search = ''; load(1)">重置</button>
-        </div>
+      <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100 shrink-0">
+        <h1 class="text-[15px] font-bold text-slate-800">对话审计</h1>
       </div>
       <div class="flex-1 overflow-y-auto">
-        <div class="table-wrap" :class="{ 'tbl-loading': loading }">
+        <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
               <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th><th style="width:120px">操作</th>
@@ -177,9 +199,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           </table>
         </div>
       </div>
-      <!-- 分页条（底部，与问答管理一致） -->
+      <!-- 分页条（底部：总数记录 + 每页条数下拉 + 翻页） -->
       <div class="px-5 py-2.5 border-t border-slate-100 flex items-center justify-between shrink-0">
-        <span class="text-[12px] text-slate-400">共 <b class="text-slate-600">{{ total }}</b> 条</span>
+        <span class="text-[12px] text-slate-400">共 <b class="text-slate-600">{{ total }}</b> 条记录</span>
         <div class="flex items-center gap-1.5">
           <button class="toolbar-icon-btn" title="上一页" :disabled="page <= 1" :style="{ opacity: page <= 1 ? .35 : 1 }" @click="load(page - 1)">
             <ChevronLeft class="w-4 h-4" />
@@ -188,6 +210,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           <button class="toolbar-icon-btn" title="下一页" :disabled="!hasMore" :style="{ opacity: hasMore ? 1 : .35 }" @click="load(page + 1)">
             <ChevronRight class="w-4 h-4" />
           </button>
+          <PageSizeSelect v-model="pageSize" :options="CONV_PAGE_SIZES" class="ml-1" @change="load(1)" />
         </div>
       </div>
     </div>

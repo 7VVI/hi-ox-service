@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { store } from '@/store'
 import { VIEW_NAMES } from '@/store'
 import ToastHost from '@/components/ToastHost.vue'
@@ -22,6 +22,12 @@ type ViewKey = keyof typeof VIEWS
 
 const currentView = computed(() => VIEWS[store.view])
 
+// 顶部栏「刷新」按钮：重挂载当前视图，重新触发其数据加载
+const refreshTick = ref(0)
+const onViewRefresh = () => { refreshTick.value++ }
+onMounted(() => window.addEventListener('adminui:refresh', onViewRefresh))
+onBeforeUnmount(() => window.removeEventListener('adminui:refresh', onViewRefresh))
+
 // Thymeleaf 骨架（侧栏高亮 + 面包屑）由 Vue 侧同步状态
 watchEffect(() => {
   const view = store.view
@@ -35,5 +41,5 @@ watchEffect(() => {
 <template>
   <ToastHost />
   <UploadCards />
-  <component :is="currentView" />
+  <component :is="currentView" :key="refreshTick" />
 </template>

@@ -6,19 +6,35 @@ import type { AdminView } from '@/store'
 
 declare global {
   interface Window {
-    /** Thymeleaf 骨架导航桥接：菜单点击 → Vue 视图切换。 */
-    AdminUI: { go: (view: string) => void }
+    /** Thymeleaf 骨架导航桥接：菜单点击 → Vue 视图切换；顶部栏折叠/刷新。 */
+    AdminUI: {
+      go: (view: string) => void
+      toggleSidebar: () => void
+      refresh: () => void
+    }
+    /** TEMP-DEBUG：Vue errorHandler 捕获的最近错误。 */
+    __adminErr?: string
   }
 }
 
 const VIEW_WHITELIST: string[] = ['overview', 'conversations', 'faq', 'kb', 'models']
 
 const app = createApp(App)
+// TEMP-DEBUG
+app.config.errorHandler = (err, _inst, info) => {
+  ;(window as any).__adminErr = String((err as Error).stack || err) + ' | info=' + info
+}
 app.mount('#admin-app')
 
 window.AdminUI = {
   go(view: string) {
     if (VIEW_WHITELIST.includes(view)) store.view = view as AdminView
+  },
+  toggleSidebar() {
+    document.body.classList.toggle('sb-mini')
+  },
+  refresh() {
+    window.dispatchEvent(new CustomEvent('adminui:refresh'))
   },
 }
 

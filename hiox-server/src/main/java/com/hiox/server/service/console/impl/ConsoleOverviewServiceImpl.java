@@ -36,7 +36,7 @@ public class ConsoleOverviewServiceImpl implements ConsoleOverviewService {
     public ConsoleOverviewVO overview() {
         int conversations;
         try {
-            conversations = (int) consoleQuery.countConversations("");
+            conversations = (int) consoleQuery.countConversations("", "", "");
         } catch (Exception dbDown) {
             log.warn("[console] MySQL 不可用: {}", dbDown.toString());
             conversations = -1;

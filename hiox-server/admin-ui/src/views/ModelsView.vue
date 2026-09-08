@@ -30,8 +30,8 @@ interface ModelRow {
 }
 
 const MTYPE: Record<string, [string, string, string, string, string]> = {
-  LLM: ['大语言模型', 'pill-blue', 'bg-blue-50 text-blue-500', 'bot', 'LLM'],
-  Embedding: ['向量模型', 'pill-violet', 'bg-violet-50 text-violet-500', 'vector', 'Embedding'],
+  CHAT: ['大语言模型', 'pill-blue', 'bg-blue-50 text-blue-500', 'bot', 'LLM'],
+  EMBED: ['向量模型', 'pill-violet', 'bg-violet-50 text-violet-500', 'vector', 'Embedding'],
   Rerank: ['重排模型', 'pill-amber', 'bg-amber-50 text-amber-500', 'rerank', 'Rerank'],
 }
 
