@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 客服 · 运营后台（Vite Dev）</title>
+<!-- 开发宿主：与 Thymeleaf 壳保持一致的挂载点结构，供 npm run dev / HMR 使用 -->
+<script src="http://localhost:5175/@vite/client"></script>
+<style>
+  body { margin: 0; background: #f4f6fb; color: #1f2329; font-family: 'Inter', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+</style>
+</head>
+<body class="antialiased">
+<div class="h-screen flex overflow-hidden">
+  <aside id="sidebar" class="w-[220px] bg-[#001529] text-white flex flex-col flex-shrink-0 overflow-hidden">
+    <nav class="flex-1 overflow-y-auto py-3 px-2 space-y-1" id="sideNav">
+      <a href="#" data-view="overview" onclick="AdminUI.go('overview');return false" class="nav-item nav-active flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">数据概览</span></a>
+      <a href="#" data-view="conversations" onclick="AdminUI.go('conversations');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">对话审计</span></a>
+      <a href="#" data-view="faq" onclick="AdminUI.go('faq');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">问答管理</span></a>
+      <a href="#" data-view="kb" onclick="AdminUI.go('kb');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">知识中心</span></a>
+      <a href="#" data-view="models" onclick="AdminUI.go('models');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">模型管理</span></a>
+    </nav>
+  </aside>
+  <main class="relative flex-1 flex flex-col overflow-hidden min-w-0">
+    <header class="h-[48px] min-h-[48px] bg-white border-b border-[#f0f0f0] flex items-center px-3 gap-3 flex-shrink-0 z-30">
+      <div class="top-breadcrumb flex items-center gap-1.5 text-[13px] min-w-0">
+        <span class="text-[#8c8c8c]">运营后台</span><span class="text-[#d9d9d9]">/</span>
+        <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">数据概览</span>
+      </div>
+    </header>
+    <div id="admin-app" class="flex-1 flex flex-col overflow-hidden min-h-0"></div>
+  </main>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

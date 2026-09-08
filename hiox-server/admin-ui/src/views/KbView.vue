@@ -1,0 +1,626 @@
+<script setup>
+import { onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
+import {
+  BookMarked, Fingerprint, Ellipsis, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
+  Folder, FileText, Shuffle, Layers, ArrowLeft, Settings2, CloudUpload,
+  Eye, Calendar,
+} from 'lucide-vue-next'
+import SearchBox from '../components/SearchBox.vue'
+import { api, uploadXhr } from '../api.js'
+import { store, addUploadCard, showToast, on } from '../store.js'
+import { SQL_KEY, SLICE_NAMES, esc, fmtSize, fileNameOf, docStatusOf } from '../utils.js'
+
+const ACCENTS = [
+  { bar: '#3b82f6', iconBg: '#eff6ff', iconFg: '#3b82f6', ico: '#60a5fa' },
+  { bar: '#8b5cf6', iconBg: '#f5f3ff', iconFg: '#8b5cf6', ico: '#a78bfa' },
+  { bar: '#10b981', iconBg: '#ecfdf5', iconFg: '#10b981', ico: '#34d399' },
+  { bar: '#f59e0b', iconBg: '#fffbeb', iconFg: '#f59e0b', ico: '#fbbf24' },
+]
+
+/* ===================== 库列表 ===================== */
+const search = ref('')
+const viewMode = ref(localStorage.getItem('kb_view') || 'card')
+const heroTotal = ref(0)
+const heroChunks = ref(0)
+const cards = ref([])
+const listRows = ref([])
+const listLoading = ref(false)
+
+const filtered = () => {
+  const q = search.value.trim().toLowerCase()
+  return store.kbLibCache.filter(l =>
+    !q || (l.name || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q))
+}
+
+async function loadLibraries() {
+  listLoading.value = true
+  try {
+    const d = await api('/admin/api/kb/libraries')
+    store.kbLibCache = (Array.isArray(d) ? d : (d.items || [])).map(SQL_KEY)
+  } catch (e) { showToast('知识库列表加载失败：' + e.message, 'error') }
+  finally { listLoading.value = false }
+  // hero 总数（全量）
+  heroTotal.value = store.kbLibCache.length
+  heroChunks.value = store.kbLibCache.reduce((t, l) => t + (l.chunkCount ?? 0), 0)
+}
+
+/* ===================== 库详情 ===================== */
+const detailVisible = ref(false)
+const docs = ref([])
+const docTotal = ref(0)
+const chunkTotal = ref(0)
+const detailLib = ref({})
+const docTab = ref('docs')
+
+const uploadInput = ref(null)
+const sliceModalVisible = ref(false)
+const sliceForm = ref({ docId: '', title: '', mode: 'AUTO', sep: '\\n', min: 1, max: 500, overlap: 50 })
+const previewVisible = ref(false)
+const previewTitle = ref('')
+const previewBody = ref('')
+const previewDownloadUrl = ref('')
+
+function openKb(lib) {
+  store.currentKbLibId = lib.libraryId
+  detailLib.value = lib
+  detailVisible.value = true
+  docTab.value = 'docs'
+  loadDocs(lib.libraryId)
+}
+
+function backToList() {
+  detailVisible.value = false
+  store.currentKbLibId = null
+  loadLibraries()
+}
+
+async function loadDocs(libraryId) {
+  try {
+    const d = await api('/admin/api/kb/libraries/' + encodeURIComponent(libraryId) + '/documents')
+    docs.value = (d.documents || []).map(SQL_KEY)
+    docTotal.value = docs.value.length
+    chunkTotal.value = docs.value.reduce((s, k) => s + (Number(k.chunks) || 0), 0)
+    if (d.library) detailLib.value = SQL_KEY(d.library)
+  } catch (e) { showToast('库内文档加载失败：' + e.message, 'error') }
+}
+
+/* ---------- 上传（异步任务化：上传即建任务，Worker 后台切片向量化） ---------- */
+let refreshTimer = null
+async function onUpload(e) {
+  const files = [...(e.target?.files || [])]
+  e.target.value = ''
+  if (!files.length) return
+  for (const file of files) {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('libraryId', store.currentKbLibId || '')
+    const card = addUploadCard(file)
+    try {
+      const r = await uploadXhr('/admin/kb/documents', fd, p => card.progress(p))
+      const d = r.data || r // Result 信封解包
+      card.done(d.chunks)
+    } catch (e) { card.fail(e.message) }
+  }
+  await loadDocs(store.currentKbLibId)
+  scheduleRefresh()
+}
+
+/** 有任务未落定 → 3 秒后自动刷新，直至全部 READY/FAILED */
+function scheduleRefresh() {
+  clearTimeout(refreshTimer)
+  const busy = docs.value.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
+    || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3))
+  if (busy) refreshTimer = setTimeout(() => { if (detailVisible.value) loadDocs(store.currentKbLibId) }, 3000)
+}
+
+/* ---------- 文档预览 ---------- */
+const previewLoading = ref(false)
+const previewError = ref('')
+const previewType = ref('')
+let previewObjectUrl = null
+let previewText = ref('')
+
+async function previewDoc(k) {
+  const name = fileNameOf(k) || k.docId
+  previewTitle.value = name
+  previewType.value = (name.split('.').pop() || '').toLowerCase()
+  previewVisible.value = true
+  previewLoading.value = true
+  previewError.value = ''
+  previewObjectUrl = null
+  previewText.value = ''
+  try {
+    const res = await fetch('/admin/api/kb/documents/' + encodeURIComponent(k.docId) + '/file', { cache: 'no-store' })
+    if (!res.ok) throw new Error('原文件未归档（HTTP ' + res.status + '）')
+    const buf = await res.arrayBuffer()
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(previewType.value)) {
+      previewObjectUrl = URL.createObjectURL(new Blob([buf]))
+      previewType.value = 'image'
+    } else if (previewType.value === 'pdf') {
+      previewObjectUrl = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }))
+      previewType.value = 'pdf'
+    } else if (['txt', 'md', 'csv', 'log', 'json', 'xml', 'yml', 'yaml'].includes(previewType.value)) {
+      previewText.value = new TextDecoder('utf-8').decode(buf)
+      previewType.value = 'text'
+    } else {
+      throw new Error('该格式（.' + previewType.value + '）暂不支持在线预览，请下载原文件查看')
+    }
+  } catch (e) {
+    previewError.value = e.message
+  } finally {
+    previewLoading.value = false
+  }
+}
+
+function closePreview() {
+  if (previewObjectUrl) { URL.revokeObjectURL(previewObjectUrl); previewObjectUrl = null }
+  previewVisible.value = false
+}
+
+/* ---------- 删除 / 切片设置 / 库设置 ---------- */
+const sliceModalDocId = ref('')
+
+function openSliceModal(docId, title, mode) {
+  sliceModalDocId.value = docId
+  sliceForm.value = { docId, title: title || docId, mode, sep: '\\n', min: 1, max: 500, overlap: 50 }
+  sliceModalVisible.value = true
+}
+
+async function saveSlice() {
+  const isCustom = sliceForm.value.mode === 'CUSTOM'
+  try {
+    await api('/admin/api/kb/documents/' + encodeURIComponent(sliceModalDocId.value) + '/slice', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        libraryId: store.currentKbLibId,
+        sliceMode: sliceForm.value.mode,
+        sliceConfig: isCustom ? {
+          separator: sliceForm.value.sep || '\\n',
+          min: Number(sliceForm.value.min) || 1,
+          max: Number(sliceForm.value.max) || 500,
+          overlap: Number(sliceForm.value.overlap) || 0,
+        } : {},
+      }),
+    })
+    showToast('切片策略已保存（重新上传该文档后按新策略切片）', 'success')
+    sliceModalVisible.value = false
+    loadDocs(store.currentKbLibId)
+  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+}
+
+async function deleteDoc(k) {
+  if (!confirm('确认删除文档「' + (k.title || k.docId) + '」？其 ' + (k.chunks ?? 0) + ' 个切片将一并移除。')) return
+  try {
+    await api('/admin/kb/documents/' + encodeURIComponent(k.docId), { method: 'DELETE' })
+    showToast('文档已删除', 'success')
+    loadDocs(store.currentKbLibId)
+  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+}
+
+async function deleteLib(l) {
+  if (!confirm('确认删除知识库「' + l.name + '」？库内文档将解挂（不删除文档本身）。')) return
+  try {
+    await api('/admin/api/kb/libraries/' + encodeURIComponent(l.libraryId), { method: 'DELETE' })
+    showToast('知识库已删除', 'success')
+    loadLibraries()
+  } catch (e) { showToast('删除失败：' + e.message, 'error') }
+}
+
+const libModalVisible = ref(false)
+const libForm = ref({ libraryId: null, name: '', description: '', embedModel: '', sliceMode: 'AUTO', sep: '\\n', overlap: 50, min: 1, max: 500 })
+
+function openLibModal(lib) {
+  libForm.value = {
+    libraryId: lib?.libraryId ?? null,
+    name: lib?.name || '', description: lib?.description || '',
+    embedModel: lib?.embedModel || '', sliceMode: lib?.sliceMode || 'AUTO',
+    sep: '\\n', overlap: 50, min: 1, max: 500,
+  }
+  try {
+    const cfg = typeof lib?.sliceConfig === 'string' ? JSON.parse(lib.sliceConfig) : (lib?.sliceConfig || {})
+    if (cfg.separator) libForm.value.sep = cfg.separator
+    if (cfg.overlap != null) libForm.value.overlap = cfg.overlap
+    if (cfg.min != null) libForm.value.min = cfg.min
+    if (cfg.max != null) libForm.value.max = cfg.max
+  } catch (ignore) { /* 配置解析失败按默认 */ }
+  libModalVisible.value = true
+}
+
+async function saveLib() {
+  const name = libForm.value.name.trim()
+  if (!name) { showToast('知识库名称必填', 'error'); return }
+  const isCustom = libForm.value.sliceMode === 'CUSTOM'
+  const body = {
+    libraryId: libForm.value.libraryId || undefined,
+    name,
+    description: libForm.value.description.trim(),
+    embedModel: libForm.value.embedModel,
+    sliceMode: libForm.value.sliceMode,
+    sliceConfig: isCustom ? {
+      separator: libForm.value.sep || '\\n',
+      min: Number(libForm.value.min) || 1,
+      max: Number(libForm.value.max) || 500,
+      overlap: Number(libForm.value.overlap) || 0,
+    } : {},
+  }
+  try {
+    await api('/admin/api/kb/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    showToast(libForm.value.libraryId ? '设置已保存' : '知识库已创建', 'success')
+    libModalVisible.value = false
+    if (detailVisible.value && store.currentKbLibId) loadDocs(store.currentKbLibId)
+    else loadLibraries()
+  } catch (e) { showToast('保存失败：' + e.message, 'error') }
+}
+
+/* ---------- 检索测试 ---------- */
+const testQ = ref('')
+const testLoading = ref(false)
+const testResults = ref([])
+const testRan = ref(false)
+
+async function runTest() {
+  if (!testQ.value.trim()) { showToast('请输入检索问题', 'warn'); return }
+  testLoading.value = true
+  try {
+    const d = await api('/admin/api/kb/search?q=' + encodeURIComponent(testQ.value.trim()) + '&topK=12')
+    const docIds = new Set(docs.value.map(k => k.docId))
+    testResults.value = (d || [])
+      .filter(r => !r.docId || docIds.size === 0 || docIds.has(r.docId))
+      .slice(0, 5)
+    testRan.value = true
+  } catch (e) { showToast('检索失败：' + e.message, 'error'); testRan.value = true }
+}
+
+/* ---------- 生命周期 ---------- */
+onMounted(() => {
+  loadLibraries()
+  // 概览快捷入口：跳转知识中心并触发上传
+  if (store.pendingAction === 'kb:upload') {
+    store.pendingAction = null
+    nextTick(() => uploadInput.value?.click())
+  }
+  // 总线：其它视图触发上传（仅库详情态有效）
+  on('kb:upload', () => {
+    if (detailVisible.value) nextTick(() => uploadInput.value?.click())
+    else showToast('请先打开一个知识库再上传', 'warn')
+  })
+})
+</script>
+
+<template>
+  <div class="flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
+    <!-- 库列表态 -->
+    <div v-if="!detailVisible" class="flex-1 flex flex-col space-y-5">
+      <!-- 原型风格渐变横幅 -->
+      <div class="rounded-2xl overflow-hidden px-7 py-6 flex items-center justify-between shrink-0" style="background:linear-gradient(105deg,#eef2ff,#e8ecfd 45%,#dde8fd)">
+        <div>
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-300/60"><Folder class="w-5 h-5 text-white" /></div>
+            <div>
+              <h2 class="text-[17px] font-bold text-slate-800">知识中心</h2>
+              <p class="text-[12.5px] text-slate-500 mt-0.5">先创建知识库，在其中上传文档，每个文档可单独设置切片策略</p>
+            </div>
+          </div>
+          <div class="mt-4 flex flex-wrap gap-3">
+            <div v-for="f in [['file-text', '支持多种文件格式', 'PDF / Word / Excel / TXT'], ['shuffle', '智能切片处理', '支持自定义切片策略'], ['layers', '向量化检索', '提升内容检索效率']]" :key="f[1]"
+                 class="flex items-center gap-2.5 bg-white/70 rounded-xl px-3 py-2">
+              <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-indigo-500 shadow-sm"><component :is="{ 'file-text': FileText, 'shuffle': Shuffle, 'layers': Layers }[f[0]] || FileText" class="w-4 h-4" /></div>
+              <div class="leading-tight"><div class="text-[12.5px] font-bold text-slate-700">{{ f[1] }}</div><div class="text-[10.5px] text-slate-400 mt-0.5">{{ f[2] }}</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="hidden lg:block text-right">
+          <div class="text-[12px] text-slate-500">当前共有</div>
+          <div class="text-[34px] font-bold text-indigo-600 leading-tight">{{ heroTotal }}</div>
+          <div class="text-[12px] text-slate-500">个知识库 · {{ heroChunks }} 切片</div>
+        </div>
+      </div>
+
+      <div class="card-r flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100">
+          <h1 class="text-[16px] font-bold text-slate-800">全部知识库</h1>
+          <span class="pill pill-blue">共 {{ filtered().length }} 个</span>
+          <div class="ml-auto flex items-center gap-2">
+            <SearchBox v-model="search" placeholder="搜索知识库名称 / 描述" width="240px" />
+            <div class="flex items-center border border-slate-300 rounded-lg overflow-hidden" title="切换视图">
+              <button class="kb-view-btn" :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'"><LayoutGrid class="w-4 h-4" /></button>
+              <button class="kb-view-btn" :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'"><List class="w-4 h-4" /></button>
+            </div>
+            <button class="btn-primary inline-flex items-center gap-1.5" @click="openLibModal()"><Plus class="w-4 h-4" /> 新建知识库</button>
+          </div>
+        </div>
+
+        <!-- 卡片视图 -->
+        <div v-if="viewMode === 'card'" class="flex-1 overflow-y-auto p-5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+            <div v-for="(l, i) in filtered()" :key="l.libraryId" class="kb-lib-card" :style="{ borderLeft: '4px solid ' + ACCENTS[i % 4].bar }" @click="openKb(l)">
+              <div class="flex items-start justify-between">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" :style="{ background: ACCENTS[i % 4].iconBg, color: ACCENTS[i % 4].iconFg }">
+                    <BookMarked class="w-5 h-5" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="font-bold text-[15px] text-slate-800 truncate">{{ l.name }}</div>
+                    <div class="text-[11px] text-slate-400 mt-1 flex items-center gap-1 font-mono truncate">
+                      <Fingerprint class="w-3 h-3 shrink-0" />{{ l.libraryId }}
+                    </div>
+                  </div>
+                </div>
+                <button class="kb-card-more" title="库设置" @click.stop="openLibModal(l)"><Ellipsis class="w-4 h-4" /></button>
+              </div>
+              <p class="text-[13px] text-slate-400 line-clamp-1 min-h-[1.6em]">{{ l.description || '暂无描述' }}</p>
+              <div class="pt-3 border-t border-slate-100 grid grid-cols-3 gap-2">
+                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><Calendar class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" /><span class="text-[12px] font-mono">{{ (l.createdAt || '-').slice(5, 16) }}</span></div><div class="text-[11px] text-slate-400 mt-1">创建时间</div></div>
+                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><FileText class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" />{{ l.docCount ?? 0 }}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
+                <div><div class="flex items-center gap-1.5 text-[13px] font-bold text-slate-700"><Layers class="w-3.5 h-3.5" :style="{ color: ACCENTS[i % 4].ico }" />{{ l.chunkCount ?? 0 }}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
+              </div>
+              <div class="flex items-center gap-2" @click.stop>
+                <button class="kb-open-btn" @click="openKb(l)"><FolderOpen class="w-3.5 h-3.5" /> 打开</button>
+                <button class="kb-del-btn" title="删除" @click="deleteLib(l)"><Trash2 class="w-3.5 h-3.5" /></button>
+              </div>
+            </div>
+          </div>
+          <div v-if="!filtered().length" class="text-center py-16"><div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-300 flex items-center justify-center text-2xl mx-auto mb-3"><Folder class="w-8 h-8" /></div><p class="text-[13px] text-slate-400">暂无知识库，点击「新建知识库」开始</p></div>
+        </div>
+
+        <!-- 列表视图 -->
+        <div v-else class="flex-1 overflow-y-auto">
+          <div class="table-wrap" :class="{ 'tbl-loading': listLoading }">
+            <table>
+              <thead><tr>
+                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>创建时间</th><th style="width:250px">操作</th>
+              </tr></thead>
+              <tbody>
+                <tr v-for="l in filtered()" :key="l.libraryId" class="cursor-pointer" @click="openKb(l)">
+                  <td>
+                    <div class="flex items-center gap-2.5">
+                      <div class="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center text-blue-500 flex-shrink-0"><BookMarked class="w-4 h-4" /></div>
+                      <div class="min-w-0">
+                        <div class="font-medium">{{ l.name }}</div>
+                        <div class="text-[11px] text-slate-400 font-mono">ID: {{ l.libraryId }}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="max-w-[240px] truncate text-slate-500">{{ l.description || '-' }}</td>
+                  <td><span class="so-tag so-tag--blue">{{ SLICE_NAMES[l.sliceMode] || l.sliceMode || '动态解析' }}</span></td>
+                  <td class="font-bold">{{ l.docCount ?? 0 }}</td>
+                  <td class="font-bold">{{ l.chunkCount ?? 0 }}</td>
+                  <td class="text-slate-400 text-[12px]">{{ l.createdAt || '-' }}</td>
+                  <td @click.stop>
+                    <div class="flex items-center gap-1.5">
+                      <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openKb(l)"><FolderOpen class="w-3 h-3" /> 打开</button>
+                      <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openLibModal(l)"><Settings2 class="w-3 h-3" /> 设置</button>
+                      <button class="btn-danger-mini" @click="deleteLib(l)">删除</button>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-if="!filtered().length"><td colspan="7" class="empty-tip">没有匹配的知识库</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 库详情态 -->
+    <div v-else class="flex-1 flex flex-col space-y-5">
+      <button class="inline-flex items-center gap-2 text-[13px] text-slate-500 hover:text-indigo-600 w-fit" @click="backToList">
+        <ArrowLeft class="w-3.5 h-3.5" />返回知识库列表
+      </button>
+
+      <!-- 库信息卡 -->
+      <div class="card-r p-6 flex flex-wrap items-center gap-5 shrink-0">
+        <div class="w-14 h-14 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-indigo-200 shrink-0" style="background:linear-gradient(135deg,#6366f1,#3b82f6)">
+          <BookMarked class="w-7 h-7" />
+        </div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-[19px] font-bold text-slate-800 truncate">{{ detailLib.name }}</h2>
+            <span class="pill pill-green">已启用</span>
+          </div>
+          <p class="text-[12.5px] text-slate-400 mt-1.5 truncate">
+            {{ detailLib.description || '暂无描述' }} · ID：<span class="font-mono">{{ detailLib.libraryId }}</span>
+          </p>
+        </div>
+        <div class="flex items-center gap-6 pr-2">
+          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ docTotal }}</div><div class="text-[11px] text-slate-400 mt-1">文档数</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ chunkTotal }}</div><div class="text-[11px] text-slate-400 mt-1">切片数</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ detailLib.embedModel || '默认' }}</div><div class="text-[11px] text-slate-400 mt-1">向量模型</div></div>
+          <div class="text-center"><div class="text-[20px] font-bold text-slate-800">{{ SLICE_NAMES[detailLib.sliceMode] || '动态解析' }}</div><div class="text-[11px] text-slate-400 mt-1">切片策略</div></div>
+        </div>
+      </div>
+
+      <!-- tab 卡 -->
+      <div class="card-r flex-1 flex flex-col overflow-hidden">
+        <div class="px-5 pt-3 flex items-center gap-1 border-b border-slate-100 shrink-0">
+          <button class="kb-doc-tab" :class="{ active: docTab === 'docs' }" @click="docTab = 'docs'"><FileText class="w-3.5 h-3.5 mr-1.5" />文档管理</button>
+          <button class="kb-doc-tab" :class="{ active: docTab === 'set' }" @click="docTab = 'set'"><Settings2 class="w-3.5 h-3.5 mr-1.5" />参数设置</button>
+          <button class="kb-doc-tab" :class="{ active: docTab === 'test' }" @click="docTab = 'test'"><Pencil class="w-3.5 h-3.5 mr-1.5" />检索测试</button>
+        </div>
+
+        <!-- 文档管理 -->
+        <div v-if="docTab === 'docs'" class="flex-1 flex flex-col overflow-hidden">
+          <div class="px-5 py-3 flex items-center gap-2.5 border-b border-slate-50 shrink-0">
+            <input ref="uploadInput" type="file" class="hidden" multiple @change="onUpload">
+            <button class="btn-primary inline-flex items-center gap-1.5" @click="uploadInput?.click()"><CloudUpload class="w-4 h-4" /> 上传文档</button>
+            <span class="ml-auto text-[12px] text-slate-400">共 <b class="text-slate-600">{{ docTotal }}</b> 文档 · <b class="text-slate-600">{{ chunkTotal }}</b> 切片</span>
+          </div>
+          <div class="flex-1 overflow-y-auto">
+            <div class="table-wrap">
+              <table>
+                <thead><tr>
+                  <th>文件名</th><th>文件大小</th><th>切片数</th><th>状态</th><th>更新时间</th><th style="width:230px">操作</th>
+                </tr></thead>
+                <tbody>
+                  <tr v-for="k in docs" :key="k.docId">
+                    <td>
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center shrink-0 font-bold text-[10px] uppercase">
+                          {{ (fileNameOf(k).split('.').pop() || 'FILE').slice(0, 4) }}
+                        </div>
+                        <div class="min-w-0">
+                          <div class="font-medium text-slate-700 truncate">{{ fileNameOf(k) || k.title || '（未命名）' }}</div>
+                          <div class="text-[11px] text-slate-400 font-mono truncate">ID: {{ k.docId }}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="text-slate-500">{{ fmtSize(k.fileSize) }}</td>
+                    <td class="font-bold text-slate-700">{{ k.chunks }}</td>
+                    <td>
+                      <span class="pill" :class="docStatusOf(k)[1]">{{ docStatusOf(k)[0] }}{{ docStatusOf(k)[2] }}</span>
+                    </td>
+                    <td class="text-slate-400 text-[12px]">{{ k.ingestedAt || '-' }}</td>
+                    <td>
+                      <div class="flex items-center gap-1.5">
+                        <button v-if="k.ossKey && k.ossKey.trim()" class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="previewDoc(k)"><Eye class="w-3 h-3" /> 预览</button>
+                        <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openSliceModal(k.docId, k.title, k.sliceMode || 'AUTO')"><Settings2 class="w-3 h-3" /> 设置</button>
+                        <button class="btn-danger-mini" @click="deleteDoc(k)"><Trash2 class="w-3 h-3" /> 删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr v-if="!docs.length"><td colspan="6" class="empty-tip">库内暂无文档，点击「上传文档」开始</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 参数设置 -->
+        <div v-else-if="docTab === 'set'" class="flex-1 overflow-y-auto">
+          <form class="p-6 grid grid-cols-1 lg:grid-cols-2 gap-5" @submit.prevent>
+            <div><label class="form-label">知识库名称</label><input v-model="detailLib.name" type="text" class="text-input w-full" maxlength="128"></div>
+            <div><label class="form-label">向量化模型</label><input :value="detailLib.embedModel || '默认（hiox.embed 配置）'" class="text-input w-full" disabled></div>
+            <div class="lg:col-span-2"><label class="form-label">描述</label>
+              <textarea v-model="detailLib.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
+            <div><label class="form-label">默认切片策略</label>
+              <select v-model="detailLib.sliceMode" class="text-input w-full">
+                <option value="AUTO">动态解析（推荐）</option>
+                <option value="HEADING_TITLE">按标题段落切</option>
+                <option value="QA_PAIR">按问答对切片</option>
+                <option value="BY_LINE">按行切片（表格）</option>
+                <option value="CUSTOM">自定义切片</option>
+                <option value="BY_PAGE">按页切片（pdf/ppt）</option>
+                <option value="SINGLE">按单个切片（表格）</option>
+              </select></div>
+            <div class="lg:col-span-2 flex items-center justify-between pt-4 border-t border-slate-100">
+              <span class="text-[12px] text-slate-400">保存后热生效；新策略对之后上传/重新切片的文档生效</span>
+              <button type="button" class="btn-primary inline-flex items-center gap-1.5" @click="saveLib()">
+                <Settings2 class="w-4 h-4" /> 保存设置
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 检索测试 -->
+        <div v-else class="flex-1 overflow-y-auto">
+          <div class="p-6">
+            <div class="flex gap-2.5">
+              <input v-model="testQ" class="text-input flex-1" placeholder="输入问题，验证知识库召回效果" @keydown.enter="runTest()">
+              <button class="btn-primary" @click="runTest()"><Search class="w-4 h-4" /> 检索</button>
+            </div>
+            <p class="text-[11.5px] text-slate-400 mt-2">走与线上问答相同的混合检索链；结果已按当前知识库过滤</p>
+            <div class="mt-4 space-y-3">
+              <div v-for="(r, i) in testResults" :key="i" class="rounded-xl border border-slate-200/70 p-4 anim-up">
+                <div class="flex items-center gap-2">
+                  <span class="pill pill-blue">#{{ i + 1 }}</span>
+                  <span class="text-[12px] text-slate-500 truncate flex-1">{{ r.title || r.docId }}</span>
+                  <span class="pill" :class="r.score >= 0.6 ? 'pill-green' : r.score >= 0.35 ? 'pill-amber' : 'pill-slate'">score {{ Number(r.score).toFixed(3) }}</span>
+                </div>
+                <p class="text-[13px] text-slate-600 leading-relaxed mt-2.5">{{ r.snippet }}</p>
+              </div>
+              <p v-if="!testResults.length && testRan" class="text-[13px] text-slate-400 text-center py-8">未检索到当前知识库的相关切片</p>
+              <p v-if="!testRan" class="text-[13px] text-slate-400 text-center py-10">输入问题开始体验混合检索（全文 + 向量）</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 新建/编辑知识库弹窗 -->
+    <Teleport to="body">
+      <div v-if="libModalVisible" class="fixed inset-0 z-[4200] bg-black/45 flex items-center justify-center p-4" @click.self="libModalVisible = false">
+        <div class="bg-white rounded-xl w-[560px] max-w-[94vw] max-h-[90vh] overflow-y-auto shadow-2xl">
+          <div class="px-5 py-4 border-b border-slate-100 flex items-center">
+            <div class="font-bold text-[15px]">{{ libForm.libraryId ? '知识库设置' : '新建知识库' }}</div>
+            <button class="toolbar-icon-btn ml-auto" @click="libModalVisible = false"><X class="w-4 h-4" /></button>
+          </div>
+          <div class="p-5 space-y-4">
+            <div><label class="form-label">知识库名称 <span class="text-red-500">*</span></label>
+              <input v-model="libForm.name" type="text" class="text-input w-full" maxlength="128" placeholder="如：RTK 产品知识库"></div>
+            <div><label class="form-label">知识库描述</label>
+              <textarea v-model="libForm.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="这个知识库用来回答什么问题"></textarea></div>
+            <div class="grid grid-cols-2 gap-4">
+              <div><label class="form-label">向量化模型</label>
+                <input v-model="libForm.embedModel" type="text" class="text-input w-full" placeholder="留空 = 默认（hiox.embed 配置）"></div>
+              <div><label class="form-label">默认切片策略</label>
+                <select v-model="libForm.sliceMode" class="text-input w-full">
+                  <option value="AUTO">动态解析（推荐）</option>
+                  <option value="HEADING_TITLE">按标题段落切</option>
+                  <option value="QA_PAIR">按问答对切片</option>
+                  <option value="BY_LINE">按行切片（表格）</option>
+                  <option value="CUSTOM">自定义切片</option>
+                  <option value="BY_PAGE">按页切片（pdf/ppt）</option>
+                  <option value="SINGLE">按单个切片（表格）</option>
+                </select></div>
+            </div>
+            <div v-if="libForm.sliceMode === 'CUSTOM'" class="border border-slate-200 rounded-lg p-4 bg-slate-50">
+              <div class="text-[13px] font-medium mb-3">自定义切片参数</div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="form-label">分隔符</label><input v-model="libForm.sep" type="text" class="text-input w-full"></div>
+                <div><label class="form-label">切片重叠</label><input v-model.number="libForm.overlap" type="number" class="text-input w-full" min="0"></div>
+                <div><label class="form-label">切片最小长度</label><input v-model.number="libForm.min" type="number" class="text-input w-full" min="1"></div>
+                <div><label class="form-label">切片最大长度</label><input v-model.number="libForm.max" type="number" class="text-input w-full" min="1"></div>
+              </div>
+            </div>
+          </div>
+          <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
+            <button class="btn-ghost" @click="libModalVisible = false">取消</button>
+            <button class="btn-primary" @click="saveLib">{{ libForm.libraryId ? '保存' : '创建' }}</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 文档切片设置弹窗 -->
+    <Teleport to="body">
+      <div v-if="sliceModalVisible" class="fixed inset-0 z-[4200] bg-black/45 flex items-center justify-center p-4" @click.self="sliceModalVisible = false">
+        <div class="bg-white rounded-xl w-[640px] max-w-[94vw] overflow-hidden shadow-2xl">
+          <div class="px-5 py-4 border-b border-slate-100 flex items-center">
+            <div class="font-bold text-[15px]">文档切片设置</div>
+            <div class="text-[11px] text-slate-400 ml-3 truncate">{{ sliceForm.title }}</div>
+            <button class="toolbar-icon-btn ml-auto" @click="sliceModalVisible = false"><X class="w-4 h-4" /></button>
+          </div>
+          <div class="p-5 space-y-4">
+            <div><label class="form-label">切片模式</label>
+              <select v-model="sliceForm.mode" class="text-input w-full">
+                <option value="AUTO">动态解析（表格类按行，其余标题段落）</option>
+                <option value="HEADING_TITLE">按标题段落切</option>
+                <option value="QA_PAIR">按问答对切片</option>
+                <option value="BY_LINE">按行切片（xls/xlsx/csv）</option>
+                <option value="CUSTOM">自定义切片</option>
+                <option value="BY_PAGE">按页切片（pdf/ppt/pptx）</option>
+                <option value="SINGLE">按单个切片（表格）</option>
+              </select></div>
+            <div v-if="sliceForm.mode === 'CUSTOM'" class="border border-slate-200 rounded-lg p-4 bg-slate-50">
+              <div class="text-[13px] font-medium mb-3">自定义切片参数</div>
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="form-label">分隔符</label><input v-model="sliceForm.sep" type="text" class="text-input w-full"></div>
+                <div><label class="form-label">切片重叠</label><input v-model.number="sliceForm.overlap" type="number" class="text-input w-full" min="0"></div>
+                <div><label class="form-label">切片最小长度</label><input v-model.number="sliceForm.min" type="number" class="text-input w-full" min="1"></div>
+                <div><label class="form-label">切片最大长度</label><input v-model.number="sliceForm.max" type="number" class="text-input w-full" min="1"></div>
+              </div>
+            </div>
+            <p class="text-[12px] text-slate-400">保存后需重新上传该文档才会按新策略切片（历史切片保留至重新上传）。</p>
+          </div>
+          <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
+            <button class="btn-ghost" @click="sliceModalVisible = false">取消</button>
+            <button class="btn-primary" @click="saveSlice">保存</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+  </div>
+</template>

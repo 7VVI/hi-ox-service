@@ -9,6 +9,8 @@ import com.hiox.storage.mysql.vo.FaqRowVO;
 import com.hiox.storage.mysql.vo.FaqSaveReqVO;
 import com.hiox.server.service.console.ConsoleFaqService;
 import com.hiox.storage.milvus.MilvusFaqStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -18,6 +20,8 @@ import java.util.List;
  */
 @Service
 public class ConsoleFaqServiceImpl implements ConsoleFaqService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConsoleFaqServiceImpl.class);
 
     private final MilvusFaqStore faqStore;
 
@@ -58,12 +62,17 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         try {
             FaqEntry entry = new FaqEntry(question, answer, productLine, nz(req.category()));
             entry.setSource("manual");
-            faqStore.deleteByExpr("source == \"manual\" and question == \""
-                    + MilvusFaqStore.escapeExpr(question) + "\"");
+            // 与 ingestFile 路径一致：补齐 models/keywords/problemType 等非空字段
+            com.hiox.rag.faq.FaqFieldExtractor.enrich(entry);
+            // Milvus 过滤表达式字符串字面量须用单引号（双引号会空匹配且不报错），单引号转义为两个
+            faqStore.deleteByExpr("source == 'manual' and question == '"
+                    + escSingle(question) + "'");
             faqStore.insertEntry(entry);
         } catch (ConsoleException e) {
             throw e;
         } catch (Exception e) {
+            log.error("[faq-save] 保存失败 question={} answer={} productLine={} category={}",
+                    question, answer, productLine, nz(req.category()), e);
             throw new ConsoleException("FAQ 保存失败：" + e.getMessage(), 500);
         }
     }
@@ -75,8 +84,13 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         if (source.isEmpty() || question.isEmpty()) {
             throw new ConsoleException("source/question 必填");
         }
-        faqStore.deleteByExpr("source == \"" + MilvusFaqStore.escapeExpr(source)
-                + "\" and question == \"" + MilvusFaqStore.escapeExpr(question) + "\"");
+        faqStore.deleteByExpr("source == '" + escSingle(source)
+                + "' and question == '" + escSingle(question) + "'");
+    }
+
+    /** Milvus 过滤表达式字符串字面量用单引号包裹，值内单引号双写转义。 */
+    private static String escSingle(String s) {
+        return s.replace("'", "''");
     }
 
     private static String nz(String s) {

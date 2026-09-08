@@ -449,23 +449,47 @@ public final class MilvusFaqStore {
                 ? entry.getProductLine() : PARTITIONS.get(0);
         float[] vec = embedding.embedBatch(List.of(entry.getQuestion())).get(0);
 
+        // 字段一律空安全兜底：Milvus SDK 对 null 字符串字段做 String.length() 会抛 NPE，
+        // 手工新建（未经 FaqFieldExtractor.enrich 补齐）的条目列表字段可能为 null
+        String question = s0(entry.getQuestion());
+        String answer = s0(entry.getAnswer());
+        String productLine = s0(entry.getProductLine());
+        String category = s0(entry.getCategory());
+        String problemType = s0(entry.getProblemType());
+        String source = s0(entry.getSource());
+        List<String> models = entry.getModels() == null ? List.of() : entry.getModels();
+        List<String> errorCodes = entry.getErrorCodes() == null ? List.of() : entry.getErrorCodes();
+        List<String> keywords = entry.getKeywords() == null ? List.of() : entry.getKeywords();
+
+        if (log.isDebugEnabled()) {
+            log.debug("[faq-insertEntry] q={} a={} pl={} cat={} pt={} src={} models={} err={} kw={} vecLen={}",
+                    question, answer, productLine, category, problemType, source,
+                    models.size(), errorCodes.size(), keywords.size(), vec == null ? -1 : vec.length);
+        }
+
         var r = client().insert(InsertParam.newBuilder()
                 .withCollectionName(collection)
                 .withPartitionName(partition)
                 .withFields(List.of(
-                        new InsertParam.Field("question", List.of(entry.getQuestion())),
-                        new InsertParam.Field("answer", List.of(entry.getAnswer())),
-                        new InsertParam.Field("product_line", List.of(entry.getProductLine())),
-                        new InsertParam.Field("category", List.of(entry.getCategory())),
-                        new InsertParam.Field("problem_type", List.of(entry.getProblemType())),
-                        new InsertParam.Field("models", List.of(toJsonArray(entry.getModels()))),
-                        new InsertParam.Field("error_codes", List.of(toJsonArray(entry.getErrorCodes()))),
-                        new InsertParam.Field("keywords", List.of(toJsonArray(entry.getKeywords()))),
-                        new InsertParam.Field("source", List.of(entry.getSource())),
+                        new InsertParam.Field("question", List.of(question)),
+                        new InsertParam.Field("answer", List.of(answer)),
+                        new InsertParam.Field("product_line", List.of(productLine)),
+                        new InsertParam.Field("category", List.of(category)),
+                        new InsertParam.Field("problem_type", List.of(problemType)),
+                        // Array<VarChar> 列：单行值应传 List<String>（包成行维度 List.of(原始List)），
+                        // 传 JsonArray 对象会让服务端按 null 处理抛 NPE
+                        new InsertParam.Field("models", List.of(models)),
+                        new InsertParam.Field("error_codes", List.of(errorCodes)),
+                        new InsertParam.Field("keywords", List.of(keywords)),
+                        new InsertParam.Field("source", List.of(source)),
                         new InsertParam.Field("embedding", List.of(toFloats(vec)))))
                 .build());
         check(r, "insertEntry");
         flushBestEffort();
+    }
+
+    private static String s0(String s) {
+        return s == null ? "" : s;
     }
 
     /** source/question 的 Milvus 表达式字面量转义。 */

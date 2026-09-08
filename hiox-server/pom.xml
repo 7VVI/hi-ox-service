@@ -32,8 +32,47 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
   </dependencies>
 
+  <properties>
+    <!-- 打包时是否自动构建管理后台前端（hiox-server/admin-ui）。调试前端时可 -Dadmin-ui.skip=true 跳过 -->
+    <admin-ui.skip>false</admin-ui.skip>
+  </properties>
+
   <build>
     <plugins>
+      <!--
+        管理后台前端自动构建：generate-resources 阶段在 admin-ui 目录执行
+        npm install + vite build，产物（static/admin/assets）随后由 maven-resources 拷入
+        target/classes；因此 mvn package / mvn spring-boot:run 都会带上最新前端。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-antrun-plugin</artifactId>
+        <version>3.1.0</version>
+        <executions>
+          <execution>
+            <id>build-admin-ui</id>
+            <phase>generate-resources</phase>
+            <configuration>
+              <skip>${admin-ui.skip}</skip>
+              <target>
+                <exec executable="npm.cmd" osfamily="windows" dir="${project.basedir}/admin-ui" failonerror="true">
+                  <arg value="install" /><arg value="--no-audit" /><arg value="--no-fund" />
+                </exec>
+                <exec executable="npm" osfamily="unix" dir="${project.basedir}/admin-ui" failonerror="true">
+                  <arg value="install" /><arg value="--no-audit" /><arg value="--no-fund" />
+                </exec>
+                <exec executable="npm.cmd" osfamily="windows" dir="${project.basedir}/admin-ui" failonerror="true">
+                  <arg value="run" /><arg value="build" />
+                </exec>
+                <exec executable="npm" osfamily="unix" dir="${project.basedir}/admin-ui" failonerror="true">
+                  <arg value="run" /><arg value="build" />
+                </exec>
+              </target>
+            </configuration>
+            <goals><goal>run</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
