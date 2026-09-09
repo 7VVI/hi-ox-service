@@ -1,8 +1,11 @@
 package com.hiox.storage.mysql.vo;
 
-/** FAQ 列表行 VO（id 为 Milvus 自增主键）。 */
+/**
+ * FAQ 列表行 VO。
+ * id 为 Milvus 自增主键（>2^53 超出 JS 安全整数范围），以字符串传递保证精度。
+ */
 public record FaqRowVO(
-        long id,
+        String id,
         String question,
         String answer,
         String source,

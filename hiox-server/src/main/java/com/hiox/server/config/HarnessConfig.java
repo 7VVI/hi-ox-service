@@ -501,7 +501,7 @@ public class HarnessConfig {
         SearchEngineProvider zhiPu = new ZhiPuWebSearchEngine();
 
         safelyRegister(registry, new KnowledgeSearchTool(registry));
-        safelyRegister(registry, new ProductCatalogTool(productRepo));
+//        safelyRegister(registry, new ProductCatalogTool(productRepo));
         safelyRegister(registry, tavily);
         safelyRegister(registry, zhiPu);
         safelyRegister(registry, new AskClarifyTool());

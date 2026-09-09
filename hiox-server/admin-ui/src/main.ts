@@ -17,7 +17,7 @@ declare global {
   }
 }
 
-const VIEW_WHITELIST: string[] = ['overview', 'conversations', 'faq', 'kb', 'models']
+const VIEW_WHITELIST: string[] = ['overview', 'conversations', 'faq', 'kb', 'models', 'skills', 'plugins']
 
 const app = createApp(App)
 // TEMP-DEBUG

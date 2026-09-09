@@ -26,9 +26,9 @@ export interface KbDocument {
   ingestedAt: string
 }
 
-/** FAQ 行（Milvus 条目，id 为 Milvus 自增主键）。 */
+/** FAQ 行（Milvus 条目；id 为 Milvus 自增主键，超出 JS 安全整数范围故以字符串传递）。 */
 export interface FaqRow {
-  id: number
+  id: string
   question: string
   answer: string
   source: string
@@ -36,6 +36,31 @@ export interface FaqRow {
   productLine?: string
   productline?: string
   problemType?: string
+}
+
+/** 插件快照行（ExtensionRegistry.PluginSnapshot）。 */
+export interface PluginRow {
+  pluginId: string
+  extensionPoint: string
+  priority: number
+  channel: string
+  enabled: boolean
+}
+
+/** SKILL 列表行。 */
+export interface SkillRow {
+  name: string
+  description: string
+  fileCount: number
+  dirName: string
+}
+
+/** SKILL 详情（SKILL.md 原文 + 目录文件清单）。 */
+export interface SkillDetail {
+  name: string
+  description: string
+  body: string
+  files: Array<{ name: string; size: number }>
 }
 
 /** 对话审计行。 */

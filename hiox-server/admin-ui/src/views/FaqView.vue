@@ -27,7 +27,22 @@ const loading = ref(false)
 
 const modalVisible = ref(false)
 const modalTitle = ref('新建问答')
-const form = ref({ id: null as number | null, question: '', answer: '', category: '', productLine: 'RTK' })
+const form = ref({ id: null as string | null, question: '', answer: '', category: '', productLine: 'RTK' })
+
+/** 批量删除勾选（id 为字符串，避免大整数精度丢失） */
+const selectedIds = ref<Set<string>>(new Set())
+
+function toggleAll(): void {
+  if (selectedIds.value.size === rows.value.length && rows.value.length > 0) selectedIds.value = new Set()
+  else selectedIds.value = new Set(rows.value.map(r => r.id))
+}
+
+function toggleOne(id: string, checked: boolean): void {
+  const next = new Set(selectedIds.value)
+  if (checked) next.add(id)
+  else next.delete(id)
+  selectedIds.value = next
+}
 
 function applyPage(): void {
   rows.value = allRows.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
@@ -43,6 +58,11 @@ async function load(resetPage = true): Promise<void> {
     if (resetPage) page.value = 1
     page.value = Math.min(page.value, totalPages.value)
     applyPage()
+    // 清理已消失行的勾选（删除/刷新后）
+    const alive = new Set(rows.value.map(r => r.id))
+    if ([...selectedIds.value].some(id => !alive.has(id))) {
+      selectedIds.value = new Set([...selectedIds.value].filter(id => alive.has(id)))
+    }
   } catch (e) { showToast((e as Error).message, 'error') }
   finally { loading.value = false }
 }
@@ -101,16 +121,31 @@ async function save(): Promise<void> {
 }
 
 async function remove(f: FaqRow): Promise<void> {
-  askConfirm(`确认删除该问答？\n${f.question}`, async () => {
-    try {
-      await api('/admin/api/faq/delete', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: f.id }),
-      })
-      showToast('已删除', 'success')
-      load()
-    } catch (e) { showToast('删除失败：' + (e as Error).message, 'error') }
+  askConfirm(`确认删除该问答？\n${f.question}`, () => doDelete([f.id]))
+}
+
+/** 批量删除选中行 */
+async function removeSelected(): Promise<void> {
+  const ids = [...selectedIds.value]
+  if (!ids.length) return
+  askConfirm(`确认删除选中的 ${ids.length} 条问答？`, () => {
+    doDelete(ids).then(ok => { if (ok) selectedIds.value = new Set() })
   })
+}
+
+async function doDelete(ids: string[]): Promise<boolean> {
+  try {
+    await api('/admin/api/faq/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    })
+    showToast(ids.length > 1 ? `已删除 ${ids.length} 条问答` : '已删除', 'success')
+    load()
+    return true
+  } catch (e) {
+    showToast('删除失败：' + (e as Error).message, 'error')
+    return false
+  }
 }
 
 /* ---------- 删除二次确认弹窗（替代浏览器原生 confirm） ---------- */
@@ -181,6 +216,7 @@ onMounted(() => {
       <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100 shrink-0">
         <h1 class="text-[15px] font-bold text-slate-800">问答管理</h1>
         <div class="ml-auto flex items-center gap-2">
+          <button v-if="selectedIds.size > 0" class="btn-danger inline-flex items-center gap-1.5" @click="removeSelected()"><Trash2 class="w-3.5 h-3.5" /> 批量删除（{{ selectedIds.size }}）</button>
           <input ref="importInput" type="file" class="hidden" accept=".doc,.docx,.md,.txt" @change="importFile">
           <button class="btn-ghost inline-flex items-center gap-1.5" @click="importInput?.click()"><FileUp class="w-3.5 h-3.5" /> 导入</button>
           <button class="btn-primary inline-flex items-center gap-1.5" @click="openModal()"><Plus class="w-4 h-4" /> 新建问答</button>
@@ -190,10 +226,17 @@ onMounted(() => {
         <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
+              <th style="width:40px">
+                <input type="checkbox" class="faq-check" :checked="rows.length > 0 && selectedIds.size === rows.length" @change="toggleAll()">
+              </th>
               <th class="cell-left" style="width:30%">问题</th><th class="cell-left" style="width:32%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="f in rows" :key="f.id">
+                <td>
+                  <input type="checkbox" class="faq-check" :checked="selectedIds.has(f.id)"
+                         @change="($event.target as HTMLInputElement).checked ? toggleOne(f.id, true) : toggleOne(f.id, false)">
+                </td>
                 <td class="cell-left font-medium">{{ f.question }}</td>
                 <td class="cell-left text-[#595959]"><div class="max-w-[420px] line-clamp-2">{{ f.answer }}</div></td>
                 <td><span class="so-tag" :class="LINE_COLOR[f.productline || f.productLine || ''] || 'so-tag--info'">{{ f.productline || f.productLine || '-' }}</span></td>
@@ -206,7 +249,7 @@ onMounted(() => {
                   </div>
                 </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="6" class="empty-tip">暂无 FAQ 数据</td></tr>
+              <tr v-if="!rows.length"><td colspan="7" class="empty-tip">暂无 FAQ 数据</td></tr>
             </tbody>
           </table>
         </div>

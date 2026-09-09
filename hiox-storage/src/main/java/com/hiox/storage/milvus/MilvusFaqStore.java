@@ -422,7 +422,11 @@ public final class MilvusFaqStore {
         }
     }
 
-    /** 后台管理：按标量表达式删除条目（转义由调用方使用 {@link #escape} 保证）。 */
+    /**
+     * 后台管理：按标量表达式删除条目（转义由调用方使用 {@link #escape} 保证）。
+     * 删除后以 STRONG 一致性复查残留数量，未生效则重试一次，再失败抛异常——
+     * 避免 Milvus 删除静默失效造成"提示成功但数据还在"。
+     */
     public long deleteByExpr(String expr) {
         try {
             ensureCollection();
@@ -430,11 +434,38 @@ public final class MilvusFaqStore {
                     .withCollectionName(collection)
                     .withExpr(expr).build());
             check(r, "deleteByExpr");
+            if (countMatching(expr) > 0) {
+                log.warn("[milvus] deleteByExpr 后仍有残留 (expr={})，重试一次", expr);
+                client().delete(io.milvus.param.dml.DeleteParam.newBuilder()
+                        .withCollectionName(collection)
+                        .withExpr(expr).build());
+                Thread.sleep(300);
+                if (countMatching(expr) > 0) {
+                    throw new IllegalStateException("删除未生效(expr=" + expr + ")");
+                }
+            }
             return 1; // SDK 未回传删除计数，成功即按已删除处理
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return -1;
         } catch (Exception e) {
             log.warn("[milvus] deleteByExpr failed (expr={}): {}", expr, e.toString());
             return -1;
         }
+    }
+
+    /** STRONG 一致性下统计匹配 expr 的条目数（删除生效性复查用）。 */
+    private long countMatching(String expr) {
+        var resp = client().query(io.milvus.param.dml.QueryParam.newBuilder()
+                .withCollectionName(collection)
+                .withConsistencyLevel(io.milvus.common.clientenum.ConsistencyLevelEnum.STRONG)
+                .withExpr(expr == null || expr.isBlank() ? "" : expr)
+                .withOutFields(List.of("count(*)"))
+                .build());
+        var rows = new io.milvus.response.QueryResultsWrapper(resp.getData())
+                .getRowRecords();
+        return rows.isEmpty() ? 0
+                : ((Number) rows.get(0).get("count(*)")).longValue();
     }
 
     /**

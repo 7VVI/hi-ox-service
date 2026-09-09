@@ -40,9 +40,9 @@
   <!-- ======= 左侧菜单（Thymeleaf 首屏骨架） ======= -->
   <aside id="sidebar" class="w-[220px] bg-[#001529] text-white flex flex-col flex-shrink-0 overflow-hidden">
     <div class="sidebar-header h-[56px] min-h-[56px] flex items-center gap-2.5 px-4 border-b border-white/10 flex-shrink-0">
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1677ff] to-[#69b1ff] flex items-center justify-center text-white font-bold text-xs flex-shrink-0">AI</div>
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[#1677ff] to-[#69b1ff] flex items-center justify-center text-white font-bold text-xs flex-shrink-0">ox</div>
       <div class="sidebar-header-text min-w-0">
-        <div class="font-bold text-[15px] leading-none tracking-wide">AI 客服</div>
+        <div class="font-bold text-[15px] leading-none tracking-wide">Ox Assistant</div>
         <div class="text-[11px] text-[#ffffff80] leading-none mt-1">运营后台</div>
       </div>
     </div>
@@ -62,6 +62,12 @@
       <a href="#" data-view="models" th:attr="onclick=|AdminUI.go('models');return false|"
          class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
         <span class="w-4 h-4 flex-shrink-0 text-center">⚙</span><span class="nav-text">模型管理</span></a>
+      <a href="#" data-view="skills" th:attr="onclick=|AdminUI.go('skills');return false|"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <span class="w-4 h-4 flex-shrink-0 text-center">✦</span><span class="nav-text">SKILL</span></a>
+      <a href="#" data-view="plugins" th:attr="onclick=|AdminUI.go('plugins');return false|"
+         class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] text-[#ffffffa6] hover:text-white hover:bg-white/10">
+        <span class="w-4 h-4 flex-shrink-0 text-center">❖</span><span class="nav-text">插件</span></a>
     </nav>
   </aside>
 

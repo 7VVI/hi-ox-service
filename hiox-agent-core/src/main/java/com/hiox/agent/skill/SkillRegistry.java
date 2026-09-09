@@ -42,6 +42,16 @@ public final class SkillRegistry {
 
     public SkillRegistry(Path baseDir) {
         this.baseDir = baseDir;
+        scan();
+    }
+
+    /** 重扫技能目录（后台在线管理后调用，立即生效且并发安全）。 */
+    public synchronized void reload() {
+        skills.clear();
+        scan();
+    }
+
+    private void scan() {
         if (baseDir == null || !Files.isDirectory(baseDir)) {
             return;
         }
@@ -63,6 +73,11 @@ public final class SkillRegistry {
 
     public boolean isEmpty() {
         return skills.isEmpty();
+    }
+
+    /** 技能根目录（后台管理写 SKILL.md / 删除目录用）；未配置返回 null。 */
+    public Path baseDir() {
+        return baseDir;
     }
 
     /** 注册序即目录序。 */

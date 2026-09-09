@@ -67,6 +67,7 @@ table td { padding: 11px 16px; border-bottom: 1px solid #f5f5f5; font-size: 13px
 .tbl-center td > .flex { justify-content: center; }
 .tbl-center th.cell-left, .tbl-center td.cell-left { text-align: left; }
 /* 每页条数下拉（自定义，箭头随展开旋转，向上弹出） */
+.faq-check { width: 14px; height: 14px; accent-color: #1677ff; cursor: pointer; }
 .ps-box { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; background: #fff; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 12px; color: #595959; cursor: pointer; white-space: nowrap; transition: .15s; }
 .ps-box:hover, .ps-box.open { border-color: #1677ff; color: #1677ff; }
 .ps-chev { width: 14px; height: 14px; transition: transform .2s; }

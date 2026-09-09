@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 
 /** 管理后台视图标识。 */
-export type AdminView = 'overview' | 'conversations' | 'faq' | 'kb' | 'models'
+export type AdminView = 'overview' | 'conversations' | 'faq' | 'kb' | 'models' | 'skills' | 'plugins'
 
 export const VIEW_NAMES: Record<AdminView, string> = {
   overview: '数据概览',
@@ -9,6 +9,8 @@ export const VIEW_NAMES: Record<AdminView, string> = {
   faq: '问答管理',
   kb: '知识中心',
   models: '模型管理',
+  skills: 'SKILL',
+  plugins: '插件',
 }
 
 /** 共享状态：当前视图 / 知识库缓存 / 跨视图动作。 */

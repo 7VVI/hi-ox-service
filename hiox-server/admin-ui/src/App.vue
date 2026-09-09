@@ -9,6 +9,8 @@ import ConversationsView from '@/views/ConversationsView.vue'
 import FaqView from '@/views/FaqView.vue'
 import KbView from '@/views/KbView.vue'
 import ModelsView from '@/views/ModelsView.vue'
+import SkillsView from '@/views/SkillsView.vue'
+import PluginsView from '@/views/PluginsView.vue'
 
 const VIEWS = {
   overview: OverviewView,
@@ -16,6 +18,8 @@ const VIEWS = {
   faq: FaqView,
   kb: KbView,
   models: ModelsView,
+  skills: SkillsView,
+  plugins: PluginsView,
 } as const
 
 type ViewKey = keyof typeof VIEWS
