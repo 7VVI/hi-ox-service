@@ -54,7 +54,65 @@ public final class MySqlDatabase {
                 log.warn("[mysql] statement skipped: {} … cause: {}", preview(stmt), e.getMessage());
             }
         }
+        ok += migrateLegacyColumns();
         log.info("[mysql] schema installed {}/{} statements ok", ok, stmts.size());
+    }
+
+    /** 存量库平滑加列（CREATE TABLE IF NOT EXISTS 不会补新列）。 */
+    private int migrateLegacyColumns() {
+        int migrated = 0;
+        // kb_library.enabled：知识库启用开关（检索过滤用）
+        try (Connection c = conn(); var ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'kb_library' AND column_name = 'enabled'")) {
+            try (var rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) == 0) {
+                    try (var st = c.createStatement()) {
+                        st.execute("ALTER TABLE kb_library ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1");
+                    }
+                    migrated++;
+                    log.info("[mysql] migrated kb_library.enabled");
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("[mysql] migrate kb_library.enabled skipped: {}", e.getMessage());
+        }
+        // kb_document.created_at：文档首次上传时间（列表倒序排序用；存量行回填为 ingested_at）
+        try (Connection c = conn(); var ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'kb_document' AND column_name = 'created_at'")) {
+            try (var rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) == 0) {
+                    try (var st = c.createStatement()) {
+                        st.execute("ALTER TABLE kb_document ADD COLUMN created_at DATETIME(6) "
+                                + "NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+                        st.execute("UPDATE kb_document SET created_at = ingested_at");
+                    }
+                    migrated++;
+                    log.info("[mysql] migrated kb_document.created_at");
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("[mysql] migrate kb_document.created_at skipped: {}", e.getMessage());
+        }
+        return migrated;
+    }
+
+    /** 已启用知识库允许检索的文档（禁用库的文档不参与 RAG 召回）。 */
+    public java.util.Set<String> enabledLibraryDocIds() {
+        var out = new java.util.HashSet<String>();
+        String sql = """
+                SELECT d.doc_id FROM kb_document d
+                JOIN kb_library l ON l.library_id = d.library_id
+                WHERE l.enabled = 1""";
+        try (Connection c = conn(); var ps = c.prepareStatement(sql); var rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.add(rs.getString(1));
+            }
+        } catch (Exception e) {
+            log.warn("[mysql] enabledLibraryDocIds failed: {}", e.toString());
+        }
+        return out;
     }
 
     /** 语句计数（运维自检/单测用）。 */

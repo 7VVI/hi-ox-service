@@ -47,7 +47,8 @@ public class ConsoleKbLibraryServiceImpl implements ConsoleKbLibraryService {
         try {
             consoleQuery.upsertLibrary(libraryId, name, nz(req.description()),
                     nz(req.embedModel()), orDefault(req.sliceMode(), "AUTO"),
-                    Json.toJson(req.sliceConfig() == null ? Map.of() : req.sliceConfig()));
+                    Json.toJson(req.sliceConfig() == null ? Map.of() : req.sliceConfig()),
+                    req.enabled() == null ? 1 : (req.enabled() != 0 ? 1 : 0));
         } catch (Exception e) {
             throw new ConsoleException("知识库保存失败：" + e.getMessage(), 500);
         }

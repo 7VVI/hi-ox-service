@@ -100,40 +100,9 @@ public final class MilvusFaqStore {
                 io.milvus.param.collection.HasCollectionParam.newBuilder()
                         .withCollectionName(name).build()).getData();
         if (!exists) {
-            FieldType id = FieldType.newBuilder().withName("id")
-                    .withDataType(io.milvus.grpc.DataType.Int64)
-                    .withPrimaryKey(true).withAutoID(true).build();
-            FieldType question = FieldType.newBuilder().withName("question")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(1024).build();
-            FieldType answer = FieldType.newBuilder().withName("answer")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(8192).build();
-            FieldType line = FieldType.newBuilder().withName("product_line")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(64).build();
-            FieldType category = FieldType.newBuilder().withName("category")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(256).build();
-            FieldType type = FieldType.newBuilder().withName("problem_type")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(64).build();
-            FieldType models = FieldType.newBuilder().withName("models")
-                    .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
-                    .withMaxCapacity(20).withMaxLength(64).build();
-            FieldType codes = FieldType.newBuilder().withName("error_codes")
-                    .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
-                    .withMaxCapacity(20).withMaxLength(64).build();
-            FieldType kws = FieldType.newBuilder().withName("keywords")
-                    .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
-                    .withMaxCapacity(20).withMaxLength(64).build();
-            FieldType source = FieldType.newBuilder().withName("source")
-                    .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(256).build();
-            FieldType vec = FieldType.newBuilder().withName("embedding")
-                    .withDataType(io.milvus.grpc.DataType.FloatVector).withDimension(dim).build();
-
-            var r = client().createCollection(CreateCollectionParam.newBuilder()
-                    .withCollectionName(name)
-                    .withFieldTypes(List.of(id, question, answer, line, category, type,
-                            models, codes, kws, source, vec))
-                    .build());
-            check(r, "createCollection");
-            log.info("[milvus] collection {} created (dim={})", name, dim);
+            createCollectionWithSchema();
+        } else {
+            upgradeForEnabledIfNeeded();
         }
 
         // 存量库平滑加分区/索引（SDK 幂等：已存在时报错被忽略）
@@ -151,6 +120,77 @@ public final class MilvusFaqStore {
                 .withCollectionName(name).build());
         check(load, "loadCollection");
         ready = true;
+    }
+
+    /** 按 dim 建全量 schema（含 enabled 启停字段）。 */
+    private void createCollectionWithSchema() {
+        FieldType id = FieldType.newBuilder().withName("id")
+                .withDataType(io.milvus.grpc.DataType.Int64)
+                .withPrimaryKey(true).withAutoID(true).build();
+        FieldType question = FieldType.newBuilder().withName("question")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(1024).build();
+        FieldType answer = FieldType.newBuilder().withName("answer")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(8192).build();
+        FieldType line = FieldType.newBuilder().withName("product_line")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(64).build();
+        FieldType category = FieldType.newBuilder().withName("category")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(256).build();
+        FieldType type = FieldType.newBuilder().withName("problem_type")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(64).build();
+        FieldType enabled = FieldType.newBuilder().withName("enabled")
+                .withDataType(io.milvus.grpc.DataType.Int64).build();
+        FieldType models = FieldType.newBuilder().withName("models")
+                .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
+                .withMaxCapacity(20).withMaxLength(64).build();
+        FieldType codes = FieldType.newBuilder().withName("error_codes")
+                .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
+                .withMaxCapacity(20).withMaxLength(64).build();
+        FieldType kws = FieldType.newBuilder().withName("keywords")
+                .withDataType(io.milvus.grpc.DataType.Array).withElementType(io.milvus.grpc.DataType.VarChar)
+                .withMaxCapacity(20).withMaxLength(64).build();
+        FieldType source = FieldType.newBuilder().withName("source")
+                .withDataType(io.milvus.grpc.DataType.VarChar).withMaxLength(256).build();
+        FieldType vec = FieldType.newBuilder().withName("embedding")
+                .withDataType(io.milvus.grpc.DataType.FloatVector).withDimension(dim).build();
+
+        var r = client().createCollection(CreateCollectionParam.newBuilder()
+                .withCollectionName(collection)
+                .withFieldTypes(List.of(id, question, answer, line, category, type,
+                        models, codes, kws, source, enabled, vec))
+                .build());
+        check(r, "createCollection");
+        log.info("[milvus] collection {} created (dim={})", collection, dim);
+    }
+
+    /**
+     * 存量集合平滑升级到 enabled 字段（旧集合无该字段）：Milvus 不支持加字段，
+     * 只能删集合重建——schema 由本类幂等重建（分区/索引/加载），旧数据随之丢失。
+     */
+    private void upgradeForEnabledIfNeeded() {
+        try {
+            var desc = client().describeCollection(DescribeCollectionParam.newBuilder()
+                    .withCollectionName(collection).build());
+            boolean hasEnabled = desc.getStatus() == R.Status.Success.getCode()
+                    && desc.getData().getSchema().getFieldsList().stream()
+                            .anyMatch(f -> "enabled".equals(f.getName()));
+            if (hasEnabled) {
+                return;
+            }
+            log.warn("[milvus] 集合 {} 缺少 enabled 字段，重建集合以启用 FAQ 启停能力（旧数据将丢失）", collection);
+            var drop = client().dropCollection(io.milvus.param.collection.DropCollectionParam.newBuilder()
+                    .withCollectionName(collection).build());
+            check(drop, "dropCollection(upgrade)");
+            Boolean exists = client().hasCollection(
+                    io.milvus.param.collection.HasCollectionParam.newBuilder()
+                            .withCollectionName(collection).build()).getData();
+            if (Boolean.TRUE.equals(exists)) {
+                throw new IllegalStateException("升级重建失败：集合仍存在");
+            }
+            // 回到创建分支：重建 schema（含 enabled）+ 分区 + 索引 + 加载
+            createCollectionWithSchema();
+        } catch (Exception e) {
+            log.warn("[milvus] enabled 字段升级失败（本次跳过，仍按旧 schema 使用）: {}", e.toString());
+        }
     }
 
     private void createIndexIfMissing(String collection, String field,
@@ -309,6 +349,7 @@ public final class MilvusFaqStore {
                 .withMetricType(MetricType.COSINE)
                 .withConsistencyLevel(io.milvus.common.clientenum.ConsistencyLevelEnum.STRONG)
                 .withOutFields(List.of("question", "answer", "category", "source"))
+                .withExpr("enabled == 1")  // 检索只命中启用的问答
                 .withVectors(List.of(vec))
                 .withVectorFieldName("embedding")
                 .withTopK(topK)
@@ -402,19 +443,23 @@ public final class MilvusFaqStore {
                     .withCollectionName(collection)
                     .withExpr(expr == null || expr.isBlank() ? "" : expr)
                     .withOutFields(List.of("id", "question", "answer", "source",
-                            "category", "product_line", "problem_type"))
+                            "category", "product_line", "problem_type", "enabled"))
                     .withLimit((long) Math.max(1, limit))
                     .build());
             check(resp, "query");
             var rows = new io.milvus.response.QueryResultsWrapper(resp.getData()).getRowRecords();
-            return rows.stream().map(r -> new FaqRow(
-                    r.get("id") instanceof Number n ? n.longValue() : -1L,
-                    String.valueOf(r.get("question")),
-                    r.get("answer") == null ? "" : String.valueOf(r.get("answer")),
-                    r.get("source") == null ? "" : String.valueOf(r.get("source")),
-                    r.get("category") == null ? "" : String.valueOf(r.get("category")),
-                    r.get("product_line") == null ? "" : String.valueOf(r.get("product_line")),
-                    r.get("problem_type") == null ? "" : String.valueOf(r.get("problem_type"))))
+            return rows.stream()
+                    .map(r -> new FaqRow(
+                            r.get("id") instanceof Number n ? n.longValue() : -1L,
+                            String.valueOf(r.get("question")),
+                            r.get("answer") == null ? "" : String.valueOf(r.get("answer")),
+                            r.get("source") == null ? "" : String.valueOf(r.get("source")),
+                            r.get("category") == null ? "" : String.valueOf(r.get("category")),
+                            r.get("product_line") == null ? "" : String.valueOf(r.get("product_line")),
+                            r.get("problem_type") == null ? "" : String.valueOf(r.get("problem_type")),
+                            r.get("enabled") instanceof Number en ? en.longValue() != 0 : true))
+                    // 自增 id 单调递增 = 创建时间序；倒序 = 最新问答在前
+                    .sorted(java.util.Comparator.comparingLong(FaqRow::id).reversed())
                     .toList();
         } catch (Exception e) {
             log.warn("[milvus] listEntries failed (expr={}): {}", expr, e.toString());
@@ -470,11 +515,16 @@ public final class MilvusFaqStore {
 
     /**
      * 后台管理：单条插入（不做删除，调用方需先按 id 或 source+question 自行删旧）。
-     * 只对 question 向量化；插入其产品线分区。
+     * 只对 question 向量化；插入其产品线分区；默认启用。
      *
      * @return Milvus 自增主键 id（未取回时返回 -1）
      */
     public long insertEntry(FaqEntry entry) {
+        return insertEntry(entry, true);
+    }
+
+    /** 带启停状态的单条插入（enabled=false = 检索与列表可见但被过滤）。 */
+    public long insertEntry(FaqEntry entry, boolean enabled) {
         if (!available()) {
             throw new IllegalStateException("Milvus/Embedding 未配置，无法写入 FAQ");
         }
@@ -510,6 +560,7 @@ public final class MilvusFaqStore {
                         new InsertParam.Field("product_line", List.of(productLine)),
                         new InsertParam.Field("category", List.of(category)),
                         new InsertParam.Field("problem_type", List.of(problemType)),
+                        new InsertParam.Field("enabled", List.of(enabled ? 1L : 0L)),
                         // Array<VarChar> 列：单行值应传 List<String>（包成行维度 List.of(原始List)），
                         // 传 JsonArray 对象会让服务端按 null 处理抛 NPE
                         new InsertParam.Field("models", List.of(models)),
@@ -542,9 +593,9 @@ public final class MilvusFaqStore {
         return escape(s);
     }
 
-    /** 后台管理条目（列表视图）；id 为 Milvus 自增主键。 */
+    /** 后台管理条目（列表视图）；id 为 Milvus 自增主键，enabled 为启停状态。 */
     public record FaqRow(long id, String question, String answer, String source,
-                         String category, String productLine, String problemType) {
+                         String category, String productLine, String problemType, boolean enabled) {
     }
 
     /** COSINE 相似度(-1~1) → 0~1 归一，供统一阈值判定。 */

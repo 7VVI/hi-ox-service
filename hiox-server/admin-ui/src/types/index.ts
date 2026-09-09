@@ -36,6 +36,8 @@ export interface FaqRow {
   productLine?: string
   productline?: string
   problemType?: string
+  /** 启停状态（禁用时检索自动过滤） */
+  enabled?: boolean
 }
 
 /** 插件快照行（ExtensionRegistry.PluginSnapshot）。 */
@@ -76,6 +78,38 @@ export interface ConversationRow {
   createdAt?: string
   lastactiveat?: string
   lastActiveAt?: string
+}
+
+/** 反馈效果行（后端 FeedbackRowVO：含所属轮次的问题/回答摘要）。 */
+export interface FeedbackRow {
+  feedbackid?: number | string
+  feedbackId?: number | string
+  conversationid?: string
+  conversationId?: string
+  conversationtitle?: string
+  conversationTitle?: string
+  turnseq?: number | string
+  turnSeq?: number | string
+  turnid?: string
+  turnId?: string
+  rating?: string
+  userpreview?: string
+  userPreview?: string
+  assistantdigest?: string
+  assistantDigest?: string
+  createdat?: string
+  createdAt?: string
+}
+
+/** 反馈效果统计（指标卡 + 近 N 天趋势）。 */
+export interface FeedbackStats {
+  total: number
+  good: number
+  bad: number
+  goodrate?: number
+  goodRate?: number
+  unavailable?: boolean
+  trend: Array<{ day: string; good: number; bad: number }>
 }
 
 /** 模型配置行（对话 / 向量）。 */

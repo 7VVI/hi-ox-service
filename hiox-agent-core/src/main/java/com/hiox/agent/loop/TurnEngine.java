@@ -119,7 +119,7 @@ public final class TurnEngine {
                 .orElseThrow(() -> HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND, "会话 %s 不存在", sessionId));
         if (!sessions.tryLockTurn(sessionId)) {
             emit(sessionId, new AgentEvent.TurnDegraded("TURN_BUSY", ErrorCode.TURN_BUSY.friendlyMessage()));
-            emit(sessionId, new AgentEvent.TurnCompleted("busy"));
+            emit(sessionId, new AgentEvent.TurnCompleted("busy", events.currentSeq(sessionId)));
             return;
         }
         try {
@@ -344,8 +344,9 @@ public final class TurnEngine {
         sessions.save(t.state);
     }
 
+    /** 终态事件：携带本轮事件序号（= 历史表 turn_seq），前端反馈按此定位轮次。 */
     private void complete(SessionState s, String reason) {
-        emit(s.id(), new AgentEvent.TurnCompleted(reason));
+        emit(s.id(), new AgentEvent.TurnCompleted(reason, events.currentSeq(s.id())));
     }
 
     private void degradeAndComplete(SessionState s, String code, String tip) {

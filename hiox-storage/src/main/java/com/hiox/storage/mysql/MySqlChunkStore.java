@@ -71,9 +71,19 @@ public final class MySqlChunkStore implements ChunkStore {
                 doc.setSha256(nz(info.sha256()));
             }
             documents.upsert(doc);
+            // 批量插入：先发号再一次性多 VALUES 写入（500/批），避免逐条往返
+            var rows = new java.util.ArrayList<com.hiox.storage.mysql.entity.KbChunkEntity>(chunkList.size());
             for (Chunk ch : chunkList) {
-                chunks.insertChunk(nextChunkId(), docId, ch.title(),
-                        ch.pageNo() <= 0 ? null : ch.pageNo(), ch.text());
+                var row = new com.hiox.storage.mysql.entity.KbChunkEntity();
+                row.setChunkId(nextChunkId());
+                row.setDocumentId(docId);
+                row.setTitle(ch.title());
+                row.setPageNo(ch.pageNo() <= 0 ? null : ch.pageNo());
+                row.setContent(ch.text());
+                rows.add(row);
+            }
+            for (int from = 0; from < rows.size(); from += 500) {
+                chunks.insertChunks(rows.subList(from, Math.min(from + 500, rows.size())));
             }
         });
         if (vectorMirror != null) {

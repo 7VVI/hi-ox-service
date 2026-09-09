@@ -1,11 +1,12 @@
 import { reactive } from 'vue'
 
 /** 管理后台视图标识。 */
-export type AdminView = 'overview' | 'conversations' | 'faq' | 'kb' | 'models' | 'skills' | 'plugins'
+export type AdminView = 'overview' | 'conversations' | 'feedback' | 'faq' | 'kb' | 'models' | 'skills' | 'plugins'
 
 export const VIEW_NAMES: Record<AdminView, string> = {
   overview: '数据概览',
   conversations: '对话审计',
+  feedback: '反馈效果',
   faq: '问答管理',
   kb: '知识中心',
   models: '模型管理',
@@ -31,6 +32,8 @@ export interface KbLibraryRow {
   embedModel: string
   sliceMode: string
   sliceConfig: string
+  /** 1=启用 / 0=禁用（禁用的库文档不参与检索） */
+  enabled?: number
   createdAt: string
   docCount: number
   chunkCount: number

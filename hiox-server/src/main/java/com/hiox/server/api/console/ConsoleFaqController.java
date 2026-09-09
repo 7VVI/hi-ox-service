@@ -7,6 +7,7 @@ import com.hiox.storage.mysql.vo.FaqListVO;
 import com.hiox.storage.mysql.vo.FaqSaveReqVO;
 import com.hiox.server.service.console.ConsoleFaqService;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,6 +42,14 @@ public class ConsoleFaqController {
     @PostMapping("/delete")
     public Result<Void> delete(@RequestBody FaqDeleteReqVO req) {
         faqService.delete(req);
+        return ResponseHelper.ok();
+    }
+
+    /** 启停（enabled=false 时检索自动过滤）。 */
+    @PostMapping("/{id}/status")
+    public Result<Void> setStatus(@PathVariable String id,
+                                  @RequestBody com.hiox.server.api.vo.FaqStatusReqVO req) {
+        faqService.setStatus(id, req.enabled());
         return ResponseHelper.ok();
     }
 }

@@ -4,6 +4,7 @@ import com.hiox.common.ErrorCode;
 import com.hiox.common.HioxException;
 import com.hiox.server.api.dto.MessageRequest;
 import com.hiox.server.service.ConversationService;
+import com.hiox.server.service.FeedbackService;
 import com.hiox.server.service.TitleService;
 import jakarta.validation.Valid;
 import org.springframework.http.MediaType;
@@ -28,13 +29,20 @@ public class ConversationController {
 
     private final ConversationService conversations;
     private final TitleService titles;
+    private final FeedbackService feedbacks;
 
-    public ConversationController(ConversationService conversations, TitleService titles) {
+    public ConversationController(ConversationService conversations, TitleService titles,
+                                  FeedbackService feedbacks) {
         this.conversations = conversations;
         this.titles = titles;
+        this.feedbacks = feedbacks;
     }
 
     public record CreateConversationRequest(String userId, String channel) {
+    }
+
+    /** 点赞点踩请求体：turnSeq 来自 turn.completed 帧（对齐历史表轮次序号）。 */
+    public record FeedbackRequest(String rating, Long turnSeq, String turnId) {
     }
 
     @PostMapping("/conversations")
@@ -70,5 +78,17 @@ public class ConversationController {
     public Map<String, Object> title(@PathVariable String cid) {
         String title = titles.titleOf(cid);
         return Map.of("title", title == null ? "" : title);
+    }
+
+    /**
+     * 点赞点踩：一轮一评。同一轮次重复提交由唯一键幂等（先到先得），
+     * 前端已本地锁定不再重复调用；本接口对聊天主链路零阻塞（best-effort）。
+     */
+    @PostMapping("/conversations/{cid}/feedback")
+    public Map<String, Object> feedback(@PathVariable String cid,
+                                        @RequestBody(required = false) FeedbackRequest req) {
+        feedbacks.record(cid, req == null ? null : req.rating(),
+                req == null ? null : req.turnSeq(), req == null ? null : req.turnId());
+        return Map.of("accepted", true);
     }
 }

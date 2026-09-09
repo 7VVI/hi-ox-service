@@ -19,6 +19,20 @@ import type { KbDoc, KbSearchHit } from '@/types/admin'
 
 type KbLib = KbLibraryRow
 
+/** 文档类型图标（assets/filetype-icons/*.svg），未知扩展名回落 unknown.svg。 */
+const DOC_ICONS: Record<string, string> = {
+  pdf: 'pdf', doc: 'doc', docx: 'docx', xls: 'xls', xlsx: 'xlsx',
+  ppt: 'ppt', pptx: 'pptx', csv: 'csv', md: 'md', txt: 'txt', url: 'url',
+}
+
+function extOf(k: KbDoc): string {
+  return (fileNameOf(k).split('.').pop() || '').toLowerCase()
+}
+
+function docIcon(k: KbDoc): string {
+  return '/admin/assets/filetype-icons/' + (DOC_ICONS[extOf(k)] || 'unknown') + '.svg'
+}
+
 /** 卡片主题 → 内联 CSS 变量（--kb-*）。 */
 function themeVars(i: number): Record<string, string> {
   const t = kbThemeOf(i)
@@ -89,16 +103,29 @@ async function loadDocs(libraryId: string | null): Promise<void> {
     chunkTotal.value = docs.value.reduce((s, k) => s + (Number(k.chunks) || 0), 0)
     if (d.library) detailLib.value = sqlKey(d.library) as KbLib
   } catch (e) { showToast(`库内文档加载失败：${(e as Error).message}`, 'error') }
+  scheduleRefresh()
 }
 
-/* ---------- 上传（异步任务化） ---------- */
+/* ---------- 异步摄取状态轮询（自续式：仍有处理中的行则 3s 后再刷，全部完成自动停止） ---------- */
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
 
+function scheduleRefresh(): void {
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null }
+  if (!detailVisible.value) return
+  const busy = docs.value.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
+    || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3))
+  if (busy) refreshTimer = setTimeout(() => {
+    if (detailVisible.value && store.currentKbLibId) loadDocs(store.currentKbLibId)
+  }, 3000)
+}
+
+/* ---------- 上传（异步任务化；状态由自续式轮询刷新） ---------- */
 async function onUpload(e: Event): Promise<void> {
   const input = e.target as HTMLInputElement
   const files = [...(input.files || [])]
   input.value = ''
   if (!files.length) return
+  const uploadedIds: string[] = []
   for (const file of files) {
     const fd = new FormData()
     fd.append('file', file)
@@ -108,17 +135,14 @@ async function onUpload(e: Event): Promise<void> {
       const r = await uploadXhr('/admin/kb/documents', fd, p => card.progress(p))
       const d = r.data || r
       card.done(d.chunks)
+      if (d.docId) uploadedIds.push(String(d.docId))
     } catch (err) { card.fail((err as Error).message) }
   }
   await loadDocs(store.currentKbLibId)
-  scheduleRefresh()
-}
-
-function scheduleRefresh(): void {
-  if (refreshTimer) clearTimeout(refreshTimer)
-  const busy = docs.value.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
-    || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3))
-  if (busy) refreshTimer = setTimeout(() => { if (detailVisible.value) loadDocs(store.currentKbLibId) }, 3000)
+  // 兜底：提交/读取竞态导致新文档暂未出现在列表时，延时补刷一次
+  if (uploadedIds.some(id => !docs.value.some(k => k.docId === id))) {
+    setTimeout(() => { if (detailVisible.value && store.currentKbLibId) loadDocs(store.currentKbLibId) }, 1500)
+  }
 }
 
 /* ---------- 文档预览 ---------- */
@@ -225,12 +249,34 @@ function onConfirm(): void {
   action?.()
 }
 
+/* ---------- 库启用/禁用（禁用的库文档不参与检索） ---------- */
+async function toggleLibrary(l: KbLib, checked: boolean): Promise<void> {
+  const target = checked ? 1 : 0
+  let cfg: any = {}
+  try { cfg = l.sliceConfig ? JSON.parse(l.sliceConfig) : {} } catch { /* 忽略坏 JSON */ }
+  try {
+    await api('/admin/api/kb/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        libraryId: l.libraryId, name: l.name, description: l.description || '',
+        embedModel: l.embedModel || '', sliceMode: l.sliceMode || 'AUTO',
+        sliceConfig: cfg, enabled: target,
+      }),
+    })
+    l.enabled = target
+  } catch (e) {
+    showToast(`操作失败：${(e as Error).message}`, 'error')
+    l.enabled = target === 1 ? 0 : 1
+  }
+}
+
 /* ---------- 库新建/设置弹窗 ---------- */
 const libModalVisible = ref(false)
 const libForm = ref({
   libraryId: null as string | null,
   name: '', description: '', embedModel: '', sliceMode: 'AUTO',
   sep: '\\n', overlap: 50, min: 1, max: 500,
+  enabled: 1 as number,
 })
 
 function openLibModal(lib?: KbLib): void {
@@ -239,6 +285,7 @@ function openLibModal(lib?: KbLib): void {
     name: lib?.name || '', description: lib?.description || '',
     embedModel: lib?.embedModel || '', sliceMode: lib?.sliceMode || 'AUTO',
     sep: '\\n', overlap: 50, min: 1, max: 500,
+    enabled: lib?.enabled === 0 ? 0 : 1,
   }
   try {
     const cfg = typeof lib?.sliceConfig === 'string' && lib.sliceConfig
@@ -264,6 +311,7 @@ async function saveLib(): Promise<void> {
         description: libForm.value.description.trim(),
         embedModel: libForm.value.embedModel,
         sliceMode: libForm.value.sliceMode,
+        enabled: libForm.value.enabled === 0 ? 0 : 1,
         sliceConfig: isCustom ? {
           separator: libForm.value.sep || '\\n',
           min: Number(libForm.value.min) || 1,
@@ -405,6 +453,10 @@ onUnmounted(() => {
               </div>
               <div class="flex items-center gap-2 relative" @click.stop>
                 <button class="kb-open-btn" @click="openKb(l)"><FolderOpen class="w-3.5 h-3.5" /> 打开</button>
+                <label class="sw" :title="l.enabled === 0 ? '当前已禁用' : '当前已启用'">
+                  <input type="checkbox" :checked="l.enabled !== 0" @change="toggleLibrary(l, ($event.target as HTMLInputElement).checked)">
+                  <i></i>
+                </label>
               </div>
             </div>
           </div>
@@ -416,7 +468,7 @@ onUnmounted(() => {
           <div class="table-wrap" :class="{ 'tbl-loading': listLoading }">
             <table>
               <thead><tr>
-                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>创建时间</th><th style="width:250px">操作</th>
+                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>状态</th><th>创建时间</th><th style="width:250px">操作</th>
               </tr></thead>
               <tbody>
                 <tr v-for="l in filtered()" :key="l.libraryId" class="cursor-pointer" @click="openKb(l)">
@@ -433,6 +485,12 @@ onUnmounted(() => {
                   <td><span class="so-tag so-tag--blue">{{ SLICE_NAMES[l.sliceMode] || l.sliceMode || '动态解析' }}</span></td>
                   <td class="font-bold">{{ l.docCount ?? 0 }}</td>
                   <td class="font-bold">{{ l.chunkCount ?? 0 }}</td>
+                  <td>
+                  <label class="sw" :title="l.enabled === 0 ? '当前已禁用' : '当前已启用'">
+                    <input type="checkbox" :checked="l.enabled !== 0" @change="toggleLibrary(l, ($event.target as HTMLInputElement).checked)">
+                    <i></i>
+                  </label>
+                </td>
                   <td class="text-slate-400 text-[12px]">{{ l.createdAt || '-' }}</td>
                   <td @click.stop>
                     <div class="flex items-center gap-1.5">
@@ -442,7 +500,7 @@ onUnmounted(() => {
                     </div>
                   </td>
                 </tr>
-                <tr v-if="!filtered().length"><td colspan="7" class="empty-tip">没有匹配的知识库</td></tr>
+                <tr v-if="!filtered().length"><td colspan="8" class="empty-tip">没有匹配的知识库</td></tr>
               </tbody>
             </table>
           </div>
@@ -463,7 +521,7 @@ onUnmounted(() => {
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2.5">
             <h2 class="text-[19px] font-bold kb-name truncate">{{ detailLib.name }}</h2>
-            <span class="pill pill-green">已启用</span>
+            <span class="pill shrink-0" :class="detailLib.enabled === 0 ? 'pill-slate' : 'pill-green'">{{ detailLib.enabled === 0 ? '已禁用' : '已启用' }}</span>
           </div>
           <p class="text-[12.5px] text-slate-400 mt-1.5 truncate">
             {{ detailLib.description || '暂无描述' }} · ID：<span class="font-mono">{{ detailLib.libraryId }}</span>
@@ -502,9 +560,7 @@ onUnmounted(() => {
                   <tr v-for="k in docs" :key="k.docId">
                     <td>
                       <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-500 flex items-center justify-center shrink-0 font-bold text-[10px] uppercase">
-                          {{ (fileNameOf(k).split('.').pop() || 'FILE').slice(0, 4) }}
-                        </div>
+                        <img :src="docIcon(k)" class="w-8 h-8 shrink-0" :title="extOf(k) ? extOf(k).toUpperCase() : '未知类型'">
                         <div class="min-w-0">
                           <div class="font-medium text-slate-700 truncate">{{ fileNameOf(k) || k.title || '（未命名）' }}</div>
                           <div class="text-[11px] text-slate-400 font-mono truncate">ID: {{ k.docId }}</div>
@@ -602,7 +658,13 @@ onUnmounted(() => {
             <div class="grid grid-cols-2 gap-4">
               <div><label class="form-label">向量化模型</label>
                 <input v-model="libForm.embedModel" type="text" class="text-input w-full" placeholder="留空 = 默认（hiox.embed 配置）"></div>
-              <div><label class="form-label">默认切片策略</label>
+              <div><label class="form-label">启用状态</label>
+                <div class="flex items-center gap-3 h-[38px]">
+                  <label class="sw"><input type="checkbox" :checked="libForm.enabled === 1" @change="libForm.enabled = ($event.target as HTMLInputElement).checked ? 1 : 0"><i></i></label>
+                  <span class="text-[12.5px] text-slate-500">{{ libForm.enabled === 1 ? '启用中，文档参与检索' : '已禁用，文档不参与检索' }}</span>
+                </div>
+              </div>
+              <div class="lg:col-span-2 col-span-2"><label class="form-label">默认切片策略</label>
                 <select v-model="libForm.sliceMode" class="text-input w-full">
                   <option value="AUTO">动态解析（推荐）</option>
                   <option value="HEADING_TITLE">按标题段落切</option>

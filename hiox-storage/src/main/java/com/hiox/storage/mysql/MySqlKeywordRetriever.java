@@ -55,10 +55,12 @@ public final class MySqlKeywordRetriever implements com.hiox.agent.retrieve.Retr
         if (System.nanoTime() > deadlineNanos) return out;
         if (query == null || query.isBlank()) return out;
         String sql = """
-                SELECT document_id,title,page_no,content,
-                       MATCH(content) AGAINST(? IN NATURAL LANGUAGE MODE) AS relevance
-                FROM kb_chunk
-                WHERE MATCH(content) AGAINST(? IN NATURAL LANGUAGE MODE)
+                SELECT c.document_id, c.title, c.page_no, c.content,
+                       MATCH(c.content) AGAINST(? IN NATURAL LANGUAGE MODE) AS relevance
+                FROM kb_chunk c
+                JOIN kb_document d ON d.doc_id = c.document_id
+                JOIN kb_library l ON l.library_id = d.library_id AND l.enabled = 1
+                WHERE MATCH(c.content) AGAINST(? IN NATURAL LANGUAGE MODE)
                 ORDER BY relevance DESC LIMIT ?""";
         try (var c = db.conn(); var ps = c.prepareStatement(sql)) {
             ps.setString(1, query);

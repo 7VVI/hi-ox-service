@@ -3,6 +3,9 @@ package com.hiox.storage.mysql.mapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.hiox.storage.mysql.vo.ConversationDetailVO;
 import com.hiox.storage.mysql.vo.ConversationRowVO;
+import com.hiox.storage.mysql.vo.FeedbackCountVO;
+import com.hiox.storage.mysql.vo.FeedbackRowVO;
+import com.hiox.storage.mysql.vo.FeedbackTrendVO;
 import com.hiox.storage.mysql.vo.KbDocVO;
 import com.hiox.storage.mysql.vo.KbLibraryVO;
 import com.hiox.storage.mysql.vo.TurnRowVO;
@@ -36,6 +39,21 @@ public interface ConsoleQueryMapper {
     /** 删除会话主记录（历史轮次由 ConversationMapper/ConversationHistoryMapper 级联清理）。 */
     int deleteConversation(@Param("id") String id);
 
+    // ------------------------------------------------------------- 反馈效果
+
+    /** 反馈分页：query 模糊匹配会话 ID/标题；rating=good|bad 过滤；日期范围限定创建时间（空串不限）。分页由 MyBatis-Plus 分页插件物理执行。 */
+    IPage<FeedbackRowVO> selectFeedbackPage(IPage<FeedbackRowVO> page,
+                                            @Param("query") String query,
+                                            @Param("rating") String rating,
+                                            @Param("startDate") String startDate,
+                                            @Param("endDate") String endDate);
+
+    /** 反馈全量计数（总数/好评/差评，供指标卡）。 */
+    FeedbackCountVO selectFeedbackCount();
+
+    /** 近 days 天按日好评/差评计数（趋势图；无反馈的日期缺行，由服务层补零）。 */
+    List<FeedbackTrendVO> selectFeedbackTrend(@Param("days") int days);
+
     // ------------------------------------------------------------- 知识库后台
 
     /** 全部文档清单（含归档元数据与异步摄取任务态），最近摄取在前。 */
@@ -46,10 +64,11 @@ public interface ConsoleQueryMapper {
 
     // ------------------------------------------------------------- 知识库实体
 
-    /** 知识库新建/设置（同 libraryId 幂等覆盖）。 */
+    /** 知识库新建/设置（同 libraryId 幂等覆盖）；enabled=1/0 控制库级启停。 */
     int upsertLibrary(@Param("libraryId") String libraryId, @Param("name") String name,
                       @Param("description") String description, @Param("embedModel") String embedModel,
-                      @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig);
+                      @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig,
+                      @Param("enabled") int enabled);
 
     /** 知识库列表（附文档数/分块数汇总），按创建时间倒序。 */
     List<KbLibraryVO> selectLibraries();

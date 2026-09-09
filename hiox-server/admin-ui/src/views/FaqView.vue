@@ -148,6 +148,20 @@ async function doDelete(ids: string[]): Promise<boolean> {
   }
 }
 
+/** 启停切换（禁用后检索自动过滤） */
+async function toggleStatus(f: FaqRow, checked: boolean): Promise<void> {
+  try {
+    await api('/admin/api/faq/' + encodeURIComponent(f.id) + '/status', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: checked }),
+    })
+    f.enabled = checked
+  } catch (e) {
+    showToast(`操作失败：${(e as Error).message}`, 'error')
+    f.enabled = !checked
+  }
+}
+
 /* ---------- 删除二次确认弹窗（替代浏览器原生 confirm） ---------- */
 const confirmVisible = ref(false)
 const confirmMessage = ref('')
@@ -229,7 +243,7 @@ onMounted(() => {
               <th style="width:40px">
                 <input type="checkbox" class="faq-check" :checked="rows.length > 0 && selectedIds.size === rows.length" @change="toggleAll()">
               </th>
-              <th class="cell-left" style="width:30%">问题</th><th class="cell-left" style="width:32%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:130px">操作</th>
+              <th class="cell-left" style="width:28%">问题</th><th class="cell-left" style="width:30%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:90px">状态</th><th style="width:170px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="f in rows" :key="f.id">
@@ -243,13 +257,19 @@ onMounted(() => {
                 <td class="whitespace-nowrap">{{ f.category || '-' }}</td>
                 <td class="whitespace-nowrap"><span class="so-tag" :class="(f.source || '') === 'manual' ? 'so-tag--success' : 'so-tag--info'">{{ f.source || '-' }}</span></td>
                 <td>
-                  <div class="flex items-center gap-1.5">
+                  <label class="sw" :title="f.enabled === false ? '当前已禁用' : '当前已启用'">
+                    <input type="checkbox" :checked="f.enabled !== false" @change="toggleStatus(f, ($event.target as HTMLInputElement).checked)">
+                    <i></i>
+                  </label>
+                </td>
+                <td>
+                  <div class="flex items-center justify-center gap-1.5">
                     <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="editModal(f)"><Pencil class="w-3 h-3" /> 编辑</button>
                     <button class="btn-danger-mini inline-flex items-center gap-1" @click="remove(f)"><Trash2 class="w-3 h-3" /> 删除</button>
                   </div>
                 </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="7" class="empty-tip">暂无 FAQ 数据</td></tr>
+              <tr v-if="!rows.length"><td colspan="8" class="empty-tip">暂无 FAQ 数据</td></tr>
             </tbody>
           </table>
         </div>

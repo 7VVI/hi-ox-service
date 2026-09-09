@@ -6,6 +6,7 @@ import ToastHost from '@/components/ToastHost.vue'
 import UploadCards from '@/components/UploadCards.vue'
 import OverviewView from '@/views/OverviewView.vue'
 import ConversationsView from '@/views/ConversationsView.vue'
+import FeedbackView from '@/views/FeedbackView.vue'
 import FaqView from '@/views/FaqView.vue'
 import KbView from '@/views/KbView.vue'
 import ModelsView from '@/views/ModelsView.vue'
@@ -15,6 +16,7 @@ import PluginsView from '@/views/PluginsView.vue'
 const VIEWS = {
   overview: OverviewView,
   conversations: ConversationsView,
+  feedback: FeedbackView,
   faq: FaqView,
   kb: KbView,
   models: ModelsView,

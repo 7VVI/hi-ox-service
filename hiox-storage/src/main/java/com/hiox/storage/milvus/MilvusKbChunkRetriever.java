@@ -25,9 +25,17 @@ public class MilvusKbChunkRetriever implements com.hiox.agent.retrieve.Retriever
     private static final int SNIPPET_CHARS = 260;
 
     private final MilvusKbChunkStore store;
+    /** 可检索的文档集合（禁用知识库的文档被剔除）；null = 不做过滤（默认）。 */
+    private final java.util.function.Supplier<java.util.Set<String>> enabledDocIds;
 
     public MilvusKbChunkRetriever(MilvusKbChunkStore store) {
+        this(store, null);
+    }
+
+    public MilvusKbChunkRetriever(MilvusKbChunkStore store,
+                                  java.util.function.Supplier<java.util.Set<String>> enabledDocIds) {
         this.store = store;
+        this.enabledDocIds = enabledDocIds;
     }
 
     @Override
@@ -41,10 +49,14 @@ public class MilvusKbChunkRetriever implements com.hiox.agent.retrieve.Retriever
         try {
             List<MilvusKbChunkStore.KbHit> hits = store.search(query, topK,
                     Math.max(100, budget.toMillis()));
+            java.util.Set<String> allowed = enabledDocIds == null ? null : enabledDocIds.get();
             var out = new ArrayList<RetrievedChunk>(hits.size());
             for (MilvusKbChunkStore.KbHit h : hits) {
                 if (h.score() < lowScoreThreshold()) {
                     continue;
+                }
+                if (allowed != null && !allowed.contains(h.docId())) {
+                    continue; // 文档所属知识库已禁用
                 }
                 out.add(new RetrievedChunk(h.docId(), h.title(), snippet(h.content()),
                         h.pageNo(), h.score()));

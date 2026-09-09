@@ -42,9 +42,39 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         }
         List<FaqRowVO> rows = faqStore.listEntries(expr, Math.min(Math.max(limit, 1), 500)).stream()
                 .map(r -> new FaqRowVO(String.valueOf(r.id()), r.question(), r.answer(), r.source(),
-                        r.category(), r.productLine(), r.problemType()))
+                        r.category(), r.productLine(), r.problemType(), r.enabled()))
                 .toList();
         return new FaqListVO(true, faqStore.count(), rows);
+    }
+
+    @Override
+    public void setStatus(String id, boolean enabled) {
+        Long numericId = parseId(id);
+        if (numericId == null) {
+            throw new ConsoleException("id 无效", 400);
+        }
+        // Milvus 无 UPDATE：删旧 + 按新状态重插（题目/答案/分类原样保留）
+        List<MilvusFaqStore.FaqRow> rows = faqStore.listEntries("id == " + numericId, 5);
+        if (rows.isEmpty()) {
+            throw new ConsoleException("问答不存在：" + id, 404);
+        }
+        MilvusFaqStore.FaqRow row = rows.get(0);
+        try {
+            if (faqStore.deleteByExpr("id == " + numericId) < 0) {
+                throw new ConsoleException("启停失败：Milvus 删除旧条目未生效", 500);
+            }
+            FaqEntry entry = new FaqEntry(row.question(), row.answer(),
+                    row.productLine() == null || row.productLine().isBlank() ? "RTK" : row.productLine(),
+                    nz(row.category()));
+            entry.setSource(nz(row.source()).isEmpty() ? "manual" : row.source());
+            com.hiox.rag.faq.FaqFieldExtractor.enrich(entry);
+            faqStore.insertEntry(entry, enabled);
+        } catch (ConsoleException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("[faq-setStatus] 启停失败 id={} enabled={}", id, enabled, e);
+            throw new ConsoleException("FAQ 启停失败：" + e.getMessage(), 500);
+        }
     }
 
     @Override

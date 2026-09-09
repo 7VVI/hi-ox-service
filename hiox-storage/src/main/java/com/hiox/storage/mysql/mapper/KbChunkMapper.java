@@ -8,9 +8,8 @@ import java.util.List;
 /** kb_chunk 知识块 Mapper（关键词召回由 content 列的 FULLTEXT ngram 索引承担）。 */
 public interface KbChunkMapper {
 
-    /** 新增一条知识块切片。 */
-    int insertChunk(@Param("chunkId") long chunkId, @Param("documentId") String documentId, @Param("title") String title,
-                    @Param("pageNo") Integer pageNo, @Param("content") String content);
+    /** 批量插入切片（单条 INSERT 多 VALUES，减少摄取时的往返次数）。 */
+    int insertChunks(@Param("list") List<KbChunkEntity> list);
 
     /** 删除某文档的全部切片（重新切片/删除文档前清空）。 */
     int deleteByDocument(@Param("docId") String docId);

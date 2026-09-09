@@ -2,9 +2,13 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hiox.storage.mysql.mapper.KbChunkMapper">
 
-    <insert id="insertChunk">
+    <!-- 批量插入（每批由调用方控制，建议 ≤500 行） -->
+    <insert id="insertChunks">
         INSERT INTO kb_chunk(chunk_id, document_id, title, page_no, content)
-        VALUES (#{chunkId}, #{documentId}, #{title}, #{pageNo}, #{content})
+        VALUES
+        <foreach collection="list" item="c" separator=",">
+            (#{c.chunkId}, #{c.documentId}, #{c.title}, #{c.pageNo}, #{c.content})
+        </foreach>
     </insert>
 
     <delete id="deleteByDocument">

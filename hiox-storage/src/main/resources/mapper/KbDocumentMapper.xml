@@ -12,7 +12,7 @@
                 #{fileSize}, #{sha256}, #{version}, #{chunkCount}, NOW(6), 'PENDING',
                 0, '')
         ON DUPLICATE KEY UPDATE
-          library_id  = VALUES(library_id),
+          library_id  = COALESCE(VALUES(library_id), library_id),
           file_name   = VALUES(file_name),
           title       = VALUES(title),
           file_type   = VALUES(file_type),

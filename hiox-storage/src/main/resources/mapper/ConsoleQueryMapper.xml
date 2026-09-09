@@ -57,7 +57,7 @@
         DELETE FROM chat_conversation WHERE id = #{id}
     </delete>
 
-    <!-- 文档清单（含归档元数据与异步摄取任务态），最近摄取在前 -->
+    <!-- 文档清单（含归档元数据与异步摄取任务态），按首次上传时间倒序 -->
     <select id="selectKbDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
@@ -72,7 +72,7 @@
                DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
         FROM kb_document
         WHERE status IN ('ACTIVE', 'READY', 'PENDING', 'PROCESSING', 'FAILED')
-        ORDER BY ingested_at DESC
+        ORDER BY COALESCE(created_at, ingested_at) DESC
     </select>
 
     <!-- 单文档归档元数据（预览回源用）；record 按名构造器映射要求补齐全部分量列 -->
@@ -92,14 +92,14 @@
         WHERE doc_id = #{docId}
     </select>
 
-    <!-- 知识库新建/设置（同 id 幂等覆盖） -->
+    <!-- 知识库新建/设置（同 id 幂等覆盖）；enabled=1/0 库级启停 -->
     <insert id="upsertLibrary">
-        INSERT INTO kb_library(library_id, name, description, embed_model, slice_mode, slice_config)
-        VALUES (#{libraryId}, #{name}, #{description}, #{embedModel}, #{sliceMode}, #{sliceConfig})
+        INSERT INTO kb_library(library_id, name, description, embed_model, slice_mode, slice_config, enabled)
+        VALUES (#{libraryId}, #{name}, #{description}, #{embedModel}, #{sliceMode}, #{sliceConfig}, #{enabled})
         ON DUPLICATE KEY UPDATE
           name = VALUES(name), description = VALUES(description),
           embed_model = VALUES(embed_model), slice_mode = VALUES(slice_mode),
-          slice_config = VALUES(slice_config)
+          slice_config = VALUES(slice_config), enabled = VALUES(enabled)
     </insert>
 
     <!-- 知识库列表（附文档数/分块数汇总） -->
@@ -110,6 +110,7 @@
                l.embed_model                                           AS embedModel,
                l.slice_mode                                            AS sliceMode,
                l.slice_config                                          AS sliceConfig,
+               l.enabled                                               AS enabled,
                DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i')             AS createdAt,
                (SELECT count(*) FROM kb_document d
                  WHERE d.library_id = l.library_id)                    AS docCount,
@@ -126,6 +127,7 @@
                embed_model                                               AS embedModel,
                slice_mode                                                AS sliceMode,
                slice_config                                              AS sliceConfig,
+               enabled                                                   AS enabled,
                DATE_FORMAT(created_at, '%Y-%m-%d %H:%i')                 AS createdAt,
                (SELECT count(*) FROM kb_document d
                  WHERE d.library_id = k.library_id)                      AS docCount,
@@ -139,7 +141,7 @@
         DELETE FROM kb_library WHERE library_id = #{libraryId}
     </delete>
 
-    <!-- 库内文档清单（含文档级切片策略、归档元数据与异步摄取任务态） -->
+    <!-- 库内文档清单（含文档级切片策略、归档元数据与异步摄取任务态），按首次上传时间倒序 -->
     <select id="selectLibraryDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
@@ -154,7 +156,7 @@
                DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
         FROM kb_document
         WHERE library_id = #{libraryId}
-        ORDER BY ingested_at DESC
+        ORDER BY COALESCE(created_at, ingested_at) DESC
     </select>
 
     <!-- 文档挂载到库 + 文档级切片策略覆盖 -->
@@ -165,4 +167,57 @@
             slice_config = #{sliceConfig}
         WHERE doc_id = #{docId}
     </update>
+
+    <!-- ===================== 反馈效果 ===================== -->
+
+    <!-- 反馈分页（最近反馈在前）：附带所属轮次的问题/回答摘要与会话标题；
+         轮次历史已滚动丢弃/降级未落历史的行 LEFT JOIN 后字段为 null，照常展示。
+         LIMIT 与 count 由 MyBatis-Plus 分页插件自动拼接 -->
+    <select id="selectFeedbackPage" resultType="com.hiox.storage.mysql.vo.FeedbackRowVO">
+        SELECT f.feedback_id            AS feedbackId,
+               f.conversation_id        AS conversationId,
+               c.title                  AS conversationTitle,
+               f.turn_seq               AS turnSeq,
+               f.turn_id                AS turnId,
+               f.rating                 AS rating,
+               h.user_preview           AS userPreview,
+               h.assistant_digest       AS assistantDigest,
+               DATE_FORMAT(f.created_at, '%Y-%m-%d %H:%i') AS createdAt
+        FROM ops_feedback f
+        LEFT JOIN chat_conversation_history h
+          ON h.conversation_id = f.conversation_id AND h.turn_seq = f.turn_seq
+        LEFT JOIN chat_conversation c ON c.id = f.conversation_id
+        WHERE (#{query} = ''
+           OR f.conversation_id LIKE CONCAT('%', #{query}, '%')
+           OR c.title LIKE CONCAT('%', #{query}, '%'))
+        <if test="rating != null and rating != ''">
+          AND f.rating = #{rating}
+        </if>
+        <if test="startDate != null and startDate != ''">
+          AND f.created_at &gt;= CONCAT(#{startDate}, ' 00:00:00')
+        </if>
+        <if test="endDate != null and endDate != ''">
+          AND f.created_at &lt;= CONCAT(#{endDate}, ' 23:59:59')
+        </if>
+        ORDER BY f.created_at DESC, f.feedback_id DESC
+    </select>
+
+    <!-- 反馈全量计数（总数/好评/差评，指标卡） -->
+    <select id="selectFeedbackCount" resultType="com.hiox.storage.mysql.vo.FeedbackCountVO">
+        SELECT count(*)          AS totalCount,
+               COALESCE(SUM(rating = 'good'), 0) AS goodCount,
+               COALESCE(SUM(rating = 'bad'), 0)  AS badCount
+        FROM ops_feedback
+    </select>
+
+    <!-- 近 N 天按日好评/差评计数（趋势图；缺行由服务层补零） -->
+    <select id="selectFeedbackTrend" resultType="com.hiox.storage.mysql.vo.FeedbackTrendVO">
+        SELECT DATE(created_at)                 AS day,
+               COALESCE(SUM(rating = 'good'), 0) AS good,
+               COALESCE(SUM(rating = 'bad'), 0)  AS bad
+        FROM ops_feedback
+        WHERE created_at &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+        GROUP BY DATE(created_at)
+        ORDER BY DATE(created_at)
+    </select>
 </mapper>

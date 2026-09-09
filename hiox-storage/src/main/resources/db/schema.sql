@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS kb_library (
   embed_model  VARCHAR(128) NOT NULL DEFAULT '',    -- 向量化模型（预留，当前统一 hiox.embed）
   slice_mode   VARCHAR(32)  NOT NULL DEFAULT 'AUTO',-- 库级默认切片策略（文档可覆盖）
   slice_config TEXT        NOT NULL DEFAULT ('{}'), -- 策略参数（分隔符/长度/重叠）JSON
+  enabled      TINYINT      NOT NULL DEFAULT 1,      -- 启用开关：禁用的库文档不参与检索
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -106,6 +107,7 @@ CREATE TABLE IF NOT EXISTS kb_document (
   chunk_count INT         NOT NULL DEFAULT 0,
   slice_mode  VARCHAR(32),                                 -- 文档级切片策略覆盖（NULL=用库默认）
   slice_config TEXT        NOT NULL DEFAULT ('{}'),       -- 文档级策略参数 JSON
+  created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),  -- 首次上传时间（排序用，重传不更新）
   ingested_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY idx_kb_document_library (library_id),
   KEY idx_kb_document_sha256 (sha256)
@@ -177,16 +179,27 @@ CREATE TABLE IF NOT EXISTS ops_ticket (
   created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 点赞点踩反馈：一轮一评（turn_seq 对齐 chat_conversation_history），
+-- UNIQUE(conversation_id, turn_seq) 保证「确认后不可再次反馈」且写入幂等（first-wins）。
+-- turn_id 存客户端上报的会话内轮次 id（t_xxx，便于与 rollout 事件对账），可空。
 CREATE TABLE IF NOT EXISTS ops_feedback (
   feedback_id     BIGINT       PRIMARY KEY,              -- Leaf 号段：ops_feedback
-  conversation_id VARCHAR(64),
-  turn_id         VARCHAR(64),
+  conversation_id VARCHAR(64)  NOT NULL,
+  turn_seq        BIGINT       NOT NULL,                 -- 轮次序号（对齐 chat_conversation_history.turn_seq）
+  turn_id         VARCHAR(64),                           -- 会话内轮次 id（t_xxx）
   rating          VARCHAR(8)   NOT NULL,                 -- good/bad
   tag             VARCHAR(32),
   comment         TEXT,
   created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  KEY idx_ops_feedback_conv (conversation_id)
+  KEY idx_ops_feedback_conv (conversation_id),
+  UNIQUE KEY uk_ops_feedback_turn (conversation_id, turn_seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+-- 存量库升级（幂等需手动判断，沿用 kb_document 升级先例）：
+--   ALTER TABLE ops_feedback
+--     MODIFY conversation_id VARCHAR(64) NOT NULL,
+--     ADD COLUMN turn_seq BIGINT NOT NULL DEFAULT 0,
+--     ADD UNIQUE KEY uk_ops_feedback_turn (conversation_id, turn_seq);
+-- 若存量已有按 (conversation_id, turn_id) 语义录入的数据，请先人工去重后再执行唯一键。
 
 CREATE TABLE IF NOT EXISTS ops_incident (
   incident_id BIGINT       PRIMARY KEY,                  -- Leaf 号段：ops_incident

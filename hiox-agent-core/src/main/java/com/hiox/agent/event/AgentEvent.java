@@ -74,7 +74,16 @@ public sealed interface AgentEvent permits
         }
     }
 
-    /** finishReason: stop | clarify | human_handoff | degraded | timeout */
-    record TurnCompleted(String finishReason) implements AgentEvent {
+    /**
+     * finishReason: stop | clarify | human_handoff | degraded | timeout
+     *
+     * @param turnSeq 本轮在会话内的事件序号（= chat_conversation_history.turn_seq），
+     *                反馈/召回用稳定轮次标识；降级等未落历史的轮次可为 null。
+     */
+    record TurnCompleted(String finishReason, Long turnSeq) implements AgentEvent {
+
+        public TurnCompleted(String finishReason) {
+            this(finishReason, null);
+        }
     }
 }

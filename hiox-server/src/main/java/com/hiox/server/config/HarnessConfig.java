@@ -597,7 +597,11 @@ public class HarnessConfig {
 
         // KB 分块语义检索：Milvus kb_knowledge（优先级 25，介于 FAQ 问答与关键词之间）
         if (milvusKbChunkStore.available()) {
-            registry.registerExplicit(new MilvusKbChunkRetriever(milvusKbChunkStore),
+            // 启用库过滤：禁用知识库的文档不参与向量召回（每轮一次小查询，无需缓存）
+            MySqlDatabase kbDb = mysql.getIfAvailable();
+            registry.registerExplicit(
+                    new MilvusKbChunkRetriever(milvusKbChunkStore,
+                            kbDb == null ? null : () -> new java.util.HashSet<>(kbDb.enabledLibraryDocIds())),
                     Retriever.class, 25, "*", "rag.milvus-kb");
             log.info("[harness] Milvus KB 分块检索器已注册");
         }
