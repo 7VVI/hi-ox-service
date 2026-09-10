@@ -45,4 +45,18 @@ public class ConsoleKbDocumentController {
     public ResponseEntity<byte[]> file(@PathVariable String docId) {
         return documentService.loadFile(docId);
     }
+
+    /** 原文件下载（attachment 输出）。 */
+    @GetMapping("/{docId}/download")
+    public ResponseEntity<byte[]> download(@PathVariable String docId) {
+        return documentService.download(docId);
+    }
+
+    /** 重命名文档（更新展示标题）。 */
+    @PostMapping("/{docId}/rename")
+    public Result<Void> rename(@PathVariable String docId,
+                               @RequestBody com.hiox.server.api.vo.KbRenameReqVO req) {
+        documentService.rename(docId, req.title());
+        return ResponseHelper.ok();
+    }
 }

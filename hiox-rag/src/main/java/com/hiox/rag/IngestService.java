@@ -62,6 +62,15 @@ public final class IngestService {
     public int ingestBinary(String docId, String title, byte[] data, String filename, String mime,
                             SliceMode sliceMode, java.util.Map<String, Object> sliceConfig,
                             ChunkStore.FileInfo fileInfo) {
+        return ingestBinary(docId, title, data, filename, mime, sliceMode, sliceConfig, fileInfo, null);
+    }
+
+    /**
+     * 带切片策略 + 文件元信息 + 向量模型的二进制摄取（embedding 为 null 时用默认向量模型）。
+     */
+    public int ingestBinary(String docId, String title, byte[] data, String filename, String mime,
+                            SliceMode sliceMode, java.util.Map<String, Object> sliceConfig,
+                            ChunkStore.FileInfo fileInfo, com.hiox.model.embed.EmbeddingClient embedding) {
         String text = extract(data, filename, mime);
         if (text.isBlank()) {
             log.warn("[ingest] {}({}) 解析结果为空，已跳过", title, filename);
@@ -73,9 +82,9 @@ public final class IngestService {
         }
         var chunks = SliceChunker.slice(docId, title, text, mode, sliceConfig);
         if (fileInfo != null) {
-            store.replaceDocument(docId, chunks, fileInfo);
+            store.replaceDocument(docId, chunks, fileInfo, embedding);
         } else {
-            store.replaceDocument(docId, chunks);
+            store.replaceDocument(docId, chunks, null, embedding);
         }
         log.info("[ingest] {} sliced by {}: {} chunks", docId, mode, chunks.size());
         return chunks.size();

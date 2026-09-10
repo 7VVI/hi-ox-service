@@ -68,6 +68,9 @@ table td { padding: 11px 16px; border-bottom: 1px solid #f5f5f5; font-size: 13px
 .tbl-center th.cell-left, .tbl-center td.cell-left { text-align: left; }
 /* 每页条数下拉（自定义，箭头随展开旋转，向上弹出） */
 .faq-check { width: 14px; height: 14px; accent-color: #1677ff; cursor: pointer; }
+/* 文档行「更多」下拉菜单 */
+.more-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; font-size: 12.5px; color: #4e5969; background: none; border: none; cursor: pointer; text-align: left; white-space: nowrap; }
+.more-item:hover { background: #f5f7fa; color: #1677ff; }
 .ps-box { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 8px; background: #fff; border: 1px solid #d9d9d9; border-radius: 6px; font-size: 12px; color: #595959; cursor: pointer; white-space: nowrap; transition: .15s; }
 .ps-box:hover, .ps-box.open { border-color: #1677ff; color: #1677ff; }
 .ps-chev { width: 14px; height: 14px; transition: transform .2s; }

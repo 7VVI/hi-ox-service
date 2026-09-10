@@ -16,7 +16,8 @@ import { showToast } from '@/hooks/useToast'
 interface TrendDay {
   key: string
   d: string
-  v: number
+  sessions: number
+  active: number
 }
 
 interface DonutSlice {
@@ -97,29 +98,27 @@ async function load(): Promise<void> {
   donutLegend.value = donut
   renderDonut(donut)
 
-  /* --- 近 14 天会话趋势（按创建日聚合，最近 200 条采样） --- */
+  /* --- 近 14 天会话趋势（后端按日聚合：新增=当日创建，活跃=当日有互动去重） --- */
   try {
-    const d = await api('/admin/api/conversations?query=&page=1&size=200')
-    const items: Array<{ createdat?: string; createdAt?: string }> = d.items || []
+    const d = await api('/admin/api/overview/session-trend?days=14')
+    const items: Array<{ day: string; sessions: number; activeSessions: number }> = Array.isArray(d) ? d : (d.items || [])
+    const byDay = new Map(items.map(x => [String(x.day).slice(0, 10), x]))
     const days: TrendDay[] = []
     for (let i = 13; i >= 0; i--) {
       const t = new Date(Date.now() - i * 864e5)
       const key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
-      days.push({ key, d: key.slice(5), v: 0 })
-    }
-    const byKey = Object.fromEntries(days.map(x => [x.key, x]))
-    for (const c of items) {
-      const day = String(c.createdat || c.createdAt || '').slice(0, 10)
-      if (byKey[day]) byKey[day].v++
+      const hit = byDay.get(key)
+      days.push({ key, d: key.slice(5), sessions: hit?.sessions ?? 0, active: hit?.activeSessions ?? 0 })
     }
     renderTrend(days)
-  } catch (ignore) {
-    /* 趋势图失败不打断 */
+  } catch {
+    /* 趋势接口不可用（旧版后端）时回退为「最近会话采样」折线 */
+    await renderTrendLegacy()
   }
 
-  /* --- 最近会话动态（真实列表前 6 条） --- */
+  /* --- 最近会话动态（真实列表前 9 条） --- */
   try {
-    const d = await api('/admin/api/conversations?query=&page=1&size=6')
+    const d = await api('/admin/api/conversations?query=&page=1&size=9')
     activity.value = (d.items || []).map((c: any) => ({
       id: c.id,
       title: c.title || '（无标题）',
@@ -146,21 +145,46 @@ function openConversation(c: { id: string; title: string; user: string }): void 
   emitAction('go', 'conversations')
 }
 
+/** 旧版后端回退：最近 200 条会话按创建日采样，只画单线。 */
+async function renderTrendLegacy(): Promise<void> {
+  try {
+    const d = await api('/admin/api/conversations?query=&page=1&size=200')
+    const items: Array<{ createdat?: string; createdAt?: string }> = d.items || []
+    const days: TrendDay[] = []
+    for (let i = 13; i >= 0; i--) {
+      const t = new Date(Date.now() - i * 864e5)
+      const key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+      days.push({ key, d: key.slice(5), sessions: 0, active: 0 })
+    }
+    const byKey = Object.fromEntries(days.map(x => [x.key, x]))
+    for (const c of items) {
+      const day = String(c.createdat || c.createdAt || '').slice(0, 10)
+      if (byKey[day]) byKey[day].sessions++
+    }
+    renderTrend(days)
+  } catch (ignore) {
+    /* 趋势图失败不打断 */
+  }
+}
+
 function renderTrend(days: TrendDay[]): void {
   const dom = document.getElementById('cvTrend')
   if (!dom) return
   trendChart = trendChart || echarts.init(dom)
+  // notMerge：双线/单线（回退态）切换时不残留旧 legend 与系列
   trendChart.setOption({
+    legend: {
+      top: 0, right: 0, itemWidth: 16, itemGap: 14, icon: 'roundRect',
+      textStyle: { color: '#64748b', fontSize: 11 },
+    },
     tooltip: {
       trigger: 'axis',
       backgroundColor: 'rgba(15,23,42,.92)', borderWidth: 0, padding: [8, 12],
       textStyle: { color: '#e2e8f0', fontSize: 12 },
-      formatter: (ps: any[]) => {
-        const p = ps[0]
-        return `<b>${p.axisValue}</b><br/>会话数：<b style="color:#a5b4fc">${p.value}</b> 次`
-      },
+      formatter: (ps: any[]) => `<b>${ps[0].axisValue}</b>`
+        + ps.map(p => `<br/>${p.marker}${p.seriesName}：<b style="color:#a5b4fc">${p.value}</b> 次`).join(''),
     },
-    grid: { left: 40, right: 16, top: 18, bottom: 26 },
+    grid: { left: 40, right: 16, top: 32, bottom: 26 },
     xAxis: {
       type: 'category', boundaryGap: false, data: days.map(d => d.d),
       axisLine: { lineStyle: { color: '#e2e8f0' } }, axisTick: { show: false },
@@ -171,18 +195,27 @@ function renderTrend(days: TrendDay[]): void {
       splitLine: { lineStyle: { color: '#eef2f7' } },
       axisLabel: { color: '#94a3b8', fontSize: 10 },
     },
-    series: [{
-      type: 'line', smooth: true, symbol: 'circle', symbolSize: 7, data: days.map(d => d.v),
-      lineStyle: { color: '#4f46e5', width: 2.4 },
-      itemStyle: { color: '#4f46e5', borderColor: '#fff', borderWidth: 2 },
-      areaStyle: {
-        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-          { offset: 0, color: 'rgba(79,70,229,.28)' },
-          { offset: 1, color: 'rgba(79,70,229,0)' },
-        ]),
+    series: [
+      {
+        name: '新增会话', type: 'line', smooth: true, symbol: 'circle', symbolSize: 7,
+        data: days.map(d => d.sessions),
+        lineStyle: { color: '#4f46e5', width: 2.4 },
+        itemStyle: { color: '#4f46e5', borderColor: '#fff', borderWidth: 2 },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: 'rgba(79,70,229,.28)' },
+            { offset: 1, color: 'rgba(79,70,229,0)' },
+          ]),
+        },
       },
-    }],
-  })
+      {
+        name: '活跃会话', type: 'line', smooth: true, symbol: 'circle', symbolSize: 6,
+        data: days.map(d => d.active),
+        lineStyle: { color: '#10b981', width: 2.2 },
+        itemStyle: { color: '#10b981', borderColor: '#fff', borderWidth: 2 },
+      },
+    ],
+  }, true)
 }
 
 function renderDonut(data: DonutSlice[]): void {
@@ -242,7 +275,7 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
           <div class="flex items-center justify-between mb-1">
             <div>
               <h3 class="text-[14px] font-bold text-slate-800">近 14 天会话趋势</h3>
-              <p class="text-[11px] text-slate-400 mt-1">按会话创建日聚合（最近会话采样）</p>
+              <p class="text-[11px] text-slate-400 mt-1">新增按会话创建日；活跃=当日有互动的去重会话（Redis 统计 · 定时落库）</p>
             </div>
             <span class="pill pill-blue inline-flex items-center gap-1"><Activity class="w-3 h-3" />实时</span>
           </div>
@@ -284,7 +317,10 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
                 >{{ c.title }}</p>
                 <p class="text-[11px] text-slate-400 mt-0.5 truncate">{{ c.user }} · {{ c.time }}</p>
               </div>
-              <ArrowRight class="w-3.5 h-3.5 text-slate-300 shrink-0" />
+              <ArrowRight
+                class="w-3.5 h-3.5 text-slate-300 shrink-0 cursor-pointer hover:text-indigo-600"
+                @click="openConversation(c)"
+              />
             </div>
             <p v-if="!activity.length" class="text-[13px] text-slate-400 py-6 text-center">暂无会话</p>
           </div>

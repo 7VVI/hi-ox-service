@@ -35,6 +35,12 @@ const MTYPE: Record<string, [string, string, string, string, string]> = {
   Rerank: ['重排模型', 'pill-amber', 'bg-amber-50 text-amber-500', 'rerank', 'Rerank'],
 }
 
+/** 类型图标（lucide 组件）与底色 */
+const MTYPE_COMP: Record<string, unknown> = { CHAT: Bot, EMBED: Blend, Rerank: Cpu }
+const MTYPE_CLS: Record<string, string> = {
+  CHAT: 'bg-blue-50 text-blue-500', EMBED: 'bg-violet-50 text-violet-500', Rerank: 'bg-amber-50 text-amber-500',
+}
+
 const rows = ref<ModelRow[]>([])
 const loading = ref(false)
 
@@ -44,7 +50,7 @@ const editingId = ref<string | null>(null)
 const editingType = ref<'CHAT' | 'EMBED'>('CHAT')
 const saving = ref(false)
 const form = ref({
-  name: '', baseUrl: '', apiKey: '', apiKeyEnv: '', priority: 100,
+  name: '', baseUrl: '', apiKey: '', priority: 100,
   contextWindow: 32768, role: 'NORMAL', costTier: 'MID', multimodal: false,
   thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
 })
@@ -76,7 +82,7 @@ function openModal(type: 'CHAT' | 'EMBED'): void {
   editingType.value = type
   modalTitle.value = type === 'CHAT' ? '新增对话模型' : '新增向量模型'
   form.value = {
-    name: '', baseUrl: '', apiKey: '', apiKeyEnv: '', priority: 100,
+    name: '', baseUrl: '', apiKey: '', priority: 100,
     contextWindow: 32768, role: 'NORMAL', costTier: 'MID', multimodal: false,
     thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
   }
@@ -94,7 +100,7 @@ function editModal(m: ModelRow): void {
     thinking = Object.keys(cfg).length ? JSON.stringify(cfg) : ''
   } catch (ignore) { /* 配置解析失败按默认 */ }
   form.value = {
-    name: m.name || '', baseUrl: m.baseUrl || '', apiKey: '', apiKeyEnv: m.apiKeyEnv || '',
+    name: m.name || '', baseUrl: m.baseUrl || '', apiKey: '',
     priority: m.priority ?? 100, contextWindow: m.contextWindow ?? 32768,
     role: m.role || 'NORMAL', costTier: m.costTier || 'MID', multimodal: !!m.multimodal,
     thinkingBudget: m.thinkingBudget ?? 4096, thinking, dims: m.dims ?? 1024,
@@ -115,7 +121,7 @@ async function save(): Promise<void> {
     id: editingId.value || undefined,
     configType: editingType.value,
     name: f.name.trim(), baseUrl: f.baseUrl.trim(),
-    apiKey: f.apiKey.trim(), apiKeyEnv: f.apiKeyEnv.trim(),
+    apiKey: f.apiKey.trim(),
     priority: Number(f.priority) || 100, multimodal: !!f.multimodal,
     contextWindow: Number(f.contextWindow) || 32768,
     role: f.role, costTier: f.costTier, thinking,
@@ -181,13 +187,16 @@ onMounted(load)
         <div class="table-wrap" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>状态</th><th>启用</th><th style="width:170px">操作</th>
+              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>启用</th><th style="width:170px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="m in rows" :key="m.id">
                 <td>
-                  <div class="w-8 h-8 rounded-lg flex items-center justify-center" :class="MTYPE[m.configType]?.[2] || MTYPE.RERANK[2]">
-                    <component :is="MTYPE[m.configType]?.[3] || Cpu" class="w-4 h-4" />
+                  <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" :class="MTYPE_CLS[m.configType] || MTYPE_CLS.Rerank">
+                      <component :is="MTYPE_COMP[m.configType] || Cpu" class="w-4 h-4" />
+                    </div>
+                    <span class="pill" :class="MTYPE[m.configType]?.[1] || MTYPE.Rerank[1]">{{ MTYPE[m.configType]?.[0] || '未知' }}</span>
                   </div>
                 </td>
                 <td>
@@ -199,10 +208,6 @@ onMounted(load)
                 <td>{{ m.priority }}</td>
                 <td>{{ m.contextWindow }}</td>
                 <td><span class="so-tag so-tag--info">{{ m.role }}</span></td>
-                <td>
-                  <span v-if="m.enabled" class="pill pill-green inline-flex items-center gap-1"><CircleCheck class="w-3 h-3" />启用</span>
-                  <span v-else class="pill pill-slate">停用</span>
-                </td>
                 <td><label class="sw"><input type="checkbox" :checked="m.enabled" @change="toggle(m, ($event.target as HTMLInputElement).checked)"><i></i></label></td>
                 <td>
                   <div class="flex items-center gap-1.5">
@@ -211,7 +216,7 @@ onMounted(load)
                   </div>
                 </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="10" class="empty-tip">暂无模型配置</td></tr>
+              <tr v-if="!rows.length"><td colspan="9" class="empty-tip">暂无模型配置</td></tr>
             </tbody>
           </table>
         </div>
@@ -242,12 +247,8 @@ onMounted(load)
             </div>
             <div><label class="form-label">Base URL <span class="text-red-500">*</span></label>
               <input v-model="form.baseUrl" type="text" class="text-input w-full" placeholder="https://.../compatible-mode/v1"></div>
-            <div class="grid grid-cols-2 gap-4">
-              <div><label class="form-label">API Key（留空保留原值）</label>
+            <div><label class="form-label">API Key（留空保留原值）</label>
                 <input v-model="form.apiKey" type="password" class="text-input w-full" placeholder="sk-..."></div>
-              <div><label class="form-label">API Key 环境变量名</label>
-                <input v-model="form.apiKeyEnv" type="text" class="text-input w-full" placeholder="可选，如 DASHSCOPE_API_KEY"></div>
-            </div>
             <div class="grid grid-cols-2 gap-4">
               <div><label class="form-label">优先级（越小越优先）</label>
                 <input v-model.number="form.priority" type="number" class="text-input w-full" min="1"></div>
@@ -278,7 +279,7 @@ onMounted(load)
           <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
             <button class="btn-ghost" @click="modalVisible = false">取消</button>
             <button class="btn-primary inline-flex items-center gap-1.5" :disabled="saving" @click="save">
-              <LoaderCircle v-if="saving" class="w-4 h-4 animate-spin" />保存（热生效）
+              <LoaderCircle v-if="saving" class="w-3.5 h-3.5 animate-spin" />保存
             </button>
           </div>
         </div>

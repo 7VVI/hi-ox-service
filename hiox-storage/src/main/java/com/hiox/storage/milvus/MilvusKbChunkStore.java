@@ -156,6 +156,11 @@ public final class MilvusKbChunkStore {
      * 未配置/失败仅告警不抛出 —— MySQL 是事实源，向量镜像允许暂时落后。
      */
     public void replaceDocument(String docId, List<Chunk> chunkList) {
+        replaceDocument(docId, chunkList, null);
+    }
+
+    /** 带向量模型的重摄取写入（embedding 为 null 时用默认向量模型）。 */
+    public void replaceDocument(String docId, List<Chunk> chunkList, EmbeddingClient embed) {
         if (!available()) {
             if (chunkList != null && !chunkList.isEmpty()) {
                 log.warn("[milvus-kb] Milvus/Embedding 未配置，跳过知识块向量镜像 docId={}", docId);
@@ -166,7 +171,7 @@ public final class MilvusKbChunkStore {
             ensureCollection();
             deleteByDoc(docId);
             if (chunkList != null && !chunkList.isEmpty()) {
-                insertChunks(chunkList);
+                insertChunks(chunkList, embed == null ? embedding : embed);
                 flushWithRetry();
             }
         } catch (Exception e) {
@@ -195,14 +200,14 @@ public final class MilvusKbChunkStore {
         check(del, "deleteByDoc");
     }
 
-    private void insertChunks(List<Chunk> chunkList) {
+    private void insertChunks(List<Chunk> chunkList, EmbeddingClient embedClient) {
         int n = chunkList.size();
         List<String> texts = chunkList.stream().map(Chunk::text).toList();
 
-        // 向量化：只对 content，批量取回
+        // 向量化：只对 content，批量取回（用调用方指定的向量模型）
         List<float[]> vectors = new ArrayList<>(n);
         for (int i = 0; i < n; i += 16) {
-            vectors.addAll(embedding.embedBatch(
+            vectors.addAll(embedClient.embedBatch(
                     texts.subList(i, Math.min(i + 16, n))));
         }
 
@@ -261,11 +266,17 @@ public final class MilvusKbChunkStore {
      * @return 命中的分块（score 为 0~1 归一后的相似度），失败返回空列表
      */
     public List<KbHit> search(String query, int topK, long budgetMs) {
+        return search(query, topK, budgetMs, null);
+    }
+
+    /** 带向量模型的检索（embedding 为 null 用默认模型；README：查询向量须与入库向量同模型）。 */
+    public List<KbHit> search(String query, int topK, long budgetMs, EmbeddingClient embed) {
         if (!available()) {
             return List.of();
         }
         ensureCollection();
-        List<Float> vec = toFloats(embedding.embedBatch(List.of(query)).get(0));
+        EmbeddingClient e = embed == null ? embedding : embed;
+        List<Float> vec = toFloats(e.embedBatch(List.of(query)).get(0));
         var searchParam = SearchParam.newBuilder()
                 .withCollectionName(collection)
                 .withMetricType(MetricType.COSINE)

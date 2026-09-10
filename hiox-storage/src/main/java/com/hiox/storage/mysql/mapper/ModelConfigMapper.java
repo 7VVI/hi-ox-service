@@ -15,6 +15,9 @@ public interface ModelConfigMapper {
 
     ModelConfigEntity selectById(@Param("id") String id);
 
+    /** 按类型+名称查一条（EMBED 模型按名称路由）。 */
+    ModelConfigEntity selectByTypeName(@Param("configType") String configType, @Param("name") String name);
+
     int insert(ModelConfigEntity config);
 
     int update(ModelConfigEntity config);

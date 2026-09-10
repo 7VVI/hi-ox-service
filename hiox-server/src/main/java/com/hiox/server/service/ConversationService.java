@@ -45,12 +45,14 @@ public class ConversationService {
     private final AsrDispatcher asr;
     private final AssetStore assets;
     private final TitleService titles;
+    private final com.hiox.server.service.stats.ActiveSessionStatsService activeStats;
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     public ConversationService(SessionRepository sessions, TurnEngine engine,
                                EventChannel channel, RolloutStore rollouts,
-                               AsrDispatcher asr, AssetStore assets, TitleService titles) {
+                               AsrDispatcher asr, AssetStore assets, TitleService titles,
+                               com.hiox.server.service.stats.ActiveSessionStatsService activeStats) {
         this.sessions = sessions;
         this.engine = engine;
         this.channel = channel;
@@ -58,6 +60,7 @@ public class ConversationService {
         this.asr = asr;
         this.assets = assets;
         this.titles = titles;
+        this.activeStats = activeStats;
     }
 
     public String createConversation(String userId, String channelName) {
@@ -71,6 +74,8 @@ public class ConversationService {
                 .or(() -> recoverSession(conversationId))
                 .orElseThrow(() -> HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND,
                         "%s", conversationId));
+
+        activeStats.record(conversationId); // 异步 SADD，不阻塞聊天链路
 
         executor.submit(() -> {
             AtomicBoolean broken = new AtomicBoolean(false);

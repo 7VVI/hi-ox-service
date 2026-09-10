@@ -18,4 +18,10 @@ public interface ConsoleKbDocumentService {
 
     /** 原文件回源（inline 响应）；未归档抛 404 业务异常。 */
     ResponseEntity<byte[]> loadFile(String docId);
+
+    /** 重命名文档（更新展示标题）。 */
+    void rename(String docId, String title);
+
+    /** 原文件下载（attachment 响应）；未归档抛 404 业务异常。 */
+    ResponseEntity<byte[]> download(String docId);
 }

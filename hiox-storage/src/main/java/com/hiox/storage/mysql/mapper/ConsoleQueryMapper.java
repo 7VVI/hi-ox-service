@@ -8,6 +8,7 @@ import com.hiox.storage.mysql.vo.FeedbackRowVO;
 import com.hiox.storage.mysql.vo.FeedbackTrendVO;
 import com.hiox.storage.mysql.vo.KbDocVO;
 import com.hiox.storage.mysql.vo.KbLibraryVO;
+import com.hiox.storage.mysql.vo.SessionTrendVO;
 import com.hiox.storage.mysql.vo.TurnRowVO;
 import org.apache.ibatis.annotations.Param;
 
@@ -53,6 +54,17 @@ public interface ConsoleQueryMapper {
 
     /** 近 days 天按日好评/差评计数（趋势图；无反馈的日期缺行，由服务层补零）。 */
     List<FeedbackTrendVO> selectFeedbackTrend(@Param("days") int days);
+
+    // ------------------------------------------------------------- 会话趋势统计
+
+    /** 近 days 天按日新建会话数（按创建日聚合；无会话的日期缺行，由服务层补零）。 */
+    List<SessionTrendVO> selectSessionCreatedTrend(@Param("days") int days);
+
+    /** 近 days 天按日活跃会话数（Redis 定时落盘的 ops_stat_daily 历史）。 */
+    List<SessionTrendVO> selectDailyActiveStats(@Param("days") int days);
+
+    /** 活跃会话落盘 upsert（同日覆盖写；Redis 键存在才调用，不会清零已有统计）。 */
+    int upsertDailyActiveStat(@Param("day") String day, @Param("activeCount") int activeCount);
 
     // ------------------------------------------------------------- 知识库后台
 

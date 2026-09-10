@@ -35,12 +35,14 @@ public class ConsoleKbDocumentServiceImpl implements ConsoleKbDocumentService {
     private final ConsoleQueryMapper consoleQuery;
     private final ChunkStore kbChunks;
     private final ObjectStorage storage;
+    private final com.hiox.storage.mysql.mapper.KbDocumentMapper kbDocuments;
 
     public ConsoleKbDocumentServiceImpl(ConsoleQueryMapper consoleQuery, ChunkStore kbChunks,
-                                        ObjectStorage storage) {
+                                        ObjectStorage storage, com.hiox.storage.mysql.mapper.KbDocumentMapper kbDocuments) {
         this.consoleQuery = consoleQuery;
         this.kbChunks = kbChunks;
         this.storage = storage;
+        this.kbDocuments = kbDocuments;
     }
 
     @Override
@@ -103,6 +105,59 @@ public class ConsoleKbDocumentServiceImpl implements ConsoleKbDocumentService {
                 .header(HttpHeaders.CONTENT_TYPE, mime)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename*=UTF-8''" + encodedName)
                 .header("X-File-Name", encodedName)
+                .body(data);
+    }
+
+    @Override
+    public void rename(String docId, String title) {
+        String base = title == null ? "" : title.trim();
+        if (base.isEmpty()) {
+            throw new ConsoleException("文档名称必填", 400);
+        }
+        KbDocVO meta = consoleQuery.selectKbArchiveMeta(docId);
+        if (meta == null) {
+            throw ConsoleException.notFound("文档");
+        }
+        String oldName = meta.fileName() == null ? "" : meta.fileName();
+        // 后缀保护：输入若带旧后缀先剥掉，新完整文件名 = 新名称 + 原后缀
+        String ext = oldName.lastIndexOf('.') > 0
+                ? oldName.substring(oldName.lastIndexOf('.')) : "";
+        if (!ext.isEmpty() && base.endsWith(ext)) {
+            base = base.substring(0, base.length() - ext.length()).trim();
+        }
+        if (base.isEmpty()) {
+            throw new ConsoleException("文档名称必填", 400);
+        }
+        try {
+            kbDocuments.renameDocument(docId, base, base + ext);
+        } catch (Exception e) {
+            throw new ConsoleException("重命名失败：" + e.getMessage(), 500);
+        }
+    }
+
+    @Override
+    public ResponseEntity<byte[]> download(String docId) {
+        KbDocVO meta;
+        try {
+            meta = consoleQuery.selectKbArchiveMeta(docId);
+        } catch (Exception dbDown) {
+            meta = null;
+        }
+        if (meta == null || meta.ossKey() == null || meta.ossKey().isBlank()) {
+            throw ConsoleException.notFound("原文件归档");
+        }
+        byte[] data;
+        try {
+            data = storage.get(meta.ossKey());
+        } catch (Exception e) {
+            log.warn("[console] 下载回源失败 {}: {}", docId, e.toString());
+            throw ConsoleException.notFound("原文件归档");
+        }
+        String name = meta.ossKey().substring(meta.ossKey().lastIndexOf('/') + 1);
+        String encodedName = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_OCTET_STREAM_VALUE)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encodedName)
                 .body(data);
     }
 

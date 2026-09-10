@@ -49,4 +49,14 @@
     <update id="updateEnabled">
         UPDATE sys_model_config SET enabled = #{enabled} WHERE id = #{id}
     </update>
+
+
+
+    <!-- 按类型+名称查（向量模型按知识库选择的模型名路由） -->
+    <select id="selectByTypeName" resultType="com.hiox.storage.mysql.entity.ModelConfigEntity">
+        SELECT <include refid="allColumns" />
+        FROM sys_model_config
+        WHERE config_type = #{configType} AND name = #{name}
+        LIMIT 1
+    </select>
 </mapper>

@@ -211,6 +211,14 @@ CREATE TABLE IF NOT EXISTS ops_incident (
   occurred_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 会话按日统计（运营域）：活跃会话由 Redis 按日集合（hiox:stats:active:{yyyyMMdd}，成员=会话 ID）
+-- 实时计数，定时任务周期 SCARD 落盘本表；趋势展示用「落盘历史 ∪ Redis 实时」取大，不依赖 Redis 存活。
+CREATE TABLE IF NOT EXISTS ops_stat_daily (
+  stat_date       DATE        PRIMARY KEY,               -- 统计日（服务器本地时区自然日）
+  active_sessions INT         NOT NULL DEFAULT 0,        -- 当日活跃会话数（当日有互动的会话去重）
+  updated_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- --------------------------------------------------------------- 模型管理（后台配置持久化，热生效）
 -- config_type: CHAT=对话模型（多条按 priority 构成兜底链）/ EMBED=向量化模型（单条生效）
 CREATE TABLE IF NOT EXISTS sys_model_config (

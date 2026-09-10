@@ -121,31 +121,6 @@ public class HarnessConfig {
     @ConfigurationProperties(prefix = "hiox.models")
     public ModelChainSettings modelChainSettings() { return new ModelChainSettings(); }
 
-    /** 嵌入服务配置（可选）：FAQ 问答与 KB 分块向量化使用（向量统一存 Milvus）。 */
-    public static class EmbedSettings {
-        private String baseUrl = "";
-        private String model = "";
-        private String apiKeyEnv = "";
-        private int dims = 1024;
-
-        public String getBaseUrl() { return baseUrl; }
-        public void setBaseUrl(String v) { this.baseUrl = v; }
-        public String getModel() { return model; }
-        public void setModel(String v) { this.model = v; }
-        public String getApiKeyEnv() { return apiKeyEnv; }
-        public void setApiKeyEnv(String v) { this.apiKeyEnv = v; }
-        public int getDims() { return dims; }
-        public void setDims(int v) { this.dims = v; }
-
-        public boolean configured() {
-            return baseUrl != null && !baseUrl.isBlank() && model != null && !model.isBlank();
-        }
-    }
-
-    @Bean
-    @ConfigurationProperties(prefix = "hiox.embed")
-    public EmbedSettings embedSettings() { return new EmbedSettings(); }
-
     /** 对象存储（MinIO）配置。 */
     public static class OssSettings {
         private String mode = "local";
@@ -349,43 +324,52 @@ public class HarnessConfig {
     @ConfigurationProperties(prefix = "hiox.milvus")
     public MilvusSettings milvusSettings() { return new MilvusSettings(); }
 
-    /** 嵌入客户端（可选）：FAQ 问答与 KB 分块向量化共用（hiox.embed 配齐才创建）。 */
-    private EmbeddingClient embeddingOrNull(EmbedSettings embed) {
-        return embed.configured()
-                ? new OpenAiCompatEmbeddingClient(embed.getBaseUrl(),
-                        embed.getApiKeyEnv() == null ? ""
-                                : java.util.Objects.requireNonNullElse(
-                                        System.getenv(embed.getApiKeyEnv()), ""),
-                        embed.getModel())
-                : null;
+    /** 向量模型仅来自「模型管理」：可热替换客户端初始为 null（未配置 EMBED 模型时无向量能力）。 */
+    @Bean
+    public com.hiox.server.model.ReloadableEmbeddingClient reloadableEmbeddingClient() {
+        return new com.hiox.server.model.ReloadableEmbeddingClient(null);
     }
 
-    /**
-     * 可热替换的向量模型客户端：初始委托 = yml hiox.embed（历史行为，可为 null=未配置）；
-     * 启动后 ModelConfigService 检测到数据库启用的 EMBED 配置即热替换。
-     */
+    /** 向量模型管理器：知识库按模型名路由到模型管理配置的 EMBED 客户端。 */
     @Bean
-    public com.hiox.server.model.ReloadableEmbeddingClient reloadableEmbeddingClient(EmbedSettings embed) {
-        return new com.hiox.server.model.ReloadableEmbeddingClient(embeddingOrNull(embed));
+    public com.hiox.server.model.EmbeddingManager embeddingManager(
+            com.hiox.server.model.ReloadableEmbeddingClient reloadable,
+            com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper) {
+        return new com.hiox.server.model.EmbeddingManager(reloadable, modelConfigMapper);
     }
 
-    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（向量客户端可后台热替换）。 */
+    /** Milvus 集合向量维度：取模型管理中启用的 EMBED 模型（优先级最前者）的 dims，缺省 1024。 */
+    private int embeddingDims(com.hiox.storage.mysql.mapper.ModelConfigMapper mapper) {
+        try {
+            return mapper.selectByType("EMBED").stream()
+                    .filter(c -> c.getEnabled() != null && c.getEnabled())
+                    .findFirst()
+                    .map(c -> c.getDims() == null ? 1024 : c.getDims())
+                    .orElse(1024);
+        } catch (Exception e) {
+            return 1024;
+        }
+    }
+
+    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（向量客户端由「模型管理」配置驱动）。 */
     @Bean
-    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus, EmbedSettings embed,
+    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus,
+                                         com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
                                          com.hiox.server.model.ReloadableEmbeddingClient embedding) {
         if (milvus.configured()) {
             log.info("[milvus] FAQ 向量检索就绪（向量客户端由「模型管理」配置驱动）");
         }
         return new MilvusFaqStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
-                milvus.getPassword(), embed.getDims(), embedding);
+                milvus.getPassword(), embeddingDims(modelConfigMapper), embedding);
     }
 
     /** KB 知识块向量镜像：MySQL 摄取事务提交后同步分块向量（向量客户端可后台热替换）。 */
     @Bean
-    public MilvusKbChunkStore milvusKbChunkStore(MilvusSettings milvus, EmbedSettings embed,
+    public MilvusKbChunkStore milvusKbChunkStore(MilvusSettings milvus,
+                                                 com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
                                                  com.hiox.server.model.ReloadableEmbeddingClient embedding) {
         return new MilvusKbChunkStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
-                milvus.getPassword(), embed.getDims(), embedding, milvus.getKbCollection());
+                milvus.getPassword(), embeddingDims(modelConfigMapper), embedding, milvus.getKbCollection());
     }
 
     @Bean
@@ -579,8 +563,9 @@ public class HarnessConfig {
                                  ExtensionRegistry registry,
                                  MilvusFaqStore milvusFaqStore,
                                  MilvusKbChunkStore milvusKbChunkStore,
-                                 ObjectProvider<MySqlDatabase> mysql, EmbedSettings embedSettings,
+                                 ObjectProvider<MySqlDatabase> mysql,
                                  com.hiox.agent.skill.SkillRegistry skills,
+                                 com.hiox.server.model.EmbeddingManager embeddingManager,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
                                  @Value("${hiox.turn.first-token-timeout-seconds:8}") long firstTokSec,
@@ -597,11 +582,12 @@ public class HarnessConfig {
 
         // KB 分块语义检索：Milvus kb_knowledge（优先级 25，介于 FAQ 问答与关键词之间）
         if (milvusKbChunkStore.available()) {
-            // 启用库过滤：禁用知识库的文档不参与向量召回（每轮一次小查询，无需缓存）
+            // 启用库过滤 + 按库向量模型分组：禁用库文档不召回，分模型各搜一次再合并
             MySqlDatabase kbDb = mysql.getIfAvailable();
             registry.registerExplicit(
                     new MilvusKbChunkRetriever(milvusKbChunkStore,
-                            kbDb == null ? null : () -> new java.util.HashSet<>(kbDb.enabledLibraryDocIds())),
+                            kbDb == null ? null : () -> kbDb.enabledLibraryDocIdsByEmbedModel(),
+                            name -> embeddingManager.forName(name)),
                     Retriever.class, 25, "*", "rag.milvus-kb");
             log.info("[harness] Milvus KB 分块检索器已注册");
         }

@@ -24,4 +24,24 @@
     <select id="countAll" resultType="long">
         SELECT COUNT(*) FROM kb_chunk
     </select>
+
+    <!-- 文档切片分页（q 模糊匹配标题/正文，空串不过滤）；chunk_id 升序 = 切片顺序 -->
+    <select id="selectByDocument" resultType="com.hiox.storage.mysql.vo.KbChunkItemVO">
+        SELECT chunk_id AS chunkId, page_no AS pageNo, title AS title, content AS content
+        FROM kb_chunk
+        WHERE document_id = #{docId}
+        <if test="q != null and q != ''">
+          AND (content LIKE CONCAT('%', #{q}, '%') OR title LIKE CONCAT('%', #{q}, '%'))
+        </if>
+        ORDER BY chunk_id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByDocument" resultType="long">
+        SELECT COUNT(*) FROM kb_chunk
+        WHERE document_id = #{docId}
+        <if test="q != null and q != ''">
+          AND (content LIKE CONCAT('%', #{q}, '%') OR title LIKE CONCAT('%', #{q}, '%'))
+        </if>
+    </select>
 </mapper>

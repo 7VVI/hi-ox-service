@@ -52,6 +52,12 @@ public final class MySqlChunkStore implements ChunkStore {
 
     @Override
     public void replaceDocument(String docId, List<Chunk> chunkList, FileInfo info) {
+        replaceDocument(docId, chunkList, info, null);
+    }
+
+    @Override
+    public void replaceDocument(String docId, List<Chunk> chunkList, FileInfo info,
+                                com.hiox.model.embed.EmbeddingClient embedding) {
         tx.executeWithoutResult(status -> {
             chunks.deleteByDocument(docId);
             // 先 upsert 文档行再插 chunk：kb_chunk.document_id 外键引用 kb_document
@@ -88,7 +94,7 @@ public final class MySqlChunkStore implements ChunkStore {
         });
         if (vectorMirror != null) {
             // 事务已提交后再镜像向量；Milvus 失败不影响 MySQL 事实源
-            vectorMirror.replaceDocument(docId, chunkList);
+            vectorMirror.replaceDocument(docId, chunkList, embedding);
         }
     }
 

@@ -36,16 +36,19 @@ public class KbIngestWorker {
     private final IngestService ingest;
     private final ObjectStorage storage;
     private final com.hiox.storage.mysql.mapper.ConsoleQueryMapper consoleQuery;
+    private final com.hiox.server.model.EmbeddingManager embeddingManager;
     private final javax.sql.DataSource dataSource;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public KbIngestWorker(KbDocumentMapper kbDocuments, IngestService ingest, ObjectStorage storage,
                           com.hiox.storage.mysql.mapper.ConsoleQueryMapper consoleQuery,
+                          com.hiox.server.model.EmbeddingManager embeddingManager,
                           javax.sql.DataSource dataSource) {
         this.kbDocuments = kbDocuments;
         this.ingest = ingest;
         this.storage = storage;
         this.consoleQuery = consoleQuery;
+        this.embeddingManager = embeddingManager;
         this.dataSource = dataSource;
     }
 
@@ -102,10 +105,13 @@ public class KbIngestWorker {
             }
             SliceMode mode = SliceMode.of(doc.getSliceMode());
             Map<String, Object> cfg = parseConfig(doc.getSliceConfig());
+            // 按知识库配置的向量模型做向量化（库未配置时回退默认模型）
+            String embedModel = libraryEmbedModel(doc.getLibraryId());
             int chunks = ingest.ingestBinary(doc.getDocId(), doc.getTitle(), data, doc.getFileName(),
                     doc.getMime(), mode, cfg,
                     new ChunkStore.FileInfo(doc.getFileName(), doc.getTitle(), doc.getFileType(),
-                            doc.getMime(), data.length, doc.getSha256()));
+                            doc.getMime(), data.length, doc.getSha256()),
+                    embeddingManager.forName(embedModel));
             kbDocuments.updateTaskState(doc.getDocId(), "READY", 0, "", chunks);
             // ingestBinary 内部 upsert 会把 library_id 置空，完成后按任务行重新挂库
             reattach(doc);
@@ -118,6 +124,19 @@ public class KbIngestWorker {
             reattach(doc);
             log.warn("[kb-ingest] {} 第 {} 次摄取失败{}: {}", doc.getDocId(), retry,
                     giveUp ? "（已达上限，置 FAILED）" : "（将自动重试）", e.toString());
+        }
+    }
+
+    /** 文档所属知识库的向量模型名（库未配置/查询失败返回空串 = 默认模型）。 */
+    private String libraryEmbedModel(String libraryId) {
+        if (libraryId == null || libraryId.isBlank()) {
+            return "";
+        }
+        try {
+            var lib = consoleQuery.selectLibrary(libraryId);
+            return lib == null || lib.embedModel() == null ? "" : lib.embedModel().trim();
+        } catch (Exception e) {
+            return "";
         }
     }
 

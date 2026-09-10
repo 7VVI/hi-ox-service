@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import {
   BookMarked, Fingerprint, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
   Folder, FileText, Shuffle, Layers, ArrowLeft, Settings2, CloudUpload,
-  Eye, Calendar, Pencil, X,
+  Eye, Calendar, Pencil, X, MoreHorizontal, Download,
 } from 'lucide-vue-next'
 import SearchBox from '@/components/SearchBox.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -249,6 +249,54 @@ function onConfirm(): void {
   action?.()
 }
 
+/** 详情「参数设置」tab 草稿：编辑期间不直接改 detailLib，点保存才提交生效。 */
+const setForm = ref({ name: '', description: '', sliceMode: 'AUTO', embedModel: '' })
+
+function syncSetForm(): void {
+  const lib = detailLib.value
+  setForm.value = {
+    name: lib.name || '',
+    description: lib.description || '',
+    sliceMode: lib.sliceMode || 'AUTO',
+    embedModel: lib.embedModel || '',
+  }
+}
+
+watch(docTab, t => { if (t === 'set') syncSetForm() })
+
+/** 详情「参数设置」tab 保存：提交草稿，成功后同步到 detailLib（头部展示随之更新）。 */
+async function saveDetailSettings(): Promise<void> {
+  const f = setForm.value
+  const name = (f.name || '').trim()
+  if (!name) { showToast('知识库名称必填', 'error'); return }
+  if (!f.embedModel) { showToast('请选择向量模型', 'error'); return }
+  let cfg: any = {}
+  if (f.sliceMode === 'CUSTOM') {
+    try { cfg = detailLib.value.sliceConfig ? JSON.parse(detailLib.value.sliceConfig) : {} } catch { /* 忽略坏 JSON */ }
+  }
+  try {
+    await api('/admin/api/kb/libraries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        libraryId: detailLib.value.libraryId,
+        name,
+        description: (f.description || '').trim(),
+        embedModel: f.embedModel,
+        sliceMode: f.sliceMode || 'AUTO',
+        enabled: detailLib.value.enabled === 0 ? 0 : 1,
+        sliceConfig: cfg,
+      }),
+    })
+    // 仅保存后更新展示数据与列表
+    detailLib.value.name = name
+    detailLib.value.description = (f.description || '').trim()
+    detailLib.value.sliceMode = f.sliceMode || 'AUTO'
+    detailLib.value.embedModel = f.embedModel
+    showToast('已保存', 'success')
+    loadDocs(store.currentKbLibId)
+  } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
+}
+
 /* ---------- 库启用/禁用（禁用的库文档不参与检索） ---------- */
 async function toggleLibrary(l: KbLib, checked: boolean): Promise<void> {
   const target = checked ? 1 : 0
@@ -271,6 +319,19 @@ async function toggleLibrary(l: KbLib, checked: boolean): Promise<void> {
 }
 
 /* ---------- 库新建/设置弹窗 ---------- */
+/** 模型管理配置的向量模型（下拉选择来源） */
+interface EmbedModelOption { id: string; name: string; enabled: boolean }
+const embedOptions = ref<EmbedModelOption[]>([])
+
+async function loadEmbedModels(): Promise<void> {
+  try {
+    const list = await api('/admin/api/models/embed')
+    embedOptions.value = (Array.isArray(list) ? list : []).map((m: any) => ({
+      id: String(m.id ?? ''), name: String(m.name ?? ''), enabled: !!m.enabled,
+    }))
+  } catch { embedOptions.value = [] }
+}
+
 const libModalVisible = ref(false)
 const libForm = ref({
   libraryId: null as string | null,
@@ -301,6 +362,7 @@ function openLibModal(lib?: KbLib): void {
 async function saveLib(): Promise<void> {
   const name = libForm.value.name.trim()
   if (!name) { showToast('知识库名称必填', 'error'); return }
+  if (!libForm.value.embedModel) { showToast('请选择向量模型', 'error'); return }
   const isCustom = libForm.value.sliceMode === 'CUSTOM'
   try {
     await api('/admin/api/kb/libraries', {
@@ -347,6 +409,115 @@ async function runTest(): Promise<void> {
   finally { testLoading.value = false }
 }
 
+/* ---------- 切片浏览器 ---------- */
+interface ChunkItem { no: number; chunkId: string; pageNo: number | null; title: string; content: string }
+const chunkViewer = ref({
+  visible: false, loading: false,
+  doc: null as KbDoc | null,
+  items: [] as ChunkItem[], total: 0,
+  page: 0, size: 50, query: '',
+  selected: null as ChunkItem | null,
+  loadingMore: false, hasMore: false,
+})
+
+function shortId(id: string): string {
+  return id.length > 12 ? id.slice(0, 6) + '…' + id.slice(-4) : id
+}
+
+function openChunks(k: KbDoc): void {
+  if (!k.chunks) return
+  chunkViewer.value = {
+    visible: true, loading: false, doc: k,
+    items: [], total: Number(k.chunks) || 0,
+    page: 0, size: 50, query: '', selected: null, loadingMore: false, hasMore: false,
+  }
+  loadChunkPage(false)
+}
+
+async function loadChunkPage(append: boolean): Promise<void> {
+  const cv = chunkViewer.value
+  if (!cv.doc || cv.loadingMore || (!append && cv.loading)) return
+  if (append && !cv.hasMore) return
+  cv.loading = !append
+  cv.loadingMore = append
+  try {
+    const next = append ? cv.page + 1 : 1
+    const d = await api('/admin/api/kb/libraries/documents/' + encodeURIComponent(cv.doc.docId)
+      + '/chunks?query=' + encodeURIComponent(cv.query) + '&page=' + next + '&size=' + cv.size)
+    const items: ChunkItem[] = (d.items || []).map((x: any, i: number) => ({
+      no: (next - 1) * cv.size + i + 1,
+      chunkId: String(x.chunkId),
+      pageNo: x.pageNo ?? null,
+      title: x.title || '',
+      content: x.content || '',
+    }))
+    cv.items = append ? [...cv.items, ...items] : items
+    cv.total = Number(d.total) || 0
+    cv.page = next
+    cv.hasMore = cv.items.length < cv.total
+    if (!append && cv.items.length) cv.selected = cv.items[0]
+    if (!append && !cv.items.length) cv.selected = null
+  } catch (e) { showToast(`切片加载失败：${(e as Error).message}`, 'error') }
+  finally { cv.loading = false; cv.loadingMore = false }
+}
+
+function searchChunks(): void {
+  chunkViewer.value.page = 0
+  loadChunkPage(false)
+}
+
+function onChunkListScroll(ev: Event): void {
+  const el = ev.target as HTMLElement
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) loadChunkPage(true)
+}
+
+/* ---------- 文档更多操作（预览/下载/重命名） ---------- */
+const moreOpenFor = ref<string | null>(null)
+
+function toggleMore(docId: string): void {
+  moreOpenFor.value = moreOpenFor.value === docId ? null : docId
+}
+
+function closeMore(): void {
+  moreOpenFor.value = null
+}
+
+function onDocClickOutside(ev: MouseEvent): void {
+  if (!(ev.target as HTMLElement).closest('.more-wrap')) moreOpenFor.value = null
+}
+
+function downloadDoc(k: KbDoc): void {
+  window.open('/admin/api/kb/documents/' + encodeURIComponent(k.docId) + '/download', '_blank')
+}
+
+const renameModal = ref({ visible: false, docId: '', title: '' })
+
+function openRename(k: KbDoc): void {
+  const name = k.fileName || k.title || fileNameOf(k)
+  const dot = name.lastIndexOf('.')
+  const base = dot > 0 ? name.slice(0, dot) : name
+  renameModal.value = { visible: true, docId: k.docId, title: base }
+}
+
+/** 文档展示名：file_name（重命名后） > title > OSS 推导 */
+function displayNameOf(k: KbDoc): string {
+  return k.fileName || k.title || fileNameOf(k)
+}
+
+async function saveRename(): Promise<void> {
+  const title = renameModal.value.title.trim()
+  if (!title) { showToast('文档名称必填', 'error'); return }
+  try {
+    await api('/admin/api/kb/documents/' + encodeURIComponent(renameModal.value.docId) + '/rename', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    })
+    showToast('已重命名', 'success')
+    renameModal.value.visible = false
+    loadDocs(store.currentKbLibId)
+  } catch (e) { showToast(`重命名失败：${(e as Error).message}`, 'error') }
+}
+
 /* ---------- 生命周期 ---------- */
 function triggerUpload(): void {
   if (detailVisible.value) nextTick(() => uploadInput.value?.click())
@@ -361,21 +532,24 @@ let offUploadAction: (() => void) | null = null
 
 onMounted(() => {
   loadLibraries()
+  loadEmbedModels()
   if (store.pendingAction === 'kb:upload') {
     store.pendingAction = null
     triggerUpload()
   }
   offUploadAction = onAction('kb:upload', onKbUpload)
+  document.addEventListener('mousedown', onDocClickOutside)
 })
 
 onUnmounted(() => {
+  document.removeEventListener('mousedown', onDocClickOutside)
   if (refreshTimer) clearTimeout(refreshTimer)
   offUploadAction?.()
 })
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
+  <div class="relative flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
     <!-- 库列表态 -->
     <div v-if="!detailVisible" class="flex-1 flex flex-col space-y-5">
       <!-- 原型风格渐变横幅 -->
@@ -562,22 +736,34 @@ onUnmounted(() => {
                       <div class="flex items-center gap-2.5 min-w-0">
                         <img :src="docIcon(k)" class="w-8 h-8 shrink-0" :title="extOf(k) ? extOf(k).toUpperCase() : '未知类型'">
                         <div class="min-w-0">
-                          <div class="font-medium text-slate-700 truncate">{{ fileNameOf(k) || k.title || '（未命名）' }}</div>
+                          <div class="font-medium text-slate-700 truncate">{{ displayNameOf(k) || '（未命名）' }}</div>
                           <div class="text-[11px] text-slate-400 font-mono truncate">ID: {{ k.docId }}</div>
                         </div>
                       </div>
                     </td>
                     <td class="text-slate-500">{{ fmtSize(k.fileSize) }}</td>
-                    <td class="font-bold text-slate-700">{{ k.chunks }}</td>
+                    <td>
+                      <button v-if="(k.chunks ?? 0) > 0" class="font-bold text-[#1677ff] hover:underline cursor-pointer bg-transparent border-none p-0"
+                              :title="'查看 ' + k.chunks + ' 个切片'" @click="openChunks(k)">{{ k.chunks }}</button>
+                      <span v-else class="font-bold text-slate-400">{{ k.chunks }}</span>
+                    </td>
                     <td>
                       <span class="pill" :class="docStatusOf(k)[1]">{{ docStatusOf(k)[0] }}{{ docStatusOf(k)[2] }}</span>
                     </td>
                     <td class="text-slate-400 text-[12px]">{{ k.ingestedAt || '-' }}</td>
-                    <td>
+                    <td @click.stop>
                       <div class="flex items-center gap-1.5">
-                        <button v-if="k.ossKey && k.ossKey.trim()" class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="previewDoc(k)"><Eye class="w-3 h-3" /> 预览</button>
                         <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openSliceModal(k.docId, k.title, k.sliceMode || 'AUTO')"><Settings2 class="w-3 h-3" /> 设置</button>
                         <button class="btn-danger-mini" @click="deleteDoc(k)"><Trash2 class="w-3 h-3" /> 删除</button>
+                        <div class="relative more-wrap">
+                          <button class="btn-ghost !h-[26px] !w-[26px] !px-0 inline-flex items-center justify-center" title="更多" @click="toggleMore(k.docId)"><MoreHorizontal class="w-4 h-4" /></button>
+                          <div v-if="moreOpenFor === k.docId"
+                               class="absolute right-0 top-[30px] z-[500] w-[124px] bg-white rounded-lg shadow-lg border border-slate-100 py-1">
+                            <button v-if="k.ossKey && k.ossKey.trim()" class="more-item" @click="previewDoc(k); closeMore()"><Eye class="w-3.5 h-3.5" /> 预览</button>
+                            <button v-if="k.ossKey && k.ossKey.trim()" class="more-item" @click="downloadDoc(k); closeMore()"><Download class="w-3.5 h-3.5" /> 下载</button>
+                            <button class="more-item" @click="openRename(k); closeMore()"><Pencil class="w-3.5 h-3.5" /> 重命名</button>
+                          </div>
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -591,12 +777,18 @@ onUnmounted(() => {
         <!-- 参数设置 -->
         <div v-else-if="docTab === 'set'" class="flex-1 overflow-y-auto">
           <form class="p-6 grid grid-cols-1 lg:grid-cols-2 gap-5" @submit.prevent>
-            <div><label class="form-label">知识库名称</label><input v-model="detailLib.name" type="text" class="text-input w-full" maxlength="128"></div>
-            <div><label class="form-label">向量化模型</label><input :value="detailLib.embedModel || '默认（hiox.embed 配置）'" class="text-input w-full" disabled></div>
+            <div><label class="form-label">知识库名称</label><input v-model="setForm.name" type="text" class="text-input w-full" maxlength="128"></div>
+            <div>
+              <label class="form-label">向量模型</label>
+              <select v-model="setForm.embedModel" class="text-input w-full">
+                <option v-if="!embedOptions.length" value="" disabled>暂无向量模型，请先在「模型管理」中配置</option>
+                <option v-for="m in embedOptions" :key="m.id" :value="m.name">{{ m.name }}{{ m.enabled ? '' : '（已停用）' }}</option>
+              </select>
+            </div>
             <div class="lg:col-span-2"><label class="form-label">描述</label>
-              <textarea v-model="detailLib.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
+              <textarea v-model="setForm.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
             <div><label class="form-label">默认切片策略</label>
-              <select v-model="detailLib.sliceMode" class="text-input w-full">
+              <select v-model="setForm.sliceMode" class="text-input w-full">
                 <option value="AUTO">动态解析（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                 <option value="QA_PAIR">按问答对切片</option>
@@ -607,7 +799,7 @@ onUnmounted(() => {
               </select></div>
             <div class="lg:col-span-2 flex items-center justify-between pt-4 border-t border-slate-100">
               <span class="text-[12px] text-slate-400">保存后热生效；新策略对之后上传/重新切片的文档生效</span>
-              <button type="button" class="btn-primary inline-flex items-center gap-1.5" @click="saveLib()">
+              <button type="button" class="btn-primary inline-flex items-center gap-1.5" @click="saveDetailSettings()">
                 <Settings2 class="w-4 h-4" /> 保存设置
               </button>
             </div>
@@ -639,6 +831,73 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- 切片浏览器弹窗 -->
+    <div v-if="chunkViewer.visible" class="absolute inset-0 z-[4000] bg-black/45 flex items-center justify-center p-6"
+         @click.self="chunkViewer.visible = false">
+      <div class="bg-white rounded-xl w-[1100px] max-w-[94vw] h-[88%] flex flex-col overflow-hidden shadow-2xl" @click.stop>
+        <!-- 头部：文档信息 + 右侧关闭 -->
+        <div class="h-[56px] min-h-[56px] px-4 border-b border-slate-100 flex items-center gap-3 shrink-0">
+          <img :src="docIcon(chunkViewer.doc as KbDoc)" class="w-8 h-8 shrink-0">
+          <div class="min-w-0">
+            <div class="font-bold text-[15px] truncate">{{ displayNameOf(chunkViewer.doc as KbDoc) || '（未命名）' }}</div>
+            <div class="text-[11px] text-slate-400">{{ (chunkViewer.doc as KbDoc).ingestedAt || '' }} · 共 {{ chunkViewer.total }} 个切片</div>
+          </div>
+          <button class="toolbar-icon-btn ml-auto" title="关闭" @click="chunkViewer.visible = false"><X class="w-4 h-4" /></button>
+        </div>
+        <!-- 主体：左列表 + 右详情 -->
+        <div class="flex-1 min-h-0 flex">
+          <div class="w-[250px] shrink-0 border-r border-slate-100 flex flex-col">
+            <div class="p-2.5">
+              <SearchBox v-model="chunkViewer.query" placeholder="搜索切片" width="100%" @enter="searchChunks()" />
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-2" @scroll="onChunkListScroll">
+              <button v-for="c in chunkViewer.items" :key="c.chunkId"
+                      class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left mb-0.5 border-none bg-transparent cursor-pointer transition"
+                      :class="chunkViewer.selected?.chunkId === c.chunkId ? 'bg-[#e8f3ff]' : 'hover:bg-slate-50'"
+                      @click="chunkViewer.selected = c">
+                <span class="text-[12px] text-slate-400 shrink-0">#{{ c.no }}</span>
+                <span class="text-[12.5px] font-mono truncate" :class="chunkViewer.selected?.chunkId === c.chunkId ? 'text-[#1677ff] font-medium' : 'text-slate-600'">{{ shortId(c.chunkId) }}</span>
+              </button>
+              <p v-if="chunkViewer.loading" class="text-[12px] text-slate-400 text-center py-3">加载中…</p>
+              <p v-else-if="!chunkViewer.items.length" class="text-[12px] text-slate-400 text-center py-6">没有匹配的切片</p>
+              <p v-else-if="!chunkViewer.hasMore" class="text-[11px] text-slate-300 text-center py-3">没有更多了</p>
+            </div>
+          </div>
+          <div class="flex-1 min-w-0 overflow-y-auto p-5">
+            <template v-if="chunkViewer.selected">
+              <div class="flex items-center gap-2 mb-4">
+                <span class="text-[13px] font-bold text-slate-500">#{{ chunkViewer.selected.no }}</span>
+                <span class="text-[12px] font-mono text-slate-500 bg-slate-100 rounded px-2 py-0.5">{{ chunkViewer.selected.chunkId }}</span>
+                <span v-if="chunkViewer.selected.pageNo" class="text-[11px] text-slate-400">第 {{ chunkViewer.selected.pageNo }} 页</span>
+              </div>
+              <h4 class="text-[14px] font-bold text-slate-800 mb-3">切片详情</h4>
+              <pre class="text-[13px] leading-relaxed text-slate-700 whitespace-pre-wrap break-words font-sans">{{ chunkViewer.selected.content || '（空）' }}</pre>
+            </template>
+            <p v-else class="text-[13px] text-slate-400 text-center py-16">选择左侧切片查看详情</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 重命名弹窗 -->
+    <Teleport to="body">
+      <div v-if="renameModal.visible" class="fixed inset-0 z-[4300] bg-black/45 flex items-center justify-center p-4" @click.self="renameModal.visible = false">
+        <div class="bg-white rounded-xl w-[420px] max-w-[92vw] overflow-hidden shadow-2xl">
+          <div class="px-5 py-4 border-b border-slate-100 font-bold text-[15px]">重命名文档</div>
+          <div class="p-5">
+            <label class="form-label">文档名称</label>
+            <input v-model="renameModal.title" type="text" class="text-input w-full" maxlength="200"
+                   placeholder="只填文件名称，后缀自动保留" @keydown.enter="saveRename">
+            <p class="text-[12px] text-slate-400 mt-2">只需填写文件名称部分，原文件后缀（如 .docx）会自动保留。</p>
+          </div>
+          <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
+            <button class="btn-ghost" @click="renameModal.visible = false">取消</button>
+            <button class="btn-primary" @click="saveRename">保存</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- 删除二次确认弹窗 -->
     <ConfirmDialog :visible="confirmVisible" :message="confirmMessage" @cancel="confirmVisible = false" @confirm="onConfirm" />
 
@@ -656,8 +915,11 @@ onUnmounted(() => {
             <div><label class="form-label">知识库描述</label>
               <textarea v-model="libForm.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="这个知识库用来回答什么问题"></textarea></div>
             <div class="grid grid-cols-2 gap-4">
-              <div><label class="form-label">向量化模型</label>
-                <input v-model="libForm.embedModel" type="text" class="text-input w-full" placeholder="留空 = 默认（hiox.embed 配置）"></div>
+              <div><label class="form-label">向量模型 <span class="text-red-500">*</span></label>
+                <select v-model="libForm.embedModel" class="text-input w-full" required>
+                  <option v-if="!embedOptions.length" value="" disabled>暂无向量模型，请先在「模型管理」中配置</option>
+                  <option v-for="m in embedOptions" :key="m.id" :value="m.name">{{ m.name }}{{ m.enabled ? '' : '（已停用）' }}</option>
+                </select></div>
               <div><label class="form-label">启用状态</label>
                 <div class="flex items-center gap-3 h-[38px]">
                   <label class="sw"><input type="checkbox" :checked="libForm.enabled === 1" @change="libForm.enabled = ($event.target as HTMLInputElement).checked ? 1 : 0"><i></i></label>

@@ -28,6 +28,10 @@ public interface KbDocumentMapper {
                           @Param("mime") String mime,
                           @Param("ossKey") String ossKey);
 
+    /** 重命名文档（title=不含后缀的展示名，fileName=完整文件名）。 */
+    int renameDocument(@Param("docId") String docId, @Param("title") String title,
+                       @Param("fileName") String fileName);
+
     /** 待处理任务：PENDING（含等待自动重试的行，retry_count < 上限由服务层判断）。 */
     List<KbDocumentEntity> selectProcessable();
 

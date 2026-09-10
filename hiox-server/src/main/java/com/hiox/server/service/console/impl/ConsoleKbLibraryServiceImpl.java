@@ -5,6 +5,9 @@ import com.hiox.server.api.common.ConsoleException;
 import com.hiox.server.service.console.ConsoleKbLibraryService;
 import com.hiox.storage.mysql.leaf.LeafIdGenerator;
 import com.hiox.storage.mysql.mapper.ConsoleQueryMapper;
+import com.hiox.storage.mysql.mapper.KbChunkMapper;
+import com.hiox.storage.mysql.vo.KbChunkItemVO;
+import com.hiox.storage.mysql.vo.KbChunkPageVO;
 import com.hiox.storage.mysql.vo.KbDocVO;
 import com.hiox.storage.mysql.vo.KbLibraryDetailVO;
 import com.hiox.storage.mysql.vo.KbLibraryIdVO;
@@ -16,17 +19,19 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 知识库实体服务实现：库 CRUD + 库内文档查询。
+ * 知识库实体服务实现：库 CRUD + 库内文档查询 + 切片浏览。
  * 新建库的 ID 由 Leaf 号段发号（kb_library 号段，纯数字递增）。
  */
 @Service
 public class ConsoleKbLibraryServiceImpl implements ConsoleKbLibraryService {
 
     private final ConsoleQueryMapper consoleQuery;
+    private final KbChunkMapper kbChunks;
     private final LeafIdGenerator leaf;
 
-    public ConsoleKbLibraryServiceImpl(ConsoleQueryMapper consoleQuery, LeafIdGenerator leaf) {
+    public ConsoleKbLibraryServiceImpl(ConsoleQueryMapper consoleQuery, KbChunkMapper kbChunks, LeafIdGenerator leaf) {
         this.consoleQuery = consoleQuery;
+        this.kbChunks = kbChunks;
         this.leaf = leaf;
     }
 
@@ -72,6 +77,17 @@ public class ConsoleKbLibraryServiceImpl implements ConsoleKbLibraryService {
         }
         List<KbDocVO> docs = consoleQuery.selectLibraryDocuments(libraryId);
         return new KbLibraryDetailVO(lib, docs);
+    }
+
+    @Override
+    public KbChunkPageVO chunkPage(String docId, String query, int page, int size) {
+        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safePage = Math.max(page, 1);
+        String q = query == null ? "" : query.trim();
+        long total = kbChunks.countByDocument(docId, q);
+        List<KbChunkItemVO> items = kbChunks.selectByDocument(docId, q, safeSize,
+                (long) (safePage - 1) * safeSize);
+        return new KbChunkPageVO(total, items);
     }
 
     private static String nz(String s) {

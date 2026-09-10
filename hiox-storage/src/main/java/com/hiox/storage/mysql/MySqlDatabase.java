@@ -115,6 +115,24 @@ public final class MySqlDatabase {
         return out;
     }
 
+    /** 已启用知识库的文档按向量模型分组（key="default"=库未配置模型，用默认向量模型）。 */
+    public java.util.Map<String, java.util.Set<String>> enabledLibraryDocIdsByEmbedModel() {
+        var out = new java.util.LinkedHashMap<String, java.util.Set<String>>();
+        String sql = """
+                SELECT d.doc_id, COALESCE(NULLIF(l.embed_model, ''), 'default') AS model
+                FROM kb_document d
+                JOIN kb_library l ON l.library_id = d.library_id AND l.enabled = 1""";
+        try (Connection c = conn(); var ps = c.prepareStatement(sql); var rs = ps.executeQuery()) {
+            while (rs.next()) {
+                out.computeIfAbsent(rs.getString(2), k -> new java.util.HashSet<>())
+                        .add(rs.getString(1));
+            }
+        } catch (Exception e) {
+            log.warn("[mysql] enabledLibraryDocIdsByEmbedModel failed: {}", e.toString());
+        }
+        return out;
+    }
+
     /** 语句计数（运维自检/单测用）。 */
     public static int countStatements(String sql) {
         return splitStatements(sql).size();

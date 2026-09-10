@@ -220,4 +220,32 @@
         GROUP BY DATE(created_at)
         ORDER BY DATE(created_at)
     </select>
+
+    <!-- 近 N 天按日新建会话数（趋势图；缺行由服务层补零；CAST(NULL) 补构造器缺失列） -->
+    <select id="selectSessionCreatedTrend" resultType="com.hiox.storage.mysql.vo.SessionTrendVO">
+        SELECT DATE(created_at)           AS day,
+               COUNT(*)                   AS sessions,
+               CAST(NULL AS SIGNED)       AS activeSessions
+        FROM chat_conversation
+        WHERE created_at &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+        GROUP BY DATE(created_at)
+        ORDER BY DATE(created_at)
+    </select>
+
+    <!-- 近 N 天按日活跃会话数（Redis 定时落盘历史；缺行由服务层补零/用 Redis 实时值） -->
+    <select id="selectDailyActiveStats" resultType="com.hiox.storage.mysql.vo.SessionTrendVO">
+        SELECT stat_date              AS day,
+               CAST(NULL AS SIGNED)   AS sessions,
+               active_sessions        AS activeSessions
+        FROM ops_stat_daily
+        WHERE stat_date &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+    </select>
+
+    <!-- 活跃会话按日落盘（同日覆盖写；仅 Redis 键存在时调用，不会清零已有统计） -->
+    <update id="upsertDailyActiveStat">
+        INSERT INTO ops_stat_daily (stat_date, active_sessions, updated_at)
+        VALUES (#{day}, #{activeCount}, NOW(6))
+        ON DUPLICATE KEY UPDATE active_sessions = VALUES(active_sessions),
+                                updated_at = NOW(6)
+    </update>
 </mapper>

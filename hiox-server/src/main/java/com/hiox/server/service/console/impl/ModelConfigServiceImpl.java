@@ -41,21 +41,21 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     private final ModelConfigMapper mapper;
     private final ReloadableChatModelClient reloadableChat;
     private final ReloadableEmbeddingClient reloadableEmbedding;
+    private final com.hiox.server.model.EmbeddingManager embeddingManager;
     private final com.hiox.server.config.HarnessConfig.ModelChainSettings chainSettings;
-    private final com.hiox.server.config.HarnessConfig.EmbedSettings embedSettings;
     private final boolean fakeEnabled;
 
     public ModelConfigServiceImpl(ModelConfigMapper mapper,
                                   ReloadableChatModelClient reloadableChat,
                                   ReloadableEmbeddingClient reloadableEmbedding,
+                                  com.hiox.server.model.EmbeddingManager embeddingManager,
                                   com.hiox.server.config.HarnessConfig.ModelChainSettings chainSettings,
-                                  com.hiox.server.config.HarnessConfig.EmbedSettings embedSettings,
                                   @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
         this.mapper = mapper;
         this.reloadableChat = reloadableChat;
         this.reloadableEmbedding = reloadableEmbedding;
+        this.embeddingManager = embeddingManager;
         this.chainSettings = chainSettings;
-        this.embedSettings = embedSettings;
         this.fakeEnabled = fakeEnabled;
     }
 
@@ -168,21 +168,16 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         throw new IllegalStateException("没有任何可用模型配置（DB 与 yml 均为空）");
     }
 
-    /** 取启用的 EMBED 配置（优先级最小者）重建向量客户端并原子替换；无启用配置回退 yml（未配置则为 null）。 */
+    /** 取启用的 EMBED 配置（优先级最小者）重建向量客户端并原子替换；无启用配置置空（向量仅来自模型管理）。
+     *  同时清空 EmbeddingManager 缓存——知识库按库路由的客户端下次按新配置重建，杜绝旧客户端被复用。 */
     private synchronized ModelReloadVO reloadEmbedding() {
+        embeddingManager.clearCache();
         List<ModelConfigEntity> enabled = mapper.selectByType(TYPE_EMBED).stream()
                 .filter(c -> c.getEnabled() != null && c.getEnabled()).toList();
         if (enabled.isEmpty()) {
-            EmbeddingClient fallback = embedSettings.configured()
-                    ? new OpenAiCompatEmbeddingClient(embedSettings.getBaseUrl(),
-                            embedSettings.getApiKeyEnv() == null ? ""
-                                    : java.util.Objects.requireNonNullElse(
-                                            System.getenv(embedSettings.getApiKeyEnv()), ""),
-                            embedSettings.getModel())
-                    : null;
-            reloadableEmbedding.swap(fallback);
-            log.info("[model] 向量模型回退 yml 配置（{}）", fallback != null ? "已配置" : "未配置");
-            return new ModelReloadVO(true, "向量模型已回退 yml 配置");
+            reloadableEmbedding.swap(null);
+            log.info("[model] 无启用的向量模型配置，向量客户端置空（请先在「模型管理」配置）");
+            return new ModelReloadVO(true, "未配置向量模型，向量检索/摄取将不可用");
         }
         try {
             ModelConfigEntity cfg = enabled.stream()

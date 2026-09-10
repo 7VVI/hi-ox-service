@@ -1,6 +1,7 @@
 package com.hiox.storage.mysql.mapper;
 
 import com.hiox.storage.mysql.entity.KbChunkEntity;
+import com.hiox.storage.mysql.vo.KbChunkItemVO;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
@@ -19,4 +20,11 @@ public interface KbChunkMapper {
 
     /** 统计切片总数。 */
     long countAll();
+
+    /** 文档切片分页（chunk_id 升序 = 切片顺序；q 模糊匹配标题/正文，空串不过滤）。 */
+    List<KbChunkItemVO> selectByDocument(@Param("docId") String docId, @Param("q") String q,
+                                         @Param("limit") int limit, @Param("offset") long offset);
+
+    /** 文档切片计数（筛选条件同 selectByDocument）。 */
+    long countByDocument(@Param("docId") String docId, @Param("q") String q);
 }

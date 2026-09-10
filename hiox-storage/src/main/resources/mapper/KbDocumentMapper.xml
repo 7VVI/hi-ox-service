@@ -44,6 +44,11 @@
         UPDATE kb_document SET mime = #{mime}, oss_key = #{ossKey} WHERE doc_id = #{docId}
     </update>
 
+    <!-- 重命名文档：title=不含后缀展示名，file_name=完整文件名（后缀由服务层保护） -->
+    <update id="renameDocument">
+        UPDATE kb_document SET title = #{title}, file_name = #{fileName} WHERE doc_id = #{docId}
+    </update>
+
     <!-- 待处理任务：PENDING（含等待自动重试的行，retry_count &lt; 上限由服务层判断） -->
     <select id="selectProcessable" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
         SELECT * FROM kb_document WHERE status = 'PENDING' ORDER BY ingested_at LIMIT 5

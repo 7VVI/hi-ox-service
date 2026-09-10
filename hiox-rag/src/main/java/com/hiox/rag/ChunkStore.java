@@ -1,5 +1,7 @@
 package com.hiox.rag;
 
+import com.hiox.model.embed.EmbeddingClient;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -35,5 +37,13 @@ public interface ChunkStore {
      */
     default void replaceDocument(String docId, List<Chunk> chunks, FileInfo info) {
         replaceDocument(docId, chunks);
+    }
+
+    /**
+     * 带文件元信息 + 向量模型的重摄取写入（embedding 为 null 时用默认向量模型）。
+     * 默认实现忽略模型参数，交给 MySQL/Milvus 实现路由。
+     */
+    default void replaceDocument(String docId, List<Chunk> chunks, FileInfo info, EmbeddingClient embedding) {
+        replaceDocument(docId, chunks, info);
     }
 }

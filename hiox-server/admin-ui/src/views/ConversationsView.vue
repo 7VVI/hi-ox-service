@@ -139,8 +139,15 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') detailVisible.value = false
 }
 
-// 概览“最近会话动态”点击 → 打开详情
-watch(() => store.convRequest, req => { if (req) openConversation(req) })
+// 概览“最近会话动态”点击 → 打开详情。
+// immediate：convRequest 在本视图挂载前已被赋值，仅靠后续变更触发不到；
+// 消费后置空，避免下次正常进入审计页误开旧抽屉
+watch(() => store.convRequest, req => {
+  if (req) {
+    store.convRequest = null
+    openConversation(req)
+  }
+}, { immediate: true })
 
 defineExpose({ load })
 onMounted(() => {
