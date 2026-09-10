@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
-  Bot, SquareDashed, Blend, Gauge, HeartCrack, Plus, Pencil,
-  Trash2, Server, Info, Cpu, CircleCheck, CircleX, LoaderCircle,
+  Bot, SquareDashed, Blend, Plus, Pencil, RotateCcw,
+  Trash2, Server, Info, Cpu, CircleCheck, CircleX, LoaderCircle, Radar,
 } from 'lucide-vue-next'
-import StatCard from '@/components/StatCard.vue'
+import SearchBox from '@/components/SearchBox.vue'
 import { api } from '@/api'
 import { showToast } from '@/hooks/useToast'
 import { store } from '@/store'
@@ -15,6 +15,7 @@ interface ModelRow {
   name: string
   baseUrl: string
   apiKeyMasked?: string
+  apiFormat?: string
   priority: number
   contextWindow: number
   maxOutputTokens?: number | null
@@ -29,12 +30,19 @@ interface ModelRow {
   thinkingBudget?: number
 }
 
-/** 常用规格快捷选择（参考主流模型档位） */
+/** API 协议格式（对话模型） */
+const API_FORMATS: Array<[string, string]> = [
+  ['ANTHROPIC_MESSAGES', 'Anthropic Messages（/v1/messages）'],
+  ['OPENAI_CHAT_COMPLETIONS', 'Chat Completions（/chat/completions）'],
+  ['OPENAI_RESPONSES', 'Responses（/responses）'],
+]
+
+/** 常用规格快捷选择（参考主流模型档位；K=1024，1M=1024²） */
 const CTX_CHIPS: Array<[string, number]> = [
-  ['32K', 32768], ['64K', 65536], ['128K', 131072], ['256K', 262144],
+  ['32K', 32768], ['64K', 65536], ['128K', 131072], ['256K', 262144], ['1M', 1048576],
 ]
 const OUT_CHIPS: Array<[string, number]> = [
-  ['8K', 8192], ['16K', 16384], ['32K', 32768], ['64K', 65536],
+  ['8K', 8192], ['16K', 16384], ['32K', 32768], ['64K', 65536], ['138K', 141312],
 ]
 
 const MTYPE: Record<string, [string, string, string, string, string]> = {
@@ -58,18 +66,31 @@ const editingId = ref<string | null>(null)
 const editingType = ref<'CHAT' | 'EMBED'>('CHAT')
 const saving = ref(false)
 const form = ref({
-  name: '', baseUrl: '', apiKey: '', priority: 100,
+  name: '', baseUrl: '', apiKey: '', apiFormat: 'OPENAI_CHAT_COMPLETIONS', priority: 100,
   contextWindow: 32768, maxOutputTokens: null as number | null,
   role: 'NORMAL', costTier: 'MID', multimodal: false,
   thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
 })
 
-const enabledRows = computed(() => rows.value.filter(m => m.enabled))
-const avgLatency = computed(() => {
-  const lat = enabledRows.value.filter(m => m.latency).map(m => m.latency as number)
-  return lat.length ? Math.round(lat.reduce((t, x) => t + x, 0) / lat.length) : 0
-})
-const errorCount = computed(() => rows.value.filter(m => m.status === 'error').length)
+// ===== 搜索/筛选 =====
+const search = ref('')
+const typeFilter = ref<'ALL' | 'CHAT' | 'EMBED'>('ALL')
+const enabledFilter = ref<'ALL' | 'ON' | 'OFF'>('ALL')
+
+const filteredRows = computed(() => rows.value.filter(m => {
+  const kw = search.value.trim().toLowerCase()
+  if (kw && !(m.name || '').toLowerCase().includes(kw)) return false
+  if (typeFilter.value !== 'ALL' && m.configType !== typeFilter.value) return false
+  if (enabledFilter.value === 'ON' && !m.enabled) return false
+  if (enabledFilter.value === 'OFF' && m.enabled) return false
+  return true
+}))
+
+function resetSearch(): void {
+  search.value = ''
+  typeFilter.value = 'ALL'
+  enabledFilter.value = 'ALL'
+}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -91,7 +112,7 @@ function openModal(type: 'CHAT' | 'EMBED'): void {
   editingType.value = type
   modalTitle.value = type === 'CHAT' ? '新增对话模型' : '新增向量模型'
   form.value = {
-    name: '', baseUrl: '', apiKey: '', priority: 100,
+    name: '', baseUrl: '', apiKey: '', apiFormat: 'OPENAI_CHAT_COMPLETIONS', priority: 100,
     contextWindow: 32768, maxOutputTokens: null,
     role: 'NORMAL', costTier: 'MID', multimodal: false,
     thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
@@ -111,6 +132,7 @@ function editModal(m: ModelRow): void {
   } catch (ignore) { /* 配置解析失败按默认 */ }
   form.value = {
     name: m.name || '', baseUrl: m.baseUrl || '', apiKey: '',
+    apiFormat: m.apiFormat || 'OPENAI_CHAT_COMPLETIONS',
     priority: m.priority ?? 100, contextWindow: m.contextWindow ?? 32768,
     maxOutputTokens: m.maxOutputTokens ?? null,
     role: m.role || 'NORMAL', costTier: m.costTier || 'MID', multimodal: !!m.multimodal,
@@ -133,6 +155,7 @@ async function save(): Promise<void> {
     configType: editingType.value,
     name: f.name.trim(), baseUrl: f.baseUrl.trim(),
     apiKey: f.apiKey.trim(),
+    apiFormat: editingType.value === 'CHAT' ? f.apiFormat : 'OPENAI_CHAT_COMPLETIONS',
     priority: Number(f.priority) || 100, multimodal: !!f.multimodal,
     contextWindow: Number(f.contextWindow) || 32768,
     maxOutputTokens: f.maxOutputTokens != null && Number(f.maxOutputTokens) > 0
@@ -157,6 +180,25 @@ async function save(): Promise<void> {
   finally { saving.value = false }
 }
 
+/** 测试连接：行内 loading，结果含真实耗时与失败原因。 */
+const testingId = ref<string | null>(null)
+
+async function testModel(m: ModelRow): Promise<void> {
+  testingId.value = m.id
+  try {
+    const d = await api(`/admin/api/models/${encodeURIComponent(m.id)}/test`, { method: 'POST' })
+    if (d?.ok) {
+      showToast(`${m.name} ${d.message}（${d.latencyMs} ms）`, 'success')
+    } else {
+      showToast(`${m.name} 连接失败：${d?.message || '未知原因'}`, 'error')
+    }
+  } catch (e) {
+    showToast(`${m.name} 连接失败：${(e as Error).message}`, 'error')
+  } finally {
+    testingId.value = null
+  }
+}
+
 async function toggle(m: ModelRow, enabled: boolean): Promise<void> {
   try {
     const d = await api(`/admin/api/models/${encodeURIComponent(m.id)}/enabled?enabled=${enabled}`, { method: 'POST' })
@@ -179,13 +221,26 @@ onMounted(load)
 
 <template>
   <div class="flex-1 flex flex-col overflow-y-auto p-6 space-y-5">
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-5 shrink-0">
-      <StatCard label="已接入模型" :value="rows.length" :icon="Cpu" bg="bg-indigo-50" fg="text-indigo-600"
-                :trend="enabledRows.length + ' 个启用'" trend-up sub="对话 / 向量" />
-      <StatCard label="平均响应延迟" :value="avgLatency + ' ms'" :icon="Gauge" bg="bg-sky-50" fg="text-sky-600"
-                trend="-12ms" :trend-up="false" sub="基于在线模型" />
-      <StatCard label="连接异常" :value="errorCount" :icon="HeartCrack" bg="bg-red-50" fg="text-red-500"
-                :trend="errorCount ? '需处理' : '正常'" :trend-up="!errorCount" sub="检查密钥与端点" />
+    <!-- 搜索条件卡片 -->
+    <div class="card-r shrink-0 px-5 py-3 flex flex-wrap items-center gap-3">
+      <SearchBox v-model="search" placeholder="搜索模型名称" />
+      <div class="flex items-center gap-2">
+        <span class="text-[12px] text-slate-500 shrink-0">类型</span>
+        <select v-model="typeFilter" class="text-input filter-select">
+          <option value="ALL">全部</option>
+          <option value="CHAT">大语言模型</option>
+          <option value="EMBED">向量模型</option>
+        </select>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="text-[12px] text-slate-500 shrink-0">启用状态</span>
+        <select v-model="enabledFilter" class="text-input filter-select">
+          <option value="ALL">全部</option>
+          <option value="ON">已启用</option>
+          <option value="OFF">已停用</option>
+        </select>
+      </div>
+      <button class="btn-soft inline-flex items-center gap-1.5" @click="resetSearch"><RotateCcw class="w-3.5 h-3.5" /> 重置</button>
     </div>
 
     <div class="card-r flex-1 flex flex-col overflow-hidden">
@@ -197,13 +252,13 @@ onMounted(load)
         </div>
       </div>
       <div class="flex-1 overflow-y-auto">
-        <div class="table-wrap" :class="{ 'tbl-loading': loading }">
+        <div class="table-wrap tbl-dense" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>最长输出</th><th>角色</th><th>启用</th><th style="width:170px">操作</th>
+              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>最长输出</th><th>角色</th><th>启用</th><th style="width:120px;text-align:center">操作</th>
             </tr></thead>
             <tbody>
-              <tr v-for="m in rows" :key="m.id">
+              <tr v-for="m in filteredRows" :key="m.id">
                 <td>
                   <div class="flex items-center gap-2">
                     <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" :class="MTYPE_CLS[m.configType] || MTYPE_CLS.Rerank">
@@ -216,7 +271,7 @@ onMounted(load)
                   <div class="font-medium text-slate-700">{{ m.name }}</div>
                   <div class="text-[11px] text-slate-400">配置热生效</div>
                 </td>
-                <td class="font-mono text-[11px] text-slate-400 max-w-[220px] truncate">{{ m.baseUrl }}</td>
+                <td class="font-mono text-[11px] text-slate-400 max-w-[150px] truncate">{{ m.baseUrl }}</td>
                 <td class="font-mono text-[11px]">{{ m.apiKeyMasked || '-' }}</td>
                 <td>{{ m.priority }}</td>
                 <td>{{ m.contextWindow }}</td>
@@ -224,13 +279,17 @@ onMounted(load)
                 <td><span class="so-tag so-tag--info">{{ m.role }}</span></td>
                 <td><label class="sw"><input type="checkbox" :checked="m.enabled" @change="toggle(m, ($event.target as HTMLInputElement).checked)"><i></i></label></td>
                 <td>
-                  <div class="flex items-center gap-1.5">
-                    <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="editModal(m)"><Pencil class="w-3 h-3" /> 编辑</button>
-                    <button class="btn-danger-mini inline-flex items-center gap-1" @click="remove(m)"><Trash2 class="w-3 h-3" /></button>
+                  <div class="flex items-center justify-center gap-1">
+                    <button class="icon-act" title="测试连接" :disabled="testingId === m.id" @click="testModel(m)">
+                      <LoaderCircle v-if="testingId === m.id" class="w-3.5 h-3.5 animate-spin" />
+                      <Radar v-else class="w-3.5 h-3.5" />
+                    </button>
+                    <button class="icon-act" title="编辑" @click="editModal(m)"><Pencil class="w-3.5 h-3.5" /></button>
+                    <button class="icon-act icon-act--danger" title="删除" @click="remove(m)"><Trash2 class="w-3.5 h-3.5" /></button>
                   </div>
                 </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="10" class="empty-tip">暂无模型配置</td></tr>
+              <tr v-if="!filteredRows.length"><td colspan="10" class="empty-tip">{{ rows.length ? '没有符合筛选条件的模型' : '暂无模型配置' }}</td></tr>
             </tbody>
           </table>
         </div>
@@ -266,7 +325,13 @@ onMounted(load)
             <div class="grid grid-cols-2 gap-4">
               <div><label class="form-label">优先级（越小越优先）</label>
                 <input v-model.number="form.priority" type="number" class="text-input w-full" min="1"></div>
-              <div>
+              <div v-if="editingType === 'CHAT'"><label class="form-label">API 格式</label>
+                <select v-model="form.apiFormat" class="text-input w-full">
+                  <option v-for="[val, label] in API_FORMATS" :key="val" :value="val">{{ label }}</option>
+                </select></div>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div :class="editingType === 'CHAT' ? '' : 'col-span-2'">
                 <label class="form-label">上下文窗口</label>
                 <input v-model.number="form.contextWindow" type="number" class="text-input w-full" min="1024">
                 <div class="flex gap-1.5 mt-1.5">
@@ -278,9 +343,7 @@ onMounted(load)
                           @click="form.contextWindow = val">{{ label }}</button>
                 </div>
               </div>
-            </div>
-            <div v-if="editingType === 'CHAT'" class="grid grid-cols-2 gap-4">
-              <div>
+              <div v-if="editingType === 'CHAT'">
                 <label class="form-label">最长输出 tokens（留空不限制）</label>
                 <input v-model.number="form.maxOutputTokens" type="number" class="text-input w-full" min="0" placeholder="不限制">
                 <div class="flex gap-1.5 mt-1.5">
@@ -292,6 +355,8 @@ onMounted(load)
                           @click="form.maxOutputTokens = val">{{ label }}</button>
                 </div>
               </div>
+            </div>
+            <div v-if="editingType === 'CHAT'" class="grid grid-cols-2 gap-4">
               <div><label class="form-label">成本档位</label>
                 <select v-model="form.costTier" class="text-input w-full">
                   <option value="LOW">LOW</option><option value="MID">MID</option><option value="HIGH">HIGH</option>

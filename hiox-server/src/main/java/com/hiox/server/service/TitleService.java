@@ -127,6 +127,6 @@ public class TitleService {
             return;
         }
         state.setTitle(title);
-        sessions.save(state);
+        sessions.updateTitle(state);
     }
 }

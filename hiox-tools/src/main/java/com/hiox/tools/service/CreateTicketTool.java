@@ -2,7 +2,7 @@ package com.hiox.tools.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -15,9 +15,14 @@ import java.util.concurrent.ConcurrentHashMap;
 @Deprecated
 /** create_ticket（售后兜底）：工单入库，幂等键防重复建单。 */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class CreateTicketTool implements Tool {
+public final class CreateTicketTool implements AgentTool {
 
     private final Map<String, String> ticketsByClientKey = new ConcurrentHashMap<>();
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return new ToolSpec.Policy(5000, 5, 1500);
+    }
 
     @Override
     public ToolSpec spec() {
@@ -28,7 +33,7 @@ public final class CreateTicketTool implements Tool {
         return new ToolSpec("create_ticket",
                 "创建售后服务工单。仅在排查无果或用户明确要求维修/退换时使用；"
                         + "成功后把工单号转告用户。",
-                schema, new ToolSpec.Policy(5000, 5, 1500));
+                schema);
     }
 
     @Override

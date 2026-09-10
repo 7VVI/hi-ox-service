@@ -9,17 +9,19 @@ import com.hiox.agent.hook.ToolHook;
 import com.hiox.agent.kernel.ExtensionRegistry;
 import com.hiox.agent.session.ClarifyPending;
 import com.hiox.agent.session.SessionState;
+import com.hiox.agent.tool.JsonSchemaBuilder;
 import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolRegistry;
 import com.hiox.common.Json;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -30,9 +32,17 @@ import java.util.concurrent.TimeUnit;
  * 拦截后短路其后的调用；{@code skill} 由 {@link SkillLoadHandler} 接管，
  * 观察文本只回占位符。</p>
  *
- * <p>并行编排：控制流工具之前的调用批次若全部是 parallelSafe 只读工具且 ≥2 个，
- * 则虚拟线程并发执行（各自受沙箱超时/并发闸门约束），事件按调用顺序确定性播报；
- * 含任何有副作用/控制流工具的批次保持串行。</p>
+ * <p>执行采用「并行执行的三阶段设计」，不管哪一步失败，最终产物都是同一种东西——
+ * 与调用顺序配对的观察文本（AgentMessage.tool），没有任何错误以异常形式逃出管道：</p>
+ * <ol>
+ *   <li><b>准备（顺序执行）</b>：工具存在性 → 参数解析垫片（坏 JSON 容错）→
+ *       Schema 必填/类型校验 → 前置 Hook（改写/拦截）。任一步失败即产出错误观察，
+ *       该调用不进入执行阶段；准备必须顺序的原因是 Hook 可能改写共享状态；</li>
+ *   <li><b>执行（并行）</b>：只有沙箱内 tool.execute() 真正并行（一票否决：
+ *       批次中任一工具非 parallelSafe 即整批串行），各自受沙箱超时/并发闸门约束；</li>
+ *   <li><b>事件与产物（有序）</b>：finished 事件按完成先后即时播报，附件/引用与
+ *       观察文本严格按调用顺序回放/配对（模型依赖调用顺序排列结果消息）。</li>
+ * </ol>
  */
 final class ToolRoundExecutor {
 
@@ -57,8 +67,8 @@ final class ToolRoundExecutor {
     }
 
     /** 一轮工具调用的结果：uses/observations 已按序配对；clarify/transferHuman 短路标志。 */
-    record RoundOutcome(List<ChatMessage.ToolUse> uses,
-                        List<ChatMessage> observations,
+    record RoundOutcome(List<AgentMessage.ToolUse> uses,
+                        List<AgentMessage> observations,
                         ClarifyPending clarify,
                         boolean transferHuman) {
     }
@@ -70,8 +80,8 @@ final class ToolRoundExecutor {
      */
     RoundOutcome execute(TurnContext t, List<ChatEvent.ToolCallReady> toolCalls,
                          int round, long remainingMs) {
-        List<ChatMessage.ToolUse> uses = new ArrayList<>();
-        List<ChatMessage> observations = new ArrayList<>();
+        List<AgentMessage.ToolUse> uses = new ArrayList<>();
+        List<AgentMessage> observations = new ArrayList<>();
         ClarifyPending clarifyPending = null;
         boolean transferHuman = false;
 
@@ -83,7 +93,7 @@ final class ToolRoundExecutor {
             // 个别供应商不下发 id 时退回引擎自造 id 保证协议内配对
             String callId = (tc.id() == null || tc.id().isBlank())
                     ? "c" + round + "_" + i : tc.id();
-            uses.add(new ChatMessage.ToolUse(callId, tc.name(), tc.argsJson()));
+            uses.add(new AgentMessage.ToolUse(callId, tc.name(), tc.argsJson()));
 
             if ("ask_clarify".equals(tc.name())) {
                 clarifyPending = clarify.parseAskArgs(tc.argsJson());
@@ -92,115 +102,229 @@ final class ToolRoundExecutor {
             if ("skill".equals(tc.name())) {
                 // 渐进披露第二层：正文以伪装 user 消息追加进上下文（持久化），
                 // 工具结果只回占位符——与 Claude Code 的 Skill 语义一致
-                observations.add(ChatMessage.tool(callId, skillLoader.load(t, tc.argsJson())));
+                observations.add(AgentMessage.tool(callId, skillLoader.load(t, tc.argsJson())));
                 continue;
             }
             if ("transfer_human".equals(tc.name())) {
                 transferHuman = true;
-                observations.add(ChatMessage.tool(callId, "{\"result\":\"transferring_to_human\"}"));
+                observations.add(AgentMessage.tool(callId, "{\"result\":\"transferring_to_human\"}"));
                 break;
             }
             batch.add(new Pending(callId, tc));
         }
 
-        boolean parallel = batch.size() >= 2 && batch.stream()
-                .allMatch(p -> tools.isParallelSafe(p.tc().name()));
-        List<String> results = parallel
-                ? executeParallel(t, batch, remainingMs)
-                : executeSequential(t, batch);
+        // ============================================================
+        // 阶段 1 —— 准备（顺序）：存在性 → 参数垫片解析 → Schema 校验 → 前置 Hook。
+        // 任一步失败产出错误观察（与执行失败的观察同构），该调用不进入执行阶段。
+        // ============================================================
+        ToolRun[] runs = new ToolRun[batch.size()];
+        List<Prepared> prepared = new ArrayList<>(batch.size());
         for (int i = 0; i < batch.size(); i++) {
-            observations.add(ChatMessage.tool(batch.get(i).callId(), results.get(i)));
+            Prepared ready = prepare(t, i, batch.get(i));
+            if (ready.failureObservation() != null) {
+                runs[i] = ToolRun.of(ready.failureObservation());
+                tracePrepareFailure(t, ready);
+            } else {
+                prepared.add(ready);
+            }
+        }
+
+        // ============================================================
+        // 阶段 2 —— 执行：只有 tool.execute() 真正运行。一票否决并行判定：
+        // 就绪调用 ≥2 且全部 parallelSafe 才并行，否则整批串行（宁可多等，不可出错）。
+        // ============================================================
+        if (!prepared.isEmpty()) {
+            boolean parallel = prepared.size() >= 2 && prepared.stream()
+                    .allMatch(p -> tools.isParallelSafe(p.tc().name()));
+            if (parallel) {
+                executeParallel(t, prepared, runs, remainingMs);
+            } else {
+                executeSequential(t, prepared, runs);
+            }
+        }
+
+        // ============================================================
+        // 阶段 3 —— 产物有序：观察文本（及其附件/引用事件）严格按调用顺序配对回放。
+        // ============================================================
+        for (int i = 0; i < batch.size(); i++) {
+            ToolRun r = runs[i];
+            if (r != null && !r.events().isEmpty()) {
+                r.events().forEach(ev -> emit(t.sid, ev));
+            }
+            observations.add(AgentMessage.tool(batch.get(i).callId(), r.observation()));
         }
         return new RoundOutcome(uses, observations, clarifyPending, transferHuman);
     }
 
-    // ------------------------------------------------------------- 批次编排
-
-    private List<String> executeSequential(TurnContext t, List<Pending> batch) {
-        return batch.stream()
-                .map(p -> executeTool(t, p.tc(), directSink(t.sid)).observation())
-                .toList();
-    }
+    // ------------------------------------------------------------- 阶段 1：准备
 
     /**
-     * 并行执行：先按调用顺序播报 started（工具确实同时开始），随后各自在虚拟线程运行
-     * （沙箱内含独立超时与并发闸门），全部结束后按调用顺序回放 finished/附件/引用事件——
-     * 事件顺序确定，观察文本与 callId 严格配对。
+     * 顺序准备一个调用：工具存在性 → 参数垫片解析 → Schema 必填/类型校验 → 前置 Hook。
+     * 失败时 {@code failureObservation} 非空（已是模型可读的统一产物）。
      */
-    private List<String> executeParallel(TurnContext t, List<Pending> batch, long remainingMs) {
-        log.info("[tools] parallel tool batch x{}: {}", batch.size(),
-                batch.stream().map(p -> p.tc().name()).toList());
-        for (Pending p : batch) {
-            emit(t.sid, new AgentEvent.ToolStatus(p.tc().name(), "started", null, null));
+    private Prepared prepare(TurnContext t, int batchIndex, Pending p) {
+        ChatEvent.ToolCallReady tc = p.tc();
+        var registered = tools.find(tc.name());
+        if (registered.isEmpty()) {
+            log.info("[tools] unknown tool '{}', skipped before execution", tc.name());
+            return Prepared.failed(p, SandboxedToolExecutor.observationFor(tc.name(),
+                    SandboxedToolExecutor.Outcome.failed(SandboxedToolExecutor.Status.NOT_FOUND, null)));
         }
-        long deadlineNanos = System.nanoTime()
-                + TimeUnit.MILLISECONDS.toNanos(Math.max(remainingMs, 1000));
 
-        var runs = new ToolRun[batch.size()];
-        try (var exec = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
-            var futures = new ArrayList<java.util.concurrent.Future<ToolRun>>(batch.size());
-            for (Pending p : batch) {
-                futures.add(exec.submit(() -> executeTool(t, p.tc(), new BufferingToolSink())));
-            }
-            for (int i = 0; i < futures.size(); i++) {
-                long remainMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
-                try {
-                    runs[i] = futures.get(i).get(Math.max(remainMs, 1), TimeUnit.MILLISECONDS);
-                } catch (java.util.concurrent.TimeoutException te) {
-                    futures.get(i).cancel(true);
-                    runs[i] = ToolRun.timeout(batch.get(i).tc().name());
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    runs[i] = ToolRun.timeout(batch.get(i).tc().name());
-                } catch (java.util.concurrent.ExecutionException ee) {
-                    runs[i] = ToolRun.timeout(batch.get(i).tc().name());
-                }
-            }
+        // 参数解析垫片：剥代码围栏 / 双重编码二次解析；坏 JSON 在准备期拦截，不进执行阶段
+        JsonNode args = parseArgsShim(tc.argsJson());
+        if (args == null) {
+            return Prepared.failed(p, SandboxedToolExecutor.observationFor(tc.name(),
+                    SandboxedToolExecutor.Outcome.failed(SandboxedToolExecutor.Status.INVALID_ARGS,
+                            "参数不是合法 JSON（可能是生成截断），请修正后重试")));
         }
-        List<String> out = new ArrayList<>(runs.length);
-        for (ToolRun r : runs) {
-            r.events().forEach(ev -> emit(t.sid, ev)); // 按调用顺序回放各自事件
-            out.add(r.observation());
-        }
-        return out;
-    }
 
-    /**
-     * 常规工具执行：Hook 前置（改写参数/拦截）→ 沙箱 → 生命周期与附件/引用事件 → Hook 后置（观察文本变换）。
-     * Hook 抛异常按放行/原样处理——扩展点故障不允许拖垮回合。事件播报经 {@link ToolEventSink}，
-     * 串行路径直发、并行路径缓冲后按序回放。
-     */
-    private ToolRun executeTool(TurnContext t, ChatEvent.ToolCallReady tc, ToolEventSink sink) {
+        var schema = registered.orElseThrow().spec().parametersSchema();
+        var missing = JsonSchemaBuilder.missingRequired(args, schema);
+        if (!missing.isEmpty()) {
+            return Prepared.failed(p, SandboxedToolExecutor.observationFor(tc.name(),
+                    SandboxedToolExecutor.Outcome.failed(SandboxedToolExecutor.Status.INVALID_ARGS,
+                            "参数缺少必填字段: " + String.join(",", missing))));
+        }
+        var typeBad = JsonSchemaBuilder.typeMismatches(args, schema);
+        if (!typeBad.isEmpty()) {
+            return Prepared.failed(p, SandboxedToolExecutor.observationFor(tc.name(),
+                    SandboxedToolExecutor.Outcome.failed(SandboxedToolExecutor.Status.INVALID_ARGS,
+                            "参数类型不符: " + String.join("; ", typeBad))));
+        }
+
+        // 前置 Hook（可能改写参数/拦截）：改写后需重新解析，解析失败同样在准备期拦截
         String argsJson = tc.argsJson();
-        ToolHook.ToolCall call = new ToolHook.ToolCall(t.sid, t.turnId, tc.name(), argsJson);
-
-        // —— 前置 Hook：按 priority 升序；任一拦截即跳过沙箱（不产生工具事件），拦截文本回灌模型
         for (ToolHook hook : registry.all(ToolHook.class)) {
             if (!hook.matches(tc.name())) {
                 continue;
             }
             try {
+                ToolHook.ToolCall call = new ToolHook.ToolCall(t.sid, t.turnId, tc.name(), argsJson);
                 ToolHook.Before before = hook.beforeTool(call);
                 if (before.rewrittenArgsJson() != null) {
                     argsJson = before.rewrittenArgsJson();
-                    call = new ToolHook.ToolCall(t.sid, t.turnId, tc.name(), argsJson);
+                    JsonNode rewritten = parseArgsShim(argsJson);
+                    if (rewritten == null) {
+                        return Prepared.failed(p, SandboxedToolExecutor.observationFor(tc.name(),
+                                SandboxedToolExecutor.Outcome.failed(SandboxedToolExecutor.Status.INVALID_ARGS,
+                                        "Hook 改写后的参数不是合法 JSON")));
+                    }
+                    args = rewritten;
                 }
                 if (before.denied()) {
                     log.info("[tools] tool '{}' denied by hook '{}'", tc.name(), hook.name());
-                    return ToolRun.of(before.denialObservation());
+                    return Prepared.failed(p, before.denialObservation());
                 }
             } catch (Exception e) {
-                log.warn("[tools] hook '{}' beforeTool failed on '{}': {}", hook.name(), tc.name(), e.toString());
+                log.warn("[tools] hook '{}' beforeTool failed on '{}': {}",
+                        hook.name(), tc.name(), e.toString());
             }
         }
+        return Prepared.ready(batchIndex, p, args);
+    }
+
+    /**
+     * 参数解析垫片（prepareArguments）：剥 ```json 围栏、去首尾空白；
+     * 双重编码（整段是字符串字面量）时二次解析。解析失败返回 null 交由统一产物兜底。
+     */
+    private static JsonNode parseArgsShim(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Json.MAPPER.createObjectNode();
+        }
+        String s = raw.trim();
+        if (s.startsWith("```")) {
+            s = s.replaceFirst("^```[a-zA-Z]*\\s*", "");
+            int fence = s.lastIndexOf("```");
+            if (fence >= 0) {
+                s = s.substring(0, fence);
+            }
+            s = s.trim();
+        }
+        JsonNode first = tryParseObject(s);
+        if (first != null) {
+            return first;
+        }
+        // 兼容垫片：模型把整个 JSON 又编码成了字符串字面量（双重编码）
+        if (s.startsWith("\"") && s.endsWith("\"")) {
+            JsonNode inner = tryParseObject(s.substring(1, s.length() - 1));
+            return inner;
+        }
+        return null;
+    }
+
+    private static JsonNode tryParseObject(String s) {
+        try {
+            JsonNode n = Json.MAPPER.readTree(s);
+            return n != null && n.isObject() ? n : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------- 阶段 2：执行
+
+    private void executeSequential(TurnContext t, List<Prepared> prepared, ToolRun[] runs) {
+        for (Prepared p : prepared) {
+            runs[p.batchIndex()] = executePrepared(t, p, directSink(t.sid));
+        }
+    }
+
+    /**
+     * 并行执行：started 按调用顺序统一播报（工具确实同时开始），各自在虚拟线程运行
+     * （沙箱内含独立超时与并发闸门）；finished 事件按完成先后即时播报；
+     * 附件/引用事件缓冲，随观察文本在阶段 3 按调用顺序回放。
+     */
+    private void executeParallel(TurnContext t, List<Prepared> prepared,
+                                 ToolRun[] runs, long remainingMs) {
+        log.info("[tools] parallel tool batch x{}: {}", prepared.size(),
+                prepared.stream().map(p -> p.tc().name()).toList());
+        for (Prepared p : prepared) {
+            emit(t.sid, new AgentEvent.ToolStatus(p.tc().name(), "started", null, null));
+        }
+        long deadlineNanos = System.nanoTime()
+                + TimeUnit.MILLISECONDS.toNanos(Math.max(remainingMs, 1000));
+
+        try (var exec = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var futures = new ArrayList<java.util.concurrent.Future<ToolRun>>(prepared.size());
+            for (Prepared p : prepared) {
+                futures.add(exec.submit(() -> executePrepared(t, p, bufferingSink(t.sid))));
+            }
+            for (int i = 0; i < futures.size(); i++) {
+                Prepared p = prepared.get(i);
+                long remainMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+                try {
+                    runs[p.batchIndex()] = futures.get(i).get(Math.max(remainMs, 1), TimeUnit.MILLISECONDS);
+                } catch (java.util.concurrent.TimeoutException te) {
+                    futures.get(i).cancel(true);
+                    runs[p.batchIndex()] = ToolRun.timeout(p.tc().name());
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    runs[p.batchIndex()] = ToolRun.timeout(p.tc().name());
+                } catch (java.util.concurrent.ExecutionException ee) {
+                    runs[p.batchIndex()] = ToolRun.timeout(p.tc().name());
+                }
+            }
+        }
+    }
+
+    /**
+     * 就绪调用的实际执行：沙箱（超时/并发闸门/异常翻译）→ 生命周期与附件/引用事件 →
+     * 后置 Hook（观察文本变换）。Hook 抛异常按放行/原样处理——扩展点故障不允许拖垮回合。
+     * 事件播报经 {@link ToolEventSink}：串行直发；并行 finished 直发（完成先后）、
+     * 附件/引用缓冲（调用顺序）。
+     */
+    private ToolRun executePrepared(TurnContext t, Prepared p, ToolEventSink sink) {
+        ChatEvent.ToolCallReady tc = p.tc();
+        ToolHook.ToolCall call = new ToolHook.ToolCall(t.sid, t.turnId, tc.name(), tc.argsJson());
+        // 工具 span 挂到当前 llm.call 下（并行执行时各线程各自 end，Track 内部已同步）
+        var span = t.tracer.start(t.currentStepSpanId, "tool.execute", "TOOL",
+                Map.of("tool", tc.name(), "args", previewArgs(tc.argsJson())));
 
         sink.started(tc.name());
         long t0 = System.currentTimeMillis();
         var ctx = ToolContext.of(t.sid, t.turnId, t.state);
-        var outcome = sandbox.execute(ctx, tc.name(),
-                argsJson == null || argsJson.isBlank()
-                        ? Json.MAPPER.createObjectNode()
-                        : Json.readTree(argsJson));
+        var outcome = sandbox.execute(ctx, tc.name(), p.args());
         long durMs = System.currentTimeMillis() - t0;
         sink.finished(tc.name(), durMs, outcome.ok() ? "finished" : "failed",
                 outcome.ok() ? null : outcome.errorDetail());
@@ -216,6 +340,13 @@ final class ToolRoundExecutor {
             }
         }
         String observation = SandboxedToolExecutor.observationFor(tc.name(), outcome);
+        Map<String, Object> spanMeta = new java.util.LinkedHashMap<>();
+        spanMeta.put("resultChars", observation.length());
+        spanMeta.put("attachments", outcome.ok() ? outcome.result().attachments().size() : 0);
+        if (!outcome.ok()) {
+            spanMeta.put("error", outcome.errorDetail());
+        }
+        span.end(t.tracer, outcome.ok() ? "OK" : "ERROR", spanMeta);
 
         // —— 后置 Hook：改写后的观察文本才是模型实际看到的
         for (ToolHook hook : registry.all(ToolHook.class)) {
@@ -225,10 +356,34 @@ final class ToolRoundExecutor {
             try {
                 observation = hook.afterTool(call, observation);
             } catch (Exception e) {
-                log.warn("[tools] hook '{}' afterTool failed on '{}': {}", hook.name(), tc.name(), e.toString());
+                log.warn("[tools] hook '{}' afterTool failed on '{}': {}",
+                        hook.name(), tc.name(), e.toString());
             }
         }
         return new ToolRun(observation, sink.events());
+    }
+
+    /** 准备阶段失败的调用也留一条 ERROR span（与执行失败同构，便于追踪定位）。 */
+    private void tracePrepareFailure(TurnContext t, Prepared ready) {
+        var span = t.tracer.start(t.currentStepSpanId, "tool.prepare", "TOOL",
+                Map.of("tool", ready.tc().name(), "args", previewArgs(ready.tc().argsJson())));
+        span.end(t.tracer, "ERROR", Map.of("error", previewObs(ready.failureObservation())));
+    }
+
+    private static String previewArgs(String argsJson) {
+        if (argsJson == null) {
+            return "";
+        }
+        String one = argsJson.replaceAll("\\s+", " ").trim();
+        return one.length() <= 200 ? one : one.substring(0, 200) + "…";
+    }
+
+    private static String previewObs(String obs) {
+        if (obs == null) {
+            return "";
+        }
+        String one = obs.replaceAll("\\s+", " ").trim();
+        return one.length() <= 200 ? one : one.substring(0, 200) + "…";
     }
 
     // ------------------------------------------------------------- 事件出口与载体
@@ -241,7 +396,23 @@ final class ToolRoundExecutor {
     private record Pending(String callId, ChatEvent.ToolCallReady tc) {
     }
 
-    /** 单个工具执行结果：观察文本 + 该工具产生的待播报事件（串行路径为空，直发）。 */
+    /**
+     * 阶段 1 的产物（二选一）：ready = 已通过全部准备的调用（参数树已解析，
+     * batchIndex 指回批内位置）；failureObservation 非空 = 准备失败，观察文本即最终产物。
+     */
+    private record Prepared(int batchIndex, String callId, ChatEvent.ToolCallReady tc,
+                            JsonNode args, String failureObservation) {
+
+        static Prepared ready(int batchIndex, Pending p, JsonNode args) {
+            return new Prepared(batchIndex, p.callId(), p.tc(), args, null);
+        }
+
+        static Prepared failed(Pending p, String failureObservation) {
+            return new Prepared(-1, p.callId(), p.tc(), null, failureObservation);
+        }
+    }
+
+    /** 单个工具执行结果：观察文本 + 该工具产生的待播报事件（串行/已直播的事件为空）。 */
     private record ToolRun(String observation, List<AgentEvent> events) {
 
         static ToolRun of(String observation) {
@@ -256,7 +427,7 @@ final class ToolRoundExecutor {
         }
     }
 
-    /** 工具生命周期事件出口：串行路径直发客户端（events 恒空）；并行路径缓冲后由编排方按序回放。 */
+    /** 工具生命周期事件出口：串行全直发；并行 finished 直发（完成先后）、附件/引用缓冲按序回放。 */
     private interface ToolEventSink {
 
         void started(String tool);
@@ -301,34 +472,38 @@ final class ToolRoundExecutor {
         };
     }
 
-    /** 缓冲出口：并行执行时事件先记录（started 由编排方统一播报，此处跳过），完成后按序回放。 */
-    private static final class BufferingToolSink implements ToolEventSink {
+    /**
+     * 并行出口：started 由编排方在阶段 2 开始时统一播报（此处跳过避免重复）；
+     * finished 按完成先后即时播报；附件/引用缓冲，随阶段 3 按调用顺序回放。
+     */
+    private ToolEventSink bufferingSink(String sid) {
+        return new ToolEventSink() {
+            private final List<AgentEvent> buffered = new ArrayList<>();
 
-        private final List<AgentEvent> events = new ArrayList<>();
+            @Override
+            public void started(String tool) {
+                // 阶段 2 开始时由编排方统一播报
+            }
 
-        @Override
-        public void started(String tool) {
-            // 并行批次开始前由编排方统一播报，避免重复
-        }
+            @Override
+            public void finished(String tool, Long durMs, String state, String errorDetail) {
+                emit(sid, new AgentEvent.ToolStatus(tool, state, durMs, errorDetail));
+            }
 
-        @Override
-        public void finished(String tool, Long durMs, String state, String errorDetail) {
-            events.add(new AgentEvent.ToolStatus(tool, state, durMs, errorDetail));
-        }
+            @Override
+            public void attachments(List<Attachment> items) {
+                buffered.add(new AgentEvent.AttachmentPushed(List.copyOf(items)));
+            }
 
-        @Override
-        public void attachments(List<Attachment> items) {
-            events.add(new AgentEvent.AttachmentPushed(List.copyOf(items)));
-        }
+            @Override
+            public void citations(List<Citation> refs) {
+                buffered.add(new AgentEvent.CitationListed(List.copyOf(refs)));
+            }
 
-        @Override
-        public void citations(List<Citation> refs) {
-            events.add(new AgentEvent.CitationListed(List.copyOf(refs)));
-        }
-
-        @Override
-        public List<AgentEvent> events() {
-            return events;
-        }
+            @Override
+            public List<AgentEvent> events() {
+                return List.copyOf(buffered);
+            }
+        };
     }
 }

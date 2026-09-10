@@ -112,6 +112,23 @@ public final class MySqlDatabase {
         } catch (SQLException e) {
             log.warn("[mysql] migrate sys_model_config.max_output_tokens skipped: {}", e.getMessage());
         }
+        // sys_model_config.api_format：API 协议格式（存量行默认 Chat Completions，行为不变）
+        try (Connection c = conn(); var ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'sys_model_config' AND column_name = 'api_format'")) {
+            try (var rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) == 0) {
+                    try (var st = c.createStatement()) {
+                        st.execute("ALTER TABLE sys_model_config ADD COLUMN api_format VARCHAR(32) "
+                                + "NOT NULL DEFAULT 'OPENAI_CHAT_COMPLETIONS' AFTER api_key");
+                    }
+                    migrated++;
+                    log.info("[mysql] migrated sys_model_config.api_format");
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("[mysql] migrate sys_model_config.api_format skipped: {}", e.getMessage());
+        }
         // sys_model_config.api_key_env：环境变量名入口已下线（密钥一律后台直存），删除该列
         try (Connection c = conn(); var ps = c.prepareStatement(
                 "SELECT COUNT(*) FROM information_schema.columns "

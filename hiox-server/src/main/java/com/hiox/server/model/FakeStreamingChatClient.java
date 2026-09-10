@@ -2,7 +2,7 @@ package com.hiox.server.model;
 
 import com.hiox.model.chat.ChatCallHandle;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
@@ -39,7 +39,7 @@ public final class FakeStreamingChatClient implements ChatModelClient {
         // 模型是否已发起过真实工具调用：看 assistant 的 tool_calls（排除引擎合成的
         // evidence_prefetch 预取存根——那是注入的证据，不代表模型已调用过）
         boolean alreadyHasToolResult = request.messages().stream()
-                .filter(m -> m.role() == ChatMessage.Role.ASSISTANT && m.toolUses() != null)
+                .filter(m -> m.role() == AgentMessage.Role.ASSISTANT && m.toolUses() != null)
                 .flatMap(m -> m.toolUses().stream())
                 .anyMatch(u -> !"evidence_prefetch".equals(u.name()));
         boolean alreadyClarified = request.messages().stream()
@@ -151,9 +151,9 @@ public final class FakeStreamingChatClient implements ChatModelClient {
     }
 
     private static String lastUserText(ChatRequest req) {
-        List<ChatMessage> ms = req.messages();
+        List<AgentMessage> ms = req.messages();
         for (int i = ms.size() - 1; i >= 0; i--) {
-            if (ms.get(i).role() == ChatMessage.Role.USER) {
+            if (ms.get(i).role() == AgentMessage.Role.USER) {
                 String t = ms.get(i).safeText();
                 if (t.startsWith("\n<")) {
                     continue; // 注入的伪装消息（session_context/tool_evidence/skills），跳过

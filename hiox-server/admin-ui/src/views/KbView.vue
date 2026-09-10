@@ -642,7 +642,7 @@ onUnmounted(() => {
           <div class="table-wrap" :class="{ 'tbl-loading': listLoading }">
             <table>
               <thead><tr>
-                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>状态</th><th>创建时间</th><th style="width:250px">操作</th>
+                <th>知识库名称</th><th>描述</th><th>默认切片策略</th><th>文档数</th><th>分块数</th><th>状态</th><th>创建时间</th><th style="width:130px">操作</th>
               </tr></thead>
               <tbody>
                 <tr v-for="l in filtered()" :key="l.libraryId" class="cursor-pointer" @click="openKb(l)">
@@ -667,10 +667,10 @@ onUnmounted(() => {
                 </td>
                   <td class="text-slate-400 text-[12px]">{{ l.createdAt || '-' }}</td>
                   <td @click.stop>
-                    <div class="flex items-center gap-1.5">
-                      <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openKb(l)"><FolderOpen class="w-3 h-3" /> 打开</button>
-                      <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openLibModal(l)"><Settings2 class="w-3 h-3" /> 设置</button>
-                      <button class="btn-danger-mini" @click="deleteLib(l)">删除</button>
+                    <div class="flex items-center gap-1">
+                      <button class="icon-act" title="打开" @click="openKb(l)"><FolderOpen class="w-3.5 h-3.5" /></button>
+                      <button class="icon-act" title="设置" @click="openLibModal(l)"><Settings2 class="w-3.5 h-3.5" /></button>
+                      <button class="icon-act icon-act--danger" title="删除" @click="deleteLib(l)"><Trash2 class="w-3.5 h-3.5" /></button>
                     </div>
                   </td>
                 </tr>
@@ -728,7 +728,7 @@ onUnmounted(() => {
             <div class="table-wrap">
               <table>
                 <thead><tr>
-                  <th>文件名</th><th>文件大小</th><th>切片数</th><th>状态</th><th>更新时间</th><th style="width:230px">操作</th>
+                  <th>文件名</th><th>文件大小</th><th>切片数</th><th>状态</th><th>更新时间</th><th style="width:130px">操作</th>
                 </tr></thead>
                 <tbody>
                   <tr v-for="k in docs" :key="k.docId">
@@ -752,11 +752,11 @@ onUnmounted(() => {
                     </td>
                     <td class="text-slate-400 text-[12px]">{{ k.ingestedAt || '-' }}</td>
                     <td @click.stop>
-                      <div class="flex items-center gap-1.5">
-                        <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openSliceModal(k.docId, k.title, k.sliceMode || 'AUTO')"><Settings2 class="w-3 h-3" /> 设置</button>
-                        <button class="btn-danger-mini" @click="deleteDoc(k)"><Trash2 class="w-3 h-3" /> 删除</button>
+                      <div class="flex items-center gap-1">
+                        <button class="icon-act" title="设置" @click="openSliceModal(k.docId, k.title, k.sliceMode || 'AUTO')"><Settings2 class="w-3.5 h-3.5" /></button>
+                        <button class="icon-act icon-act--danger" title="删除" @click="deleteDoc(k)"><Trash2 class="w-3.5 h-3.5" /></button>
                         <div class="relative more-wrap">
-                          <button class="btn-ghost !h-[26px] !w-[26px] !px-0 inline-flex items-center justify-center" title="更多" @click="toggleMore(k.docId)"><MoreHorizontal class="w-4 h-4" /></button>
+                          <button class="icon-act" title="更多" @click="toggleMore(k.docId)"><MoreHorizontal class="w-3.5 h-3.5" /></button>
                           <div v-if="moreOpenFor === k.docId"
                                class="absolute right-0 top-[30px] z-[500] w-[124px] bg-white rounded-lg shadow-lg border border-slate-100 py-1">
                             <button v-if="k.ossKey && k.ossKey.trim()" class="more-item" @click="previewDoc(k); closeMore()"><Eye class="w-3.5 h-3.5" /> 预览</button>

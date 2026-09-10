@@ -243,7 +243,7 @@ onMounted(() => {
               <th style="width:40px">
                 <input type="checkbox" class="faq-check" :checked="rows.length > 0 && selectedIds.size === rows.length" @change="toggleAll()">
               </th>
-              <th class="cell-left" style="width:28%">问题</th><th class="cell-left" style="width:30%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:90px">状态</th><th style="width:170px">操作</th>
+              <th class="cell-left" style="width:28%">问题</th><th class="cell-left" style="width:30%">答案</th><th>产品线</th><th>分类</th><th>来源</th><th style="width:90px">状态</th><th style="width:110px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="f in rows" :key="f.id">
@@ -263,9 +263,9 @@ onMounted(() => {
                   </label>
                 </td>
                 <td>
-                  <div class="flex items-center justify-center gap-1.5">
-                    <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="editModal(f)"><Pencil class="w-3 h-3" /> 编辑</button>
-                    <button class="btn-danger-mini inline-flex items-center gap-1" @click="remove(f)"><Trash2 class="w-3 h-3" /> 删除</button>
+                  <div class="flex items-center justify-center gap-1">
+                    <button class="icon-act" title="编辑" @click="editModal(f)"><Pencil class="w-3.5 h-3.5" /></button>
+                    <button class="icon-act icon-act--danger" title="删除" @click="remove(f)"><Trash2 class="w-3.5 h-3.5" /></button>
                   </div>
                 </td>
               </tr>

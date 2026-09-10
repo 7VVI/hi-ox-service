@@ -13,7 +13,7 @@ public class ConversationHistoryEntity {
     private Long turnSeq;
     private String userPreview;
     private String assistantDigest;
-    /** 注入消息 JSON 文本（ChatMessage 数组）。 */
+    /** 注入消息 JSON 文本（AgentMessage 数组）。 */
     private String injectedMessagesJson;
 
     public String getConversationId() { return conversationId; }

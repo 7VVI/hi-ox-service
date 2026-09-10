@@ -39,11 +39,11 @@ public final class ContextAssembler {
         this.inputTokenBudget = inputTokenBudget > 0 ? inputTokenBudget : 24_000;
     }
 
-    public record Assembled(com.hiox.model.chat.ChatMessage system,
-                            com.hiox.model.chat.ChatMessage skillMessage,
-                            List<com.hiox.model.chat.ChatMessage> historyMessages,
-                            List<com.hiox.model.chat.ChatMessage> injectedMessages,
-                            com.hiox.model.chat.ChatMessage userTurn,
+    public record Assembled(com.hiox.model.chat.AgentMessage system,
+                            com.hiox.model.chat.AgentMessage skillMessage,
+                            List<com.hiox.model.chat.AgentMessage> historyMessages,
+                            List<com.hiox.model.chat.AgentMessage> injectedMessages,
+                            com.hiox.model.chat.AgentMessage userTurn,
                             int estimatedTokens) {
 
         /**
@@ -51,8 +51,8 @@ public final class ContextAssembler {
          * 本轮注入（会话状态/证据对）→ 本轮用户消息。
          * 技能目录恒定在 system 之后第一位；注入消息紧贴本轮用户消息、追加在尾部。
          */
-        public List<com.hiox.model.chat.ChatMessage> toRequest() {
-            var all = new ArrayList<com.hiox.model.chat.ChatMessage>();
+        public List<com.hiox.model.chat.AgentMessage> toRequest() {
+            var all = new ArrayList<com.hiox.model.chat.AgentMessage>();
             all.add(system);
             if (skillMessage != null) {
                 all.add(skillMessage);
@@ -76,19 +76,19 @@ public final class ContextAssembler {
                               String currentQuery,
                               List<String> imageUrls) {
         // ---- 历史按轮成组（注入 + user + assistant），预算不够整轮从最老开始砍
-        List<List<com.hiox.model.chat.ChatMessage>> groups = buildTurnGroups(session);
+        List<List<com.hiox.model.chat.AgentMessage>> groups = buildTurnGroups(session);
         var userMsg = (imageUrls == null || imageUrls.isEmpty())
-                ? com.hiox.model.chat.ChatMessage.user(currentQuery)
-                : com.hiox.model.chat.ChatMessage.userWithImage(currentQuery, imageUrls);
+                ? com.hiox.model.chat.AgentMessage.user(currentQuery)
+                : com.hiox.model.chat.AgentMessage.userWithImage(currentQuery, imageUrls);
 
         // ---- 会话级固定注入：技能目录，恒在 system 之后第一位
-        com.hiox.model.chat.ChatMessage skillMsg = (skillListing == null || skillListing.isBlank())
-                ? null : com.hiox.model.chat.ChatMessage.user(skillListing);
+        com.hiox.model.chat.AgentMessage skillMsg = (skillListing == null || skillListing.isBlank())
+                ? null : com.hiox.model.chat.AgentMessage.user(skillListing);
 
         // ---- 本轮注入：会话状态（user）+ 检索证据（assistant 存根 + tool 消息）
         var evidenceList = new ArrayList<>(evidence);
-        com.hiox.model.chat.ChatMessage contextMsg = contextMessage(session);
-        List<com.hiox.model.chat.ChatMessage> evidenceMsgs =
+        com.hiox.model.chat.AgentMessage contextMsg = contextMessage(session);
+        List<com.hiox.model.chat.AgentMessage> evidenceMsgs =
                 evidenceList.isEmpty() ? List.of() : evidenceMessages(evidenceList);
 
         int total = estimateTotal(systemPromptText, skillMsg, contextMsg, evidenceMsgs, groups, userMsg);
@@ -107,13 +107,13 @@ public final class ContextAssembler {
             total = estimateTotal(systemPromptText, skillMsg, contextMsg, evidenceMsgs, groups, userMsg);
         }
 
-        var system = com.hiox.model.chat.ChatMessage.system(systemPromptText);
-        var injected = new ArrayList<com.hiox.model.chat.ChatMessage>();
+        var system = com.hiox.model.chat.AgentMessage.system(systemPromptText);
+        var injected = new ArrayList<com.hiox.model.chat.AgentMessage>();
         if (contextMsg != null) {
             injected.add(contextMsg);
         }
         injected.addAll(evidenceMsgs);
-        var flatHistory = new ArrayList<com.hiox.model.chat.ChatMessage>();
+        var flatHistory = new ArrayList<com.hiox.model.chat.AgentMessage>();
         groups.forEach(flatHistory::addAll);
         return new Assembled(system, skillMsg, List.copyOf(flatHistory), List.copyOf(injected),
                 userMsg, total);
@@ -122,13 +122,13 @@ public final class ContextAssembler {
     // ------------------------------------------------------------- 历史按轮重放
 
     /** 历史按轮成组：每轮 = [注入消息…] + user + assistant，保持发送时的原始顺序与角色。 */
-    private List<List<com.hiox.model.chat.ChatMessage>> buildTurnGroups(SessionState s) {
-        var groups = new ArrayList<List<com.hiox.model.chat.ChatMessage>>();
+    private List<List<com.hiox.model.chat.AgentMessage>> buildTurnGroups(SessionState s) {
+        var groups = new ArrayList<List<com.hiox.model.chat.AgentMessage>>();
         for (TurnSnapshot t : s.history()) {
-            var group = new ArrayList<com.hiox.model.chat.ChatMessage>();
+            var group = new ArrayList<com.hiox.model.chat.AgentMessage>();
             group.addAll(t.injectedMessages());
-            group.add(com.hiox.model.chat.ChatMessage.user(t.userPreview()));
-            group.add(com.hiox.model.chat.ChatMessage.assistant(t.assistantDigest()));
+            group.add(com.hiox.model.chat.AgentMessage.user(t.userPreview()));
+            group.add(com.hiox.model.chat.AgentMessage.assistant(t.assistantDigest()));
             groups.add(group);
         }
         return groups;
@@ -140,7 +140,7 @@ public final class ContextAssembler {
      * 会话状态伪装消息：XML 包裹 Markdown（首尾各留一个空行）；
      * 无槽位且无摘要时返回 null。
      */
-    static com.hiox.model.chat.ChatMessage contextMessage(SessionState s) {
+    static com.hiox.model.chat.AgentMessage contextMessage(SessionState s) {
         Map<String, String> slots = s.slots().snapshot();
         String summary = s.rollingSummary();
         if (slots.isEmpty() && summary.isEmpty()) {
@@ -160,7 +160,7 @@ public final class ContextAssembler {
             sb.append("**历史摘要**\n\n").append(escapeXml(summary)).append("\n\n");
         }
         sb.append("</session_context>\n");
-        return com.hiox.model.chat.ChatMessage.user(sb.toString());
+        return com.hiox.model.chat.AgentMessage.user(sb.toString());
     }
 
     /**
@@ -171,9 +171,9 @@ public final class ContextAssembler {
      *
      * @return [assistant 存根, tool 消息（XML 包裹 Markdown，[E#] 编号与引用约定对应）]
      */
-    static List<com.hiox.model.chat.ChatMessage> evidenceMessages(List<RetrievedChunk> chunks) {
-        var stub = com.hiox.model.chat.ChatMessage.assistantWithTools("",
-                List.of(new com.hiox.model.chat.ChatMessage.ToolUse(
+    static List<com.hiox.model.chat.AgentMessage> evidenceMessages(List<RetrievedChunk> chunks) {
+        var stub = com.hiox.model.chat.AgentMessage.assistantWithTools("",
+                List.of(new com.hiox.model.chat.AgentMessage.ToolUse(
                         "prefetch_evidence", "evidence_prefetch", "{}")));
         var sb = new StringBuilder();
         sb.append('\n').append(
@@ -191,16 +191,16 @@ public final class ContextAssembler {
         }
         sb.append('\n').append("</tool_evidence>\n");
         return List.of(stub,
-                com.hiox.model.chat.ChatMessage.tool("prefetch_evidence", sb.toString()));
+                com.hiox.model.chat.AgentMessage.tool("prefetch_evidence", sb.toString()));
     }
 
     // ------------------------------------------------------------- 裁剪与估算
 
-    private int estimateTotal(String sys, com.hiox.model.chat.ChatMessage skillMsg,
-                              com.hiox.model.chat.ChatMessage contextMsg,
-                              List<com.hiox.model.chat.ChatMessage> evidenceMsgs,
-                              List<List<com.hiox.model.chat.ChatMessage>> groups,
-                              com.hiox.model.chat.ChatMessage user) {
+    private int estimateTotal(String sys, com.hiox.model.chat.AgentMessage skillMsg,
+                              com.hiox.model.chat.AgentMessage contextMsg,
+                              List<com.hiox.model.chat.AgentMessage> evidenceMsgs,
+                              List<List<com.hiox.model.chat.AgentMessage>> groups,
+                              com.hiox.model.chat.AgentMessage user) {
         int n = TokenEstimator.estimate(sys);
         if (skillMsg != null) {
             n += TokenEstimator.estimate(skillMsg.safeText());

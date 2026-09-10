@@ -5,6 +5,8 @@ import com.hiox.storage.mysql.vo.ConversationDetailVO;
 import com.hiox.storage.mysql.vo.ConversationRowVO;
 import com.hiox.storage.mysql.vo.EventReplayVO;
 
+import java.util.List;
+
 /** 对话审计服务。 */
 public interface ConsoleConversationService {
 
@@ -16,6 +18,9 @@ public interface ConsoleConversationService {
 
     /** 删除会话及其持久化记录。 */
     void delete(String conversationId);
+
+    /** Turn Step/Span 追踪：某会话全部 Span（按轮次升序，前端按 turn_seq 分组还原树；DB 不可用返回空列表）。 */
+    List<com.hiox.storage.mysql.vo.TurnSpanVO> spans(String conversationId);
 
     /** 事件回放（rollout，按 afterSeq 重放，最多 limit 条）。 */
     EventReplayVO replayEvents(String conversationId, long afterSeq, int limit);

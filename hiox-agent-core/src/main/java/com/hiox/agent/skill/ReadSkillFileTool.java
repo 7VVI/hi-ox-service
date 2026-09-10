@@ -2,7 +2,7 @@ package com.hiox.agent.skill;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -15,7 +15,7 @@ import java.nio.file.Path;
  * 路径被限制在对应技能目录内（防穿越），超长截断。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class ReadSkillFileTool implements Tool {
+public final class ReadSkillFileTool implements AgentTool {
 
     private static final int MAX_CHARS = 4000;
 
@@ -23,6 +23,11 @@ public final class ReadSkillFileTool implements Tool {
 
     public ReadSkillFileTool(SkillRegistry skills) {
         this.skills = skills;
+    }
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.parallel(3000, 4, 4000);
     }
 
     @Override
@@ -35,7 +40,7 @@ public final class ReadSkillFileTool implements Tool {
         return new ToolSpec("read_skill_file",
                 "读取技能正文里引用的细则子文档（相对技能目录的路径）。仅在技能指引"
                         + "明确要求深入某个子文档时调用。",
-                schema, ToolSpec.Policy.parallel(3000, 4, 4000));
+                schema);
     }
 
     @Override

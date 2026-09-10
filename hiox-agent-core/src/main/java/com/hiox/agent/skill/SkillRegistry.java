@@ -34,6 +34,8 @@ public final class SkillRegistry {
 
     private final Map<String, Skill> skills = new LinkedHashMap<>();
     private final Path baseDir;
+    /** 启停状态（后台「SKILL 管理」注入；默认全启用，可热替换）。 */
+    private volatile SkillStatus status = SkillStatus.ALL_ENABLED;
 
     /** 空注册表（未配置 skills-dir 或目录为空时使用）。 */
     public static SkillRegistry empty() {
@@ -49,6 +51,16 @@ public final class SkillRegistry {
     public synchronized void reload() {
         skills.clear();
         scan();
+    }
+
+    /** 绑定启停状态查询（后台管理配置变更后热替换；null 视为全启用）。 */
+    public void bindStatus(SkillStatus next) {
+        this.status = next == null ? SkillStatus.ALL_ENABLED : next;
+    }
+
+    /** 该技能当前是否启用（未接入管理时恒 true）。 */
+    public boolean isEnabled(String name) {
+        return status.enabled(name);
     }
 
     private void scan() {
@@ -92,15 +104,18 @@ public final class SkillRegistry {
     /**
      * ① 目录消息：&lt;system-reminder&gt; 包裹的元数据目录（Claude Code 式，
      * 每行 = name: description (file: SKILL.md 绝对路径)）；空注册表返回 ""。
+     * <b>禁用技能不进目录</b>——新会话首轮快照即已过滤，模型不会触发；
+     * 老会话目录是首轮快照（保持不变），触发禁用技能时由 {@link #contentMessage} 拦截。
      */
     public String listing() {
-        if (skills.isEmpty()) {
+        var visible = skills.values().stream().filter(s -> isEnabled(s.name())).toList();
+        if (visible.isEmpty()) {
             return "";
         }
         var sb = new StringBuilder();
         sb.append('\n').append("<system-reminder>");
         sb.append("\nThe following skills are available for use with the Skill tool:\n\n");
-        for (Skill s : skills.values()) {
+        for (Skill s : visible) {
             sb.append("- ").append(s.name()).append(": ").append(s.description())
                     .append(" (file: ").append(s.baseDir().resolve("SKILL.md")
                             .toAbsolutePath().normalize()).append(")\n");
@@ -109,10 +124,14 @@ public final class SkillRegistry {
         return sb.toString();
     }
 
-    /** ② 正文消息：&lt;system-reminder&gt; 包裹完整指引；技能不存在返回 null。 */
+    /**
+     * ② 正文消息：&lt;system-reminder&gt; 包裹完整指引。
+     * 技能不存在或<b>已被后台禁用</b>（老会话目录快照仍含其名，模型可能触发）返回 null，
+     * 由调用方回一条跳过说明——不阻断回合，其余工具照常。
+     */
     public String contentMessage(String name) {
         Skill s = find(name);
-        if (s == null) {
+        if (s == null || !isEnabled(name)) {
             return null;
         }
         var sb = new StringBuilder();

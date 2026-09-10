@@ -31,6 +31,19 @@ const viewVisible = ref(false)
 const viewData = ref<SkillDetail | null>(null)
 const viewLoading = ref(false)
 
+/** 启停切换：禁用后新会话技能目录过滤；老会话触发时引擎层跳过加载。 */
+async function toggleEnabled(s: SkillRow, enabled: boolean): Promise<void> {
+  try {
+    await api('/admin/api/skills/' + encodeURIComponent(s.name) + '/enabled?enabled=' + enabled, { method: 'POST' })
+    s.enabled = enabled
+    showToast(enabled ? `已启用「${s.name}」`
+      : `已禁用「${s.name}」（新会话目录已过滤，老会话触发时自动跳过）`, 'success')
+  } catch (e) {
+    s.enabled = !enabled
+    showToast(`操作失败：${(e as Error).message}`, 'error')
+  }
+}
+
 async function openView(s: SkillRow): Promise<void> {
   viewVisible.value = true
   viewLoading.value = true
@@ -168,7 +181,7 @@ onMounted(load)
         <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th class="cell-left" style="width:24%">名称</th><th class="cell-left" style="width:46%">描述</th><th style="width:12%">文件数</th><th style="width:130px">操作</th>
+              <th class="cell-left" style="width:22%">名称</th><th class="cell-left" style="width:42%">描述</th><th style="width:10%">文件数</th><th style="width:90px">状态</th><th style="width:120px;text-align:center">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="s in filtered" :key="s.name">
@@ -176,14 +189,20 @@ onMounted(load)
                 <td class="cell-left text-slate-500"><div class="max-w-[560px] line-clamp-1">{{ s.description || '-' }}</div></td>
                 <td>{{ s.fileCount }}</td>
                 <td>
-                  <div class="flex items-center justify-center gap-1.5">
-                    <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openView(s)"><Eye class="w-3 h-3" /> 查看</button>
-                    <button class="btn-ghost !h-[26px] !px-2 !text-[12px] inline-flex items-center gap-1" @click="openEdit(s)"><Pencil class="w-3 h-3" /> 编辑</button>
-                    <button class="btn-danger-mini inline-flex items-center gap-1" @click="askDelete(s)"><Trash2 class="w-3 h-3" /> 删除</button>
+                  <label class="sw" :title="s.enabled ? '当前已启用' : '当前已禁用（新会话不可见）'">
+                    <input type="checkbox" :checked="s.enabled" @change="toggleEnabled(s, ($event.target as HTMLInputElement).checked)">
+                    <i></i>
+                  </label>
+                </td>
+                <td>
+                  <div class="flex items-center justify-center gap-1">
+                    <button class="icon-act" title="查看" @click="openView(s)"><Eye class="w-3.5 h-3.5" /></button>
+                    <button class="icon-act" title="编辑" @click="openEdit(s)"><Pencil class="w-3.5 h-3.5" /></button>
+                    <button class="icon-act icon-act--danger" title="删除" @click="askDelete(s)"><Trash2 class="w-3.5 h-3.5" /></button>
                   </div>
                 </td>
               </tr>
-              <tr v-if="!filtered.length"><td colspan="4" class="empty-tip">暂无 Skill，点击「新建 Skill」创建</td></tr>
+              <tr v-if="!filtered.length"><td colspan="5" class="empty-tip">暂无 Skill，点击「新建 Skill」创建</td></tr>
             </tbody>
           </table>
         </div>
@@ -195,9 +214,9 @@ onMounted(load)
       <div v-if="viewVisible" class="fixed inset-0 z-[4200] bg-black/45 flex items-center justify-center p-4" @click.self="viewVisible = false">
         <div class="bg-white rounded-xl w-[760px] max-w-[94vw] h-[82vh] flex flex-col overflow-hidden shadow-2xl">
           <div class="px-5 py-4 border-b border-slate-100 flex items-center gap-3 shrink-0">
-            <div class="font-bold text-[15px]">{{ viewData?.name || '加载中…' }}</div>
-            <span class="text-[12px] text-slate-400 truncate">{{ viewData?.description }}</span>
-            <button class="toolbar-icon-btn ml-auto" @click="viewVisible = false"><X class="w-4 h-4" /></button>
+            <div class="font-bold text-[15px] shrink-0 whitespace-nowrap" :title="viewData?.name">{{ viewData?.name || '加载中…' }}</div>
+            <span class="text-[12px] text-slate-400 flex-1 min-w-0 truncate" :title="viewData?.description">{{ viewData?.description }}</span>
+            <button class="toolbar-icon-btn ml-auto shrink-0" @click="viewVisible = false"><X class="w-4 h-4" /></button>
           </div>
           <div class="flex-1 overflow-y-auto px-5 py-4">
             <div v-if="viewLoading" class="empty-tip">加载中…</div>

@@ -2,7 +2,7 @@ package com.hiox.tools.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * 全部失败返回明确的"暂不可用"观察，由模型体面告知用户。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class WebSearchTool implements Tool {
+public final class WebSearchTool implements AgentTool {
 
     private static final Logger log = LoggerFactory.getLogger(WebSearchTool.class);
 
@@ -42,6 +42,11 @@ public final class WebSearchTool implements Tool {
     }
 
     @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.parallel(6000, 6, 4000);
+    }
+
+    @Override
     public ToolSpec spec() {
         var schema = JsonSchemaBuilder.object();
         JsonSchemaBuilder.required(schema, "query");
@@ -50,7 +55,7 @@ public final class WebSearchTool implements Tool {
         return new ToolSpec("web_search",
                 "联网搜索行业规范、政策更新、公开资料。回答时效性问题前调用；"
                         + "引用结果时向用户说明来源与日期。",
-                schema, ToolSpec.Policy.parallel(6000, 6, 4000));
+                schema);
     }
 
     @Override

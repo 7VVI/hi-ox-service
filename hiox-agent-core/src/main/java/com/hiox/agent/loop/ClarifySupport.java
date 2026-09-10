@@ -53,10 +53,16 @@ final class ClarifySupport {
         return new ClarifyPending(question, options, true);
     }
 
+    /**
+     * 澄清应答解析结果：合并后的查询文本 + 回放用应答细节（非澄清应答时 details 为 null）。
+     */
+    record Answer(String query, com.hiox.agent.event.AgentEvent.ClarifyAnswered details) {
+    }
+
     /** 点选选项 → 标签(说明)+补充文本；自由输入 → 原文；非澄清应答 → 原文透传。 */
-    String resolveAnswer(SessionState state, UserInput input) {
+    Answer resolve(SessionState state, UserInput input) {
         if (input.kind() != UserInput.Kind.CLARIFY_ANSWER || state.pendingClarify() == null) {
-            return input.text();
+            return new Answer(input.text(), null);
         }
         var pending = state.pendingClarify();
         state.setPendingClarify(null);
@@ -69,12 +75,16 @@ final class ClarifySupport {
                 String hint = chosen.get().hint();
                 state.slots().put(SlotMemory.PENDING_TOPIC, label);
                 String query = label + (hint == null || hint.isBlank() ? "" : " (" + hint + ")");
-                if (input.text() != null && !input.text().isBlank()) {
-                    query += "\n补充：" + input.text().strip();
+                String extra = input.text() == null || input.text().isBlank() ? null : input.text().strip();
+                if (extra != null) {
+                    query += "\n补充：" + extra;
                 }
-                return query;
+                return new Answer(query, new com.hiox.agent.event.AgentEvent.ClarifyAnswered(
+                        pending.question(), chosen.get().id(), label, extra));
             }
         }
-        return input.text() == null ? "" : input.text();
+        String raw = input.text() == null ? "" : input.text();
+        return new Answer(raw, new com.hiox.agent.event.AgentEvent.ClarifyAnswered(
+                pending.question(), null, null, raw.isBlank() ? null : raw));
     }
 }

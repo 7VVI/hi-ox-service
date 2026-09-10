@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.TurnSpanMapper">
+
+    <!-- 整棵 Turn Span 树批量落库（收尾一次性写入；树关系由 parent_span_id 表达） -->
+    <insert id="insertSpans">
+        INSERT INTO chat_turn_span(span_id, conversation_id, turn_seq, parent_span_id,
+                                   name, kind, duration_ms, status, meta)
+        VALUES
+        <foreach collection="rows" item="r" separator=",">
+            (#{r.spanId}, #{r.conversationId}, #{r.turnSeq}, #{r.parentSpanId},
+             #{r.name}, #{r.kind}, #{r.durationMs}, #{r.status}, #{r.meta})
+        </foreach>
+    </insert>
+
+    <!-- 某会话全部 Span：按轮次 + 落库顺序（自增插入序即 span 创建序）还原树 -->
+    <select id="selectByConversation" resultType="com.hiox.storage.mysql.entity.TurnSpanEntity">
+        SELECT span_id         AS spanId,
+               conversation_id AS conversationId,
+               turn_seq        AS turnSeq,
+               parent_span_id  AS parentSpanId,
+               name, kind,
+               duration_ms     AS durationMs,
+               status,
+               meta
+        FROM chat_turn_span
+        WHERE conversation_id = #{conversationId}
+        ORDER BY turn_seq ASC, created_at ASC, span_id ASC
+    </select>
+
+    <delete id="deleteByConversation">
+        DELETE FROM chat_turn_span WHERE conversation_id = #{conversationId}
+    </delete>
+</mapper>

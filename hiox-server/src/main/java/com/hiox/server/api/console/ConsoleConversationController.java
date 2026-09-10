@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 对话审计接口：会话分页 / 详情（轮次）/ 删除 / 事件回放。
+ * 对话审计接口：会话分页 / 详情（轮次）/ 删除 / 事件回放 / Step-Span 追踪。
  */
 @RestController
 @RequestMapping("/admin/api/conversations")
@@ -53,6 +53,12 @@ public class ConsoleConversationController {
         return ResponseHelper.ok(conversationService.detail(id));
     }
 
+    /** Turn Step/Span 追踪：某会话全部 Span（前端按 turn_seq 分组还原成 Span 树）。 */
+    @GetMapping("/{id}/spans")
+    public Result<List<com.hiox.storage.mysql.vo.TurnSpanVO>> spans(@PathVariable String id) {
+        return ResponseHelper.ok(conversationService.spans(id));
+    }
+
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable String id) {
         conversationService.delete(id);
@@ -63,7 +69,7 @@ public class ConsoleConversationController {
     public Result<EventReplayVO> events(
             @PathVariable String id,
             @RequestParam(defaultValue = "0") long afterSeq,
-            @RequestParam(defaultValue = "100") int limit) {
+            @RequestParam(defaultValue = "0") int limit) { // limit<=0：回放全部事件
         return ResponseHelper.ok(conversationService.replayEvents(id, afterSeq, limit));
     }
 }

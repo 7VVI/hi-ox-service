@@ -9,6 +9,7 @@ public record ModelConfigSaveReqVO(
         String name,
         String baseUrl,
         String apiKey,
+        String apiFormat,
         Integer priority,
         Boolean multimodal,
         Integer contextWindow,

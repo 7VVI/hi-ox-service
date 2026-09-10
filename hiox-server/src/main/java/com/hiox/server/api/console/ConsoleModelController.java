@@ -55,6 +55,12 @@ public class ConsoleModelController {
         return ResponseHelper.ok(modelConfigService.delete(id));
     }
 
+    /** 连通性测试：真实发起一次最小请求，返回耗时与结果（不依赖启用状态，不影响在线链）。 */
+    @PostMapping("/{id}/test")
+    public Result<com.hiox.storage.mysql.vo.ModelTestVO> test(@PathVariable String id) {
+        return ResponseHelper.ok(modelConfigService.test(id));
+    }
+
     @PostMapping("/{id}/enabled")
     public Result<ModelReloadVO> setEnabled(@PathVariable String id,
                                             @RequestParam(defaultValue = "true") boolean enabled) {

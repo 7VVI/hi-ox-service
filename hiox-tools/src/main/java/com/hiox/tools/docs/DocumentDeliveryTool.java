@@ -3,7 +3,7 @@ package com.hiox.tools.docs;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.dto.Attachment;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -18,12 +18,17 @@ import java.util.List;
  */
 @Deprecated
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class DocumentDeliveryTool implements Tool {
+public final class DocumentDeliveryTool implements AgentTool {
 
     private final SupportDocRepository repo;
 
     public DocumentDeliveryTool(SupportDocRepository repo) {
         this.repo = repo;
+    }
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.parallel(3000, 8, 2000);
     }
 
     @Override
@@ -34,7 +39,7 @@ public final class DocumentDeliveryTool implements Tool {
         return new ToolSpec("document_delivery",
                 "查找并向用户推送官方技术资料下载（操作手册/固件/驱动/案例）。"
                         + "用户要资料、说明书时调用；返回后系统展示下载卡片。",
-                schema, ToolSpec.Policy.parallel(3000, 8, 2000));
+                schema);
     }
 
     @Override

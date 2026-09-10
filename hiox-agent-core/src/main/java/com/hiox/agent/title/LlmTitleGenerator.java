@@ -3,7 +3,7 @@ package com.hiox.agent.title;
 import com.hiox.common.spi.Capability;
 import com.hiox.model.chat.ChatCallHandle;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
@@ -53,7 +53,7 @@ public final class LlmTitleGenerator implements TitleGenerator {
         // 思考对 12 字标题毫无收益，还会拖慢首字、耗尽小预算导致空正文。
         // thinking.type=disabled 为 DeepSeek v4 / 智谱 GLM / 通义的通用关闭形态。
         ChatRequest req = new ChatRequest(
-                List.of(ChatMessage.system(SYSTEM_PROMPT), ChatMessage.user(preview(firstTurnText))),
+                List.of(AgentMessage.system(SYSTEM_PROMPT), AgentMessage.user(preview(firstTurnText))),
                 List.of(), 0.3d, 128,
                 Map.of("thinking", Map.of("type", "disabled")));
         Accumulator run = new Accumulator();

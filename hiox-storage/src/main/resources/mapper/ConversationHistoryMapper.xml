@@ -18,10 +18,14 @@
         DELETE FROM chat_conversation_history WHERE conversation_id = #{id}
     </delete>
 
+    <!-- 幂等追加：同一轮次快照重复落库时覆盖写（并发保存竞争下不抛唯一键冲突） -->
     <insert id="insertHistory" parameterType="com.hiox.storage.mysql.entity.ConversationHistoryEntity">
         INSERT INTO chat_conversation_history(conversation_id, turn_seq, user_preview,
                                          assistant_digest, injected_messages)
         VALUES (#{conversationId}, #{turnSeq}, #{userPreview},
                 #{assistantDigest}, #{injectedMessagesJson})
+        ON DUPLICATE KEY UPDATE user_preview = VALUES(user_preview),
+                                assistant_digest = VALUES(assistant_digest),
+                                injected_messages = VALUES(injected_messages)
     </insert>
 </mapper>

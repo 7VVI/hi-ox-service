@@ -3,7 +3,7 @@ package com.hiox.tools.catalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.dto.Attachment;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -17,12 +17,17 @@ import java.util.List;
  * 卡片数据只允许来自仓储白名单——模型不能发明商品。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class ProductCatalogTool implements Tool {
+public final class ProductCatalogTool implements AgentTool {
 
     private final ProductRepository repo;
 
     public ProductCatalogTool(ProductRepository repo) {
         this.repo = repo;
+    }
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.parallel(3000, 8, 2000);
     }
 
     @Override
@@ -33,7 +38,7 @@ public final class ProductCatalogTool implements Tool {
         return new ToolSpec("product_catalog",
                 "查询在售设备目录（无人机/GNSS RTK/全站仪等），"
                         + "命中后系统会向用户展示产品卡片。优先按 sku 精确查。",
-                schema, ToolSpec.Policy.parallel(3000, 8, 2000));
+                schema);
     }
 
     @Override

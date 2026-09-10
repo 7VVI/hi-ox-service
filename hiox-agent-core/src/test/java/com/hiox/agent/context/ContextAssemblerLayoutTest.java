@@ -3,7 +3,7 @@ package com.hiox.agent.context;
 import com.hiox.agent.retrieve.RetrievedChunk;
 import com.hiox.agent.session.SessionRepository;
 import com.hiox.agent.session.SessionState;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -23,30 +23,30 @@ class ContextAssemblerLayoutTest {
                 List.of(new RetrievedChunk("D55", "HT-2000 手册", "续航 45 分钟", 2, 0.9)),
                 "HT-2000 能飞多久？", List.of());
 
-        List<ChatMessage> all = assembled.toRequest();
-        assertEquals(ChatMessage.Role.SYSTEM, all.get(0).role());
+        List<AgentMessage> all = assembled.toRequest();
+        assertEquals(AgentMessage.Role.SYSTEM, all.get(0).role());
         assertEquals("静态提示词", all.get(0).safeText(), "system 只含静态区，无任何拼接");
 
         // 历史按对话时间顺序紧跟 system（追加式，前缀跨轮稳定）
-        assertEquals(ChatMessage.Role.USER, all.get(1).role());
+        assertEquals(AgentMessage.Role.USER, all.get(1).role());
         assertEquals("上一条问题", all.get(1).safeText());
-        assertEquals(ChatMessage.Role.ASSISTANT, all.get(2).role());
+        assertEquals(AgentMessage.Role.ASSISTANT, all.get(2).role());
         assertEquals("上一条回答", all.get(2).safeText());
 
         // 本轮注入：会话状态（user）→ 证据存根（assistant）→ 证据（tool）
-        assertEquals(ChatMessage.Role.USER, all.get(3).role());
+        assertEquals(AgentMessage.Role.USER, all.get(3).role());
         String ctx = all.get(3).safeText();
         assertTrue(ctx.startsWith("\n<session_context"));
         assertTrue(ctx.contains("**已确认上下文**"));
         assertTrue(ctx.contains("- lastProductSku = P102"));
         assertTrue(ctx.endsWith("</session_context>\n"));
 
-        ChatMessage stub = all.get(4);
-        assertEquals(ChatMessage.Role.ASSISTANT, stub.role());
+        AgentMessage stub = all.get(4);
+        assertEquals(AgentMessage.Role.ASSISTANT, stub.role());
         assertEquals("prefetch_evidence", stub.toolUses().get(0).id(), "存根 tool_call 与证据配对");
 
-        ChatMessage evidence = all.get(5);
-        assertEquals(ChatMessage.Role.TOOL, evidence.role());
+        AgentMessage evidence = all.get(5);
+        assertEquals(AgentMessage.Role.TOOL, evidence.role());
         assertEquals("prefetch_evidence", evidence.toolCallId(), "tool_call_id 必须配对");
         String ev = evidence.safeText();
         assertTrue(ev.startsWith("\n<tool_evidence"));
@@ -54,7 +54,7 @@ class ContextAssemblerLayoutTest {
         assertTrue(ev.endsWith("</tool_evidence>\n"));
 
         // 真实用户消息恒在末尾
-        ChatMessage last = all.get(all.size() - 1);
+        AgentMessage last = all.get(all.size() - 1);
         assertEquals("HT-2000 能飞多久？", last.safeText());
     }
 
@@ -69,11 +69,11 @@ class ContextAssemblerLayoutTest {
         s.slots().put("lastProductSku", "P310");
 
         var assembled = assembler.assemble(s, "静态提示词", null, List.of(), "第二轮问题", List.of());
-        List<ChatMessage> all = assembled.toRequest();
+        List<AgentMessage> all = assembled.toRequest();
 
         // 第一轮的证据对停在自己轮次的位置（user 之前），不会被搬进第二轮
-        assertEquals(ChatMessage.Role.ASSISTANT, all.get(1).role(), "证据存根");
-        assertEquals(ChatMessage.Role.TOOL, all.get(2).role(), "证据 tool 消息");
+        assertEquals(AgentMessage.Role.ASSISTANT, all.get(1).role(), "证据存根");
+        assertEquals(AgentMessage.Role.TOOL, all.get(2).role(), "证据 tool 消息");
         assertTrue(all.get(2).safeText().contains("CORS 指南"));
         assertEquals("第一轮问题", all.get(3).safeText());
         assertEquals("第一轮回答", all.get(4).safeText());
@@ -91,10 +91,10 @@ class ContextAssemblerLayoutTest {
         var assembled = assembler.assemble(s, "静态提示词", null, List.of(), "你好", List.of());
 
         assertTrue(assembled.injectedMessages().isEmpty(), "无槽位/摘要/证据时零注入");
-        List<ChatMessage> all = assembled.toRequest();
+        List<AgentMessage> all = assembled.toRequest();
         assertEquals(2, all.size());
-        assertEquals(ChatMessage.Role.SYSTEM, all.get(0).role());
-        assertEquals(ChatMessage.Role.USER, all.get(1).role());
+        assertEquals(AgentMessage.Role.SYSTEM, all.get(0).role());
+        assertEquals(AgentMessage.Role.USER, all.get(1).role());
         assertEquals("你好", all.get(1).safeText());
     }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { Search as SearchIcon, RotateCcw } from 'lucide-vue-next'
+import { Search as SearchIcon, RotateCcw, Power, PowerOff } from 'lucide-vue-next'
 import SearchBox from '@/components/SearchBox.vue'
 import { api } from '@/api'
 import { showToast } from '@/hooks/useToast'
@@ -71,7 +71,7 @@ onMounted(load)
         <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th class="cell-left" style="width:30%">插件 ID</th><th style="width:22%">扩展点</th><th style="width:10%">优先级</th><th style="width:12%">渠道</th><th style="width:12%">状态</th><th style="width:120px">操作</th>
+              <th class="cell-left" style="width:30%">插件 ID</th><th style="width:22%">扩展点</th><th style="width:10%">优先级</th><th style="width:12%">渠道</th><th style="width:12%">状态</th><th style="width:80px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="p in filtered" :key="p.pluginId">
@@ -83,7 +83,10 @@ onMounted(load)
                   <span class="pill" :class="p.enabled ? 'pill-green' : 'pill-slate'">{{ p.enabled ? '已启用' : '已停用' }}</span>
                 </td>
                 <td>
-                  <button class="btn-ghost !h-[28px] !px-3 !text-[12px]" @click="toggle(p)">{{ p.enabled ? '停用' : '启用' }}</button>
+                  <button class="icon-act" :class="{ 'icon-act--danger': p.enabled }" :title="p.enabled ? '停用' : '启用'" @click="toggle(p)">
+                    <PowerOff v-if="p.enabled" class="w-3.5 h-3.5" />
+                    <Power v-else class="w-3.5 h-3.5" />
+                  </button>
                 </td>
               </tr>
               <tr v-if="!filtered.length"><td colspan="6" class="empty-tip">暂无插件数据</td></tr>

@@ -46,25 +46,137 @@ const detailVisible = ref(false)
 const detailTitle = ref('')
 const detailSub = ref('')
 const detailUser = ref('-')
-const convTab = ref<'messages' | 'turns' | 'events'>('messages')
+const convTab = ref<'messages' | 'turns' | 'events' | 'trace'>('messages')
 const detailLoading = ref(false)
 const eventsLoadedFor = ref('')
-const events = ref<Array<{ seq: number | string; type: string; payloadJson: string }>>([])
+const events = ref<Array<{ seq: number | string; ts: string; type: string; payloadJson: string }>>([])
 const eventsError = ref('')
 
-// 事件回放：懒加载（首次切到该 Tab 才拉 rollout）
+// ===== Step/Span 追踪 =====
+interface SpanRow {
+  spanId: string
+  turnSeq: number
+  parentSpanId: string | null
+  name: string
+  kind: string
+  durationMs: number
+  status: string
+  meta: string
+}
+interface SpanNode extends SpanRow {
+  children: SpanNode[]
+  depth: number
+}
+const spans = ref<SpanRow[]>([])
+const spansError = ref('')
+const spansLoadedFor = ref('')
+
+/** 按 turn_seq 分组并把扁平的父子关系还原成 Span 树（父缺失时挂轮次根）。 */
+function spanTreeOf(turnSeq: number): SpanNode[] {
+  const rows = spans.value.filter(s => s.turnSeq === turnSeq)
+  const byId = new Map<string, SpanNode>()
+  rows.forEach(r => byId.set(r.spanId, { ...r, children: [], depth: 0 }))
+  const roots: SpanNode[] = []
+  byId.forEach(node => {
+    const parent = node.parentSpanId ? byId.get(node.parentSpanId) : undefined
+    if (parent) parent.children.push(node)
+    else roots.push(node)
+  })
+  const flatten = (nodes: SpanNode[], depth: number): SpanNode[] => {
+    const out: SpanNode[] = []
+    nodes.forEach(n => {
+      n.depth = depth
+      out.push(n, ...flatten(n.children, depth + 1))
+    })
+    return out
+  }
+  return flatten(roots, 0)
+}
+
+const tracedTurnSeqs = computed(() => {
+  const seen = new Set<number>()
+  spans.value.forEach(s => seen.add(s.turnSeq))
+  return Array.from(seen).sort((a, b) => b - a)
+})
+
+function spanMetaShort(meta: string): string {
+  try {
+    const obj = JSON.parse(meta || '{}')
+    const take = ['tool', 'model', 'promptTokens', 'completionTokens', 'toolCalls', 'resultChars', 'messages', 'pipeline', 'error', 'finishReason']
+    return take.filter(k => obj[k] !== undefined && obj[k] !== null && obj[k] !== '')
+      .map(k => k + '=' + obj[k]).join(' · ')
+  } catch { return '' }
+}
+
+function spanKindCls(kind: string): string {
+  return { TURN: 'span-kind--turn', LLM: 'span-kind--llm', TOOL: 'span-kind--tool' }[kind] || 'span-kind--step'
+}
+
+/** 事件摘要（一行读懂）：澄清问答、文本输出、工具调用、降级等关键信息前置。 */
+function eventSummary(payloadJson: string): string {
+  try {
+    const p = JSON.parse(payloadJson || '{}')
+    switch (p.type) {
+      case 'delta.text': return p.text ? `「${String(p.text).slice(0, 80)}」` : ''
+      case 'clarify.requested': {
+        const opts = (p.options || []).map((o: any) => o.label).join(' / ')
+        return `助手提问：${p.question || ''}${opts ? ' ｜ 选项：' + opts : ''}`
+      }
+      case 'clarify.answered': {
+        const chosen = p.optionLabel || (p.optionId ? `选项#${p.optionId}` : '')
+        const extra = p.text ? `（补充：${p.text}）` : ''
+        return `用户应答：${chosen || '自由输入'}${extra}`
+      }
+      case 'tool.status': return `${p.tool} · ${p.state}${p.durationMs != null ? ' · ' + p.durationMs + 'ms' : ''}${p.error ? ' · ' + p.error : ''}`
+      case 'attachment.pushed': return `附件 ${(p.items || []).length} 个`
+      case 'citation.listed': return `引用 ${(p.refs || []).length} 条`
+      case 'usage.reported': return `${p.model} · in ${p.promptTokens} / out ${p.completionTokens}`
+      case 'turn.completed': return `finishReason=${p.finishReason}${p.turnSeq != null ? ' · turnSeq=' + p.turnSeq : ''}`
+      case 'turn.degraded': return `${p.code}${p.userTip ? ' · ' + p.userTip : ''}`
+      case 'turn.started': return p.turnId ? `turnId=${p.turnId}` : ''
+      default: return ''
+    }
+  } catch { return '' }
+}
+
+/** 追踪懒加载：首次切到该 Tab 才拉该会话全部 Span。 */
+function loadSpansIfNeeded(): void {
+  if (!detail.value) return
+  const cid = detail.value.id
+  if (spansLoadedFor.value === cid) return
+  spansError.value = ''
+  spans.value = []
+  api('/admin/api/conversations/' + encodeURIComponent(cid) + '/spans')
+    .then((d: any) => {
+      if (detail.value && detail.value.id === cid) {
+        spansLoadedFor.value = cid
+        spans.value = (Array.isArray(d) ? d : (d.items || [])).map((s: any) => ({
+          spanId: s.spanId, turnSeq: Number(s.turnSeq) || 0, parentSpanId: s.parentSpanId || null,
+          name: s.name, kind: s.kind, durationMs: Number(s.durationMs) || 0,
+          status: s.status, meta: s.meta || '{}',
+        }))
+      }
+    })
+    .catch((e: Error) => { spansError.value = e.message })
+}
+
+// 事件回放与追踪均懒加载：首次切到对应 Tab 才请求
 watch(convTab, tab => {
+  if (tab === 'trace') {
+    loadSpansIfNeeded()
+    return
+  }
   if (tab !== 'events' || !detail.value) return
   if (eventsLoadedFor.value === detail.value.id) return
   eventsError.value = ''
   events.value = []
   const cid = detail.value.id
-  api('/admin/api/conversations/' + encodeURIComponent(cid) + '/events?limit=200')
+  api('/admin/api/conversations/' + encodeURIComponent(cid) + '/events')
     .then((d: any) => {
       if (detail.value && detail.value.id === cid) {
         eventsLoadedFor.value = cid
         events.value = (d.events || []).map((ev: any) => ({
-          seq: ev.seq, type: ev.type, payloadJson: ev.payloadJson,
+          seq: ev.seq, ts: ev.ts || '', type: ev.type, payloadJson: ev.payloadJson,
         }))
       }
     })
@@ -120,6 +232,9 @@ async function openConversation(c: ConvRef): Promise<void> {
   detailError.value = ''
   detail.value = { id: c.id, turns: [] }
   convTab.value = 'messages'
+  spansLoadedFor.value = ''
+  spans.value = []
+  spansError.value = ''
   detailLoading.value = true
   try {
     detail.value = await api('/admin/api/conversations/' + encodeURIComponent(c.id))
@@ -179,7 +294,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
         <div class="table-wrap tbl-center" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th><th style="width:120px">操作</th>
+              <th>会话 ID</th><th>标题</th><th>用户</th><th>渠道</th><th>轮数</th><th>创建时间</th><th>最近活跃</th>
             </tr></thead>
             <tbody>
               <tr v-for="c in rows" :key="c.id">
@@ -195,13 +310,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 <td>{{ c.turncount ?? c.turnCount ?? 0 }}</td>
                 <td class="text-slate-400 text-[12px]">{{ c.createdat || c.createdAt || '-' }}</td>
                 <td class="text-slate-400 text-[12px]">{{ c.lastactiveat || c.lastActiveAt || '-' }}</td>
-                <td>
-                  <button class="btn-ghost !h-[28px] !px-3 !text-[12px] inline-flex items-center gap-1.5" @click="openConversation({ id: c.id, title: c.title, user: c.userid || c.userId })">
-                    <Eye class="w-3 h-3" /> 详情
-                  </button>
-                </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="8" class="empty-tip">暂无会话数据</td></tr>
+              <tr v-if="!rows.length"><td colspan="7" class="empty-tip">暂无会话数据</td></tr>
             </tbody>
           </table>
         </div>
@@ -234,7 +344,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
           <button class="toolbar-icon-btn" title="关闭" @click="detailVisible = false"><X class="w-4 h-4" /></button>
         </div>
         <div class="px-5 border-b border-slate-100 flex items-center gap-6 flex-shrink-0">
-          <button v-for="t in [['messages', '消息'], ['turns', '轮次'], ['events', '事件回放']]" :key="t[0]"
+          <button v-for="t in [['messages', '消息'], ['turns', '轮次'], ['events', '事件回放'], ['trace', '追踪']]" :key="t[0]"
                   class="conv-tab" :class="{ active: convTab === t[0] }" @click="convTab = t[0]">{{ t[1] }}</button>
         </div>
           <div class="flex-1 overflow-y-auto px-5 py-4">
@@ -267,13 +377,34 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown))
                 </div>
               </template>
             </template>
+            <template v-else-if="convTab === 'trace'">
+              <div v-if="spansError" class="empty-tip">追踪加载失败：{{ spansError }}</div>
+              <div v-else-if="!spans.length" class="empty-tip">该会话暂无追踪数据（本轮版本前的历史会话或 MySQL 未接线）</div>
+              <div v-else class="space-y-4">
+                <div v-for="seq in tracedTurnSeqs" :key="seq" class="trace-turn">
+                  <div class="trace-turn-head">Turn #{{ seq }}</div>
+                  <div v-for="n in spanTreeOf(seq)" :key="n.spanId" class="span-row"
+                       :style="{ paddingLeft: (10 + n.depth * 18) + 'px' }">
+                    <span class="span-kind" :class="spanKindCls(n.kind)">{{ n.kind }}</span>
+                    <span class="span-name">{{ n.name }}</span>
+                    <span class="text-[11px] text-slate-400 truncate flex-1">{{ spanMetaShort(n.meta) }}</span>
+                    <span class="span-dur">{{ n.durationMs }} ms</span>
+                    <span class="pill" :class="n.status === 'ERROR' ? 'pill-red' : n.status === 'RUNNING' ? 'pill-amber' : 'pill-green'">{{ n.status }}</span>
+                  </div>
+                </div>
+              </div>
+            </template>
             <template v-else>
               <div v-if="eventsError" class="empty-tip">事件加载失败：{{ eventsError }}</div>
               <div v-else-if="!events.length" class="empty-tip">该会话暂无事件流水（rollout 为空或服务重启前未开启持久化）</div>
               <div v-for="ev in events" :key="ev.seq" class="ev-row">
                 <div class="ev-seq">#{{ ev.seq }}</div>
                 <div class="flex-1 min-w-0">
-                  <div class="ev-type">{{ ev.type }}</div>
+                  <div class="flex items-center gap-2">
+                    <span class="ev-type">{{ ev.type }}</span>
+                    <span class="ev-time">{{ ev.ts }}</span>
+                  </div>
+                  <div v-if="eventSummary(ev.payloadJson)" class="ev-summary">{{ eventSummary(ev.payloadJson) }}</div>
                   <div class="ev-json">{{ ev.payloadJson }}</div>
                 </div>
               </div>

@@ -11,7 +11,7 @@ import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.ToolRegistry;
 import com.hiox.model.chat.ChatCallHandle;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
@@ -126,23 +126,23 @@ class TurnEngineSkillTest {
         engine.handle(state.id(), UserInput.text("设备无法固定", "m-1"));
 
         // 请求 1（首轮）：目录固定在 system 之后第一位
-        List<ChatMessage> r1 = script.requests.get(0).messages();
-        assertEquals(ChatMessage.Role.SYSTEM, r1.get(0).role());
+        List<AgentMessage> r1 = script.requests.get(0).messages();
+        assertEquals(AgentMessage.Role.SYSTEM, r1.get(0).role());
         assertTrue(r1.get(1).safeText().startsWith("\n<system-reminder>"),
                 "目录应固定在 system 之后第一位");
-        assertTrue(r1.get(2).role() == ChatMessage.Role.USER
+        assertTrue(r1.get(2).role() == AgentMessage.Role.USER
                         && r1.get(2).safeText().equals("设备无法固定"),
                 "目录之后就是本轮用户消息");
 
         // 请求 2（加载技能后）：占位符 tool result + 正文伪装 user 消息
-        List<ChatMessage> r2 = script.requests.get(1).messages();
+        List<AgentMessage> r2 = script.requests.get(1).messages();
         assertEquals(r1.get(1).safeText(), r2.get(1).safeText(),
                 "目录跨轮字节不变（会话级固定）");
         assertEquals("正在启动 Skill: troubleshoot",
-                r2.stream().filter(m -> m.role() == ChatMessage.Role.TOOL)
+                r2.stream().filter(m -> m.role() == AgentMessage.Role.TOOL)
                         .findFirst().orElseThrow().safeText(),
                 "工具结果只回占位符");
-        ChatMessage contentMsg = r2.stream()
+        AgentMessage contentMsg = r2.stream()
                 .filter(m -> m.safeText().contains("技能 'troubleshoot' 的完整操作指引"))
                 .findFirst().orElseThrow();
         assertTrue(contentMsg.safeText().contains("设备故障排查流程"));
@@ -189,8 +189,8 @@ class TurnEngineSkillTest {
         engine.handle(state.id(), UserInput.text("第二轮问题", "m-2"));
 
         // 第二轮：目录仍在 system 之后第一位，且在第一轮历史之前（位置不漂移）
-        List<ChatMessage> msgs = script.requests.get(0).messages();
-        assertEquals(ChatMessage.Role.SYSTEM, msgs.get(0).role());
+        List<AgentMessage> msgs = script.requests.get(0).messages();
+        assertEquals(AgentMessage.Role.SYSTEM, msgs.get(0).role());
         assertTrue(msgs.get(1).safeText().startsWith("\n<system-reminder>"),
                 "目录固定在 system 之后第一位，不随轮次漂移");
         assertEquals("第一轮问题", msgs.get(2).safeText());
@@ -218,7 +218,7 @@ class TurnEngineSkillTest {
         engine.handle(state.id(), UserInput.text("加载一个不存在的技能", "m-1"));
 
         var toolMsg = script.requests.get(1).messages().stream()
-                .filter(m -> m.role() == ChatMessage.Role.TOOL).findFirst().orElseThrow();
+                .filter(m -> m.role() == AgentMessage.Role.TOOL).findFirst().orElseThrow();
         assertTrue(toolMsg.safeText().contains("没有名为 'not-exist' 的技能"));
     }
 }

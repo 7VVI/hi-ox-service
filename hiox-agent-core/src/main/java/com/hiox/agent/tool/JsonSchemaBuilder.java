@@ -68,4 +68,55 @@ public final class JsonSchemaBuilder {
         }
         return missing;
     }
+
+    /**
+     * 类型校验：按 schema 的 properties.type 检查已提供参数的取值类型
+     * （保证"工具永远不会收到类型错误的参数"——类型不符在执行前拦截）。
+     *
+     * @return 不符清单，形如 "query 期望 number，实际 string"；空 = 全部通过
+     */
+    public static java.util.List<String> typeMismatches(JsonNode args, JsonNode schema) {
+        var bad = new java.util.ArrayList<String>();
+        JsonNode props = schema.path("properties");
+        if (!props.isObject()) {
+            return bad;
+        }
+        props.fieldNames().forEachRemaining(name -> {
+            String expected = props.path(name).path("type").asText("");
+            if (expected.isEmpty()) {
+                return;
+            }
+            JsonNode v = args.path(name);
+            if (v.isMissingNode() || v.isNull()) {
+                return; // 缺失由 required 管，类型只校验已提供的
+            }
+            if (!matchesType(v, expected)) {
+                bad.add(name + " 期望 " + expected + "，实际 " + actualType(v));
+            }
+        });
+        return bad;
+    }
+
+    private static boolean matchesType(JsonNode v, String expected) {
+        return switch (expected) {
+            case "string" -> v.isTextual();
+            case "number" -> v.isNumber();
+            case "integer" -> v.isIntegralNumber();
+            case "boolean" -> v.isBoolean();
+            case "object" -> v.isObject();
+            case "array" -> v.isArray();
+            default -> true; // 未声明的类型约束不拦截
+        };
+    }
+
+    private static String actualType(JsonNode v) {
+        if (v.isTextual()) return "string";
+        if (v.isIntegralNumber()) return "integer";
+        if (v.isNumber()) return "number";
+        if (v.isBoolean()) return "boolean";
+        if (v.isObject()) return "object";
+        if (v.isArray()) return "array";
+        if (v.isNull()) return "null";
+        return "unknown";
+    }
 }

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.SkillMapper">
+
+    <sql id="allColumns">
+        skill_id AS skillId, name, description, dir_name AS dirName, prompt,
+        file_count AS fileCount, enabled,
+        created_at AS createdAt, updated_at AS updatedAt
+    </sql>
+
+    <select id="selectAll" resultType="com.hiox.storage.mysql.entity.SkillEntity">
+        SELECT <include refid="allColumns" /> FROM sys_skill ORDER BY name ASC
+    </select>
+
+    <select id="selectByName" resultType="com.hiox.storage.mysql.entity.SkillEntity">
+        SELECT <include refid="allColumns" /> FROM sys_skill WHERE name = #{name}
+    </select>
+
+    <insert id="insert">
+        INSERT INTO sys_skill(skill_id, name, description, dir_name, prompt, file_count, enabled)
+        VALUES (#{skillId}, #{name}, #{description}, #{dirName}, #{prompt}, #{fileCount}, #{enabled})
+    </insert>
+
+    <!-- 磁盘侧字段同步：不动 enabled（启停是后台管理态，重扫技能目录不应重置） -->
+    <update id="syncFromDisk">
+        UPDATE sys_skill
+        SET description = #{description}, dir_name = #{dirName},
+            prompt = #{prompt}, file_count = #{fileCount}
+        WHERE name = #{name}
+    </update>
+
+    <update id="updateEnabled">
+        UPDATE sys_skill SET enabled = #{enabled} WHERE name = #{name}
+    </update>
+
+    <delete id="deleteByNames">
+        DELETE FROM sys_skill WHERE name IN
+        <foreach collection="names" item="n" open="(" separator="," close=")">#{n}</foreach>
+    </delete>
+</mapper>

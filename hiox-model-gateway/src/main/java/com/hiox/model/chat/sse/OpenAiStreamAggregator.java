@@ -5,6 +5,7 @@ import com.hiox.common.Json;
 import com.hiox.model.chat.ChatEvent;
 import com.hiox.model.chat.FinishReason;
 import com.hiox.model.chat.Usage;
+import com.hiox.model.provider.ProviderFailure;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,7 +26,7 @@ import java.util.Optional;
  *
  * 该类是纯函数式状态机：不做任何 IO，方便单测穷举网络切分场景。
  */
-public final class OpenAiStreamAggregator {
+public final class OpenAiStreamAggregator implements SseTranslator {
 
     private final StringBuilder lineBuffer = new StringBuilder();
     private final Map<Integer, ToolAcc> toolAccs = new LinkedHashMap<>();
@@ -38,6 +39,7 @@ public final class OpenAiStreamAggregator {
     private boolean finishEmitted;
 
     /** 喂入一段原始字节解码后的文本，返回此段新产生的完整事件。 */
+    @Override
     public List<ChatEvent> feed(String rawChunk) {
         List<ChatEvent> out = new ArrayList<>();
         if (rawChunk == null || rawChunk.isEmpty()) {
@@ -58,13 +60,15 @@ public final class OpenAiStreamAggregator {
      *
      * @return End(clean=协议是否完整)。clean=false 表示流被异常截断。
      */
-    public End endOfStream() {
+    @Override
+    public SseTranslator.End endOfStream() {
         List<ChatEvent> out = new ArrayList<>();
         Optional<ChatEvent.Finish> finish = maybeMaterializeFinish(out);
         boolean clean = finish.isPresent();
-        return new End(clean, out, usage);
+        return new SseTranslator.End(clean, out, usage);
     }
 
+    @Override
     public boolean sawAnyOutput() {
         return anyOutput;
     }
@@ -185,13 +189,17 @@ public final class OpenAiStreamAggregator {
         };
     }
 
-    public record End(boolean clean, List<ChatEvent> trailingEvents, Usage usage) {
-    }
-
     static final class ToolAcc {
         String id;
         String name;
         final StringBuilder args = new StringBuilder();
+    }
+
+    @Override
+    public ProviderFailure mapError(Exception e) {
+        return e instanceof StreamBodyErrorException sbe
+                ? ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, "stream", sbe.getMessage())
+                : null;
     }
 
     public static class StreamBodyErrorException extends RuntimeException {

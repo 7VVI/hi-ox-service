@@ -49,17 +49,24 @@ public final class SandboxedToolExecutor {
     }
 
     public Outcome execute(ToolContext ctx, String toolName, JsonNode args) {
-        Tool tool = registry.find(toolName).orElse(null);
+        AgentTool tool = registry.find(toolName).orElse(null);
         if (tool == null) {
             return Outcome.failed(Status.NOT_FOUND, "工具 " + toolName + " 不存在");
         }
-        ToolSpec.Policy policy = tool.spec().policy();
+        ToolSpec.Policy policy = tool.policy();
 
         // 1. 参数必填校验
         var missing = JsonSchemaBuilder.missingRequired(args, tool.spec().parametersSchema());
         if (!missing.isEmpty()) {
             return Outcome.failed(Status.INVALID_ARGS,
                     "参数缺少必填字段: " + String.join(",", missing));
+        }
+
+        // 1.5 参数类型校验：保证工具永远不会收到类型错误的参数
+        var typeBad = JsonSchemaBuilder.typeMismatches(args, tool.spec().parametersSchema());
+        if (!typeBad.isEmpty()) {
+            return Outcome.failed(Status.INVALID_ARGS,
+                    "参数类型不符: " + String.join("; ", typeBad));
         }
 
         // 2. 并发闸门

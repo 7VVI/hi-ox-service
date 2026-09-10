@@ -66,6 +66,30 @@ public final class EventChannel {
         return seqBySession.getOrDefault(sessionId, new AtomicLong(0)).get();
     }
 
+    /**
+     * 播种序号（进程重启后首次触达该会话时调用）：内存计数器为 0 且持久化已有历史时，
+     * 从持久化最大 seq 续起——否则 seq 从 1 重来，与库里旧行主键冲突导致新事件被静默丢弃
+     * （历史表现为"事件回放缺失、轮次错乱"）；turn_seq 同源，一并修正。
+     * 计数器已初始化（本进程已派发过事件）时不做任何改动。
+     */
+    public long ensureSeq(String sessionId, java.util.function.LongSupplier persistedTail) {
+        var counter = seqBySession.computeIfAbsent(sessionId, k -> new AtomicLong(0));
+        if (counter.get() == 0) {
+            long tail;
+            try {
+                tail = persistedTail.getAsLong();
+            } catch (RuntimeException e) {
+                log.warn("[channel] 会话 {} 读取持久化 seq 失败，按 0 续起: {}", sessionId, e.toString());
+                return 0;
+            }
+            if (tail > 0) {
+                counter.set(tail);
+                log.info("[channel] 会话 {} 事件序号从持久化续起: {}", sessionId, tail);
+            }
+        }
+        return counter.get();
+    }
+
     /** 测试与重启恢复场景使用：把计数器拨到指定位置之后。 */
     public void seedSeq(String sessionId, long lastKnownSeq) {
         seqBySession.computeIfAbsent(sessionId, k -> new AtomicLong(0)).set(lastKnownSeq);

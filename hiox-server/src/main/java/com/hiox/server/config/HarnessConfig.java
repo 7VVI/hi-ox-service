@@ -488,7 +488,7 @@ public class HarnessConfig {
 
         var tools = new ToolRegistry();
         for (Tool t : registry.all(Tool.class)) {
-            tools.register(t);
+            tools.register((com.hiox.agent.tool.AgentTool) t);
         }
         tools.register(new WebSearchTool(List.of(tavily, zhiPu), 5000));
         // 渐进披露：技能目录/加载/细则读取（无技能时不注册，避免幽灵工具）
@@ -539,6 +539,23 @@ public class HarnessConfig {
         return new TitleService(sessions, List.of(llm, truncate));
     }
 
+    // ---------- 可观测性（Step/Span 追踪） ----------
+
+    /**
+     * Span 落库出口：MySQL 模式写 chat_turn_span（Turn 收尾整树批量插入）；
+     * 非 MySQL（内存/演示）模式 NOOP——追踪为旁路能力，不阻塞任何主链路。
+     */
+    @Bean
+    public com.hiox.agent.trace.SpanSink spanSink(
+            ObjectProvider<MySqlDatabase> db,
+            com.hiox.storage.mysql.mapper.TurnSpanMapper turnSpanMapper) {
+        if (db.getIfAvailable() != null) {
+            log.info("[trace] Step/Span 追踪落库：MySQL chat_turn_span");
+            return new com.hiox.storage.mysql.MySqlSpanSink(turnSpanMapper);
+        }
+        return com.hiox.agent.trace.SpanSink.NOOP;
+    }
+
     // ---------- 引擎（含混合检索注册） ----------
 
     @Bean
@@ -549,6 +566,7 @@ public class HarnessConfig {
                                  MilvusKbChunkStore milvusKbChunkStore,
                                  ObjectProvider<MySqlDatabase> mysql,
                                  com.hiox.agent.skill.SkillRegistry skills,
+                                 com.hiox.agent.trace.SpanSink spanSink,
                                  com.hiox.server.model.EmbeddingManager embeddingManager,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
@@ -593,6 +611,6 @@ public class HarnessConfig {
         var policies = new TurnEngine.Policies(maxRounds,
                 Duration.ofSeconds(wallClockSec), Duration.ofSeconds(firstTokSec), inputBudget);
         return new TurnEngine(sessions, channel, modelChain, tools,
-                new SandboxedToolExecutor(tools), pipeline, registry, policies, skills);
+                new SandboxedToolExecutor(tools), pipeline, registry, policies, skills, spanSink);
     }
 }

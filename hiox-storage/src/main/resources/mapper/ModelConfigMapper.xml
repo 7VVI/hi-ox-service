@@ -4,6 +4,7 @@
 
     <sql id="allColumns">
         id, config_type AS configType, name, base_url AS baseUrl, api_key AS apiKey,
+        api_format AS apiFormat,
         priority, multimodal, context_window AS contextWindow,
         max_output_tokens AS maxOutputTokens,
         role, cost_tier AS costTier, thinking_config AS thinkingConfig,
@@ -25,17 +26,17 @@
     </select>
 
     <insert id="insert">
-        INSERT INTO sys_model_config(id, config_type, name, base_url, api_key,
+        INSERT INTO sys_model_config(id, config_type, name, base_url, api_key, api_format,
                                      priority, multimodal, context_window, max_output_tokens,
                                      role, cost_tier, thinking_config, thinking_budget, dims, enabled)
-        VALUES (#{id}, #{configType}, #{name}, #{baseUrl}, #{apiKey},
+        VALUES (#{id}, #{configType}, #{name}, #{baseUrl}, #{apiKey}, #{apiFormat},
                 #{priority}, #{multimodal}, #{contextWindow}, #{maxOutputTokens},
                 #{role}, #{costTier}, #{thinkingConfig}, #{thinkingBudget}, #{dims}, #{enabled})
     </insert>
 
     <update id="update">
         UPDATE sys_model_config
-        SET name = #{name}, base_url = #{baseUrl}, api_key = #{apiKey},
+        SET name = #{name}, base_url = #{baseUrl}, api_key = #{apiKey}, api_format = #{apiFormat},
             priority = #{priority}, multimodal = #{multimodal},
             context_window = #{contextWindow}, max_output_tokens = #{maxOutputTokens},
             role = #{role}, cost_tier = #{costTier},

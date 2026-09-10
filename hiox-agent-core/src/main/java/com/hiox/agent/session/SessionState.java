@@ -99,7 +99,7 @@ public final class SessionState {
      *                         位置。展示路径勿使用。
      */
     public void addTurn(String userText, String assistantText, long turnSeq,
-                        java.util.List<com.hiox.model.chat.ChatMessage> injectedMessages) {
+                        java.util.List<com.hiox.model.chat.AgentMessage> injectedMessages) {
         history.addLast(new TurnSnapshot(preview(userText), digest(assistantText), turnSeq,
                 injectedMessages));
         while (history.size() > MAX_HISTORY) {

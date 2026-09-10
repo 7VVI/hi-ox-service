@@ -2,7 +2,7 @@ package com.hiox.tools.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -14,7 +14,12 @@ import com.hiox.common.spi.Capability;
  * 此处的 execute 仅作为"引擎未识别时的安全兜底"，正常运行时不会被调用。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class AskClarifyTool implements Tool {
+public final class AskClarifyTool implements AgentTool {
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.of(1000);
+    }
 
     @Override
     public ToolSpec spec() {
@@ -39,7 +44,7 @@ public final class AskClarifyTool implements Tool {
         return new ToolSpec("ask_clarify",
                 "当用户问题含糊、无法定位具体产品或故障环节时，向用户发出选择题式澄清；"
                         + "选项渲染为编号列表并自带自由输入行，最多追问两轮。",
-                schema, ToolSpec.Policy.of(1000));
+                schema);
     }
 
     @Override

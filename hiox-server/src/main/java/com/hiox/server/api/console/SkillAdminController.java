@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
@@ -52,6 +53,16 @@ public class SkillAdminController {
     public Result<Void> save(@RequestBody SkillSaveReqVO req) {
         skillService.save(req);
         return ResponseHelper.ok();
+    }
+
+    /** 启停切换：禁用后新会话技能目录立即过滤；老会话已快照目录不变，触发时引擎层跳过加载。 */
+    @PostMapping("/{name}/enabled")
+    public Result<Map<String, Object>> setEnabled(@PathVariable String name,
+                                                   @RequestParam(defaultValue = "true") boolean enabled) {
+        if (!skillService.setEnabled(name, enabled)) {
+            throw new com.hiox.server.api.common.ConsoleException("技能不存在：" + name, 404);
+        }
+        return ResponseHelper.ok(Map.of("name", name, "enabled", enabled));
     }
 
     /** ZIP 压缩包上传创建（包内需含 SKILL.md，技能名取 frontmatter name）。 */

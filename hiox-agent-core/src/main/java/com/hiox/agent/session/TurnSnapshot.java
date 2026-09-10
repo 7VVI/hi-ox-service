@@ -1,6 +1,6 @@
 package com.hiox.agent.session;
 
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 
 import java.util.List;
 
@@ -13,7 +13,7 @@ import java.util.List;
  *                         展示路径一律使用 {@code userPreview}，不含这些注入内容。
  */
 public record TurnSnapshot(String userPreview, String assistantDigest, long turnSeq,
-                           List<ChatMessage> injectedMessages) {
+                           List<AgentMessage> injectedMessages) {
 
     public TurnSnapshot(String userPreview, String assistantDigest, long turnSeq) {
         this(userPreview, assistantDigest, turnSeq, List.of());

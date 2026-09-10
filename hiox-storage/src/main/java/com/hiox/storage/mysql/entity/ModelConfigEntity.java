@@ -22,6 +22,9 @@ public class ModelConfigEntity {
     private String baseUrl;
     @TableField("api_key")
     private String apiKey;
+    /** API 协议格式（OPENAI_CHAT_COMPLETIONS / ANTHROPIC_MESSAGES / OPENAI_RESPONSES）。 */
+    @TableField("api_format")
+    private String apiFormat;
     private Integer priority;
     private Boolean multimodal;
     @TableField("context_window")
@@ -53,6 +56,8 @@ public class ModelConfigEntity {
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
     public String getApiKey() { return apiKey; }
     public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+    public String getApiFormat() { return apiFormat; }
+    public void setApiFormat(String apiFormat) { this.apiFormat = apiFormat; }
     public Integer getPriority() { return priority; }
     public void setPriority(Integer priority) { this.priority = priority; }
     public Boolean getMultimodal() { return multimodal; }

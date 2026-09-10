@@ -18,6 +18,9 @@ import java.util.Optional;
  */
 public final class MySqlRolloutStore implements RolloutStore {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(MySqlRolloutStore.class);
+
     private final RolloutEventMapper rollout;
 
     public MySqlRolloutStore(RolloutEventMapper rollout) {
@@ -32,7 +35,13 @@ public final class MySqlRolloutStore implements RolloutStore {
         row.setTs(Instant.now());
         row.setEventType(eventTypeOf(event.payload()));
         row.setPayload(Json.toJson(event.payload()));
-        rollout.append(row);
+        int n = rollout.append(row);
+        if (n == 0) {
+            // 主键 (conversation_id, seq) 冲突：seq 分配与持久化不一致（如重启后未播种序号），
+            // 事件被 IGNORE 丢弃——降级为可见告警，便于定位回放缺失类问题
+            log.warn("[rollout] 会话 {} seq={} 主键冲突未落库（检查事件序号播种）: {}",
+                    sessionId, event.seq(), row.getEventType());
+        }
     }
 
     @Override

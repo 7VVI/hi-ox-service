@@ -29,4 +29,7 @@ public interface SkillAdminService {
 
     /** 删除技能目录（递归）；不存在抛 404 语义异常。 */
     void delete(String name);
+
+    /** 启停切换（禁用后：新会话技能目录过滤；老会话触发时引擎层跳过加载）。 */
+    boolean setEnabled(String name, boolean enabled);
 }

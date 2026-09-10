@@ -2,7 +2,7 @@ package com.hiox.agent.loop;
 
 import com.hiox.agent.pipeline.PreprocessContext;
 import com.hiox.agent.session.SessionState;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ModelDescriptor;
 import com.hiox.model.chat.Usage;
 
@@ -29,7 +29,13 @@ final class TurnContext {
     Usage lastUsage;
     boolean finishedByText;
     /** 本轮发给模型的注入消息（稳定前缀构建与 skill 加载时捕获），随轮持久化用于重放。 */
-    List<ChatMessage> injectedContents = new ArrayList<>();
+    List<AgentMessage> injectedContents = new ArrayList<>();
+    /** Step/Span 追踪：本回合一棵 Span 树（root=turn），收尾时经 SpanSink 落库。 */
+    final com.hiox.agent.trace.TurnTracer tracer = new com.hiox.agent.trace.TurnTracer();
+    /** 当前模型轮 span id（工具 span 挂到它下面；回合主线程单线程推进，无需同步）。 */
+    volatile String currentStepSpanId;
+    /** 本次落历史的轮次序号（= 历史表 turn_seq，Span 落库按此对齐）；未落历史为 -1。 */
+    volatile long spanTurnSeq = -1;
 
     TurnContext(SessionState state, UserInput input, ModelDescriptor defaultModel) {
         this.state = state;

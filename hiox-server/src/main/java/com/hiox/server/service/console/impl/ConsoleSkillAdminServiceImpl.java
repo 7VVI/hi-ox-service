@@ -18,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -33,15 +35,28 @@ public class ConsoleSkillAdminServiceImpl implements SkillAdminService {
     private static final Logger log = LoggerFactory.getLogger(ConsoleSkillAdminServiceImpl.class);
 
     private final SkillRegistry registry;
+    private final SkillMetadataService metadata;
 
-    public ConsoleSkillAdminServiceImpl(SkillRegistry registry) {
+    public ConsoleSkillAdminServiceImpl(SkillRegistry registry, SkillMetadataService metadata) {
         this.registry = registry;
+        this.metadata = metadata;
     }
 
     @Override
     public List<SkillRowVO> list() {
-        return registry.all().stream().map(s -> new SkillRowVO(
-                s.name(), s.description(), fileCount(s), dirName(s))).toList();
+        Map<String, com.hiox.storage.mysql.entity.SkillEntity> metaByName = new LinkedHashMap<>();
+        metadata.all().forEach(e -> metaByName.put(e.getName(), e));
+        return registry.all().stream().map(s -> {
+            var meta = metaByName.get(s.name());
+            long files = meta != null && meta.getFileCount() != null ? meta.getFileCount() : fileCount(s);
+            boolean enabled = meta == null || meta.getEnabled() == null || meta.getEnabled();
+            return new SkillRowVO(s.name(), s.description(), files, dirName(s), enabled);
+        }).toList();
+    }
+
+    @Override
+    public boolean setEnabled(String name, boolean enabled) {
+        return metadata.setEnabled(name, enabled);
     }
 
     @Override
@@ -73,7 +88,7 @@ public class ConsoleSkillAdminServiceImpl implements SkillAdminService {
         } catch (IOException e) {
             throw new ConsoleException("扫描技能目录失败：" + e.getMessage(), 500);
         }
-        return new SkillDetailVO(s.name(), s.description(), raw, files);
+        return new SkillDetailVO(s.name(), s.description(), raw, files, registry.isEnabled(s.name()));
     }
 
     @Override
@@ -99,6 +114,7 @@ public class ConsoleSkillAdminServiceImpl implements SkillAdminService {
                     + "\n---\n\n" + body.strip() + "\n";
             Files.writeString(dir.resolve("SKILL.md"), md, StandardCharsets.UTF_8);
             registry.reload();
+            metadata.syncFromRegistry(); // 磁盘新增/改动 → 元信息同步（enabled 保留管理态）
             log.info("[skills-admin] saved '{}' at {}", name, dir);
         } catch (IOException e) {
             throw new ConsoleException("写入 SKILL.md 失败：" + e.getMessage(), 500);
@@ -172,6 +188,7 @@ public class ConsoleSkillAdminServiceImpl implements SkillAdminService {
                 deleteRecursively(target);
                 throw new ConsoleException("SKILL 解析失败：frontmatter 或正文格式不正确", 400);
             }
+            metadata.syncFromRegistry();
             log.info("[skills-admin] uploaded '{}' ({})", name, filename);
             return name;
         } catch (ConsoleException e) {
@@ -191,6 +208,7 @@ public class ConsoleSkillAdminServiceImpl implements SkillAdminService {
         }
         deleteRecursively(s.baseDir());
         registry.reload();
+        metadata.syncFromRegistry(); // 技能目录移除 → 元信息随之清理
         log.info("[skills-admin] deleted '{}' at {}", name, s.baseDir());
     }
 

@@ -57,6 +57,15 @@ public final class MySqlSessionRepository implements SessionRepository {
         return s;
     }
 
+    /**
+     * 轻量标题更新：只写 title 单字段，不重写历史快照。
+     * 标题线程与回合线程并发时不再产生 (conversation_id, turn_seq) 唯一键竞争。
+     */
+    @Override
+    public void updateTitle(SessionState state) {
+        conversations.updateTitle(state.id(), state.title());
+    }
+
     @Override
     public Optional<SessionState> find(String sessionId) {
         ConversationEntity e = conversations.selectById(sessionId);
@@ -173,14 +182,14 @@ public final class MySqlSessionRepository implements SessionRepository {
         }
     }
 
-    /** injected_messages JSON 文本 → List&lt;ChatMessage&gt;；空/损坏返回空列表。 */
-    private static List<com.hiox.model.chat.ChatMessage> readInjected(String raw) {
+    /** injected_messages JSON 文本 → List&lt;AgentMessage&gt;；空/损坏返回空列表。 */
+    private static List<com.hiox.model.chat.AgentMessage> readInjected(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
         try {
             var type = Json.MAPPER.getTypeFactory()
-                    .constructCollectionType(List.class, com.hiox.model.chat.ChatMessage.class);
+                    .constructCollectionType(List.class, com.hiox.model.chat.AgentMessage.class);
             return Json.MAPPER.readValue(raw, type);
         } catch (Exception e) {
             return List.of();

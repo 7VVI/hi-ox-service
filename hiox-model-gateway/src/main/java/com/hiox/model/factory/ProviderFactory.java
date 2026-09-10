@@ -3,7 +3,9 @@ package com.hiox.model.factory;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ModelDescriptor;
 import com.hiox.model.failover.FailoverChain;
+import com.hiox.model.provider.AnthropicMessagesChatClient;
 import com.hiox.model.provider.OpenAiCompatChatClient;
+import com.hiox.model.provider.OpenAiResponsesChatClient;
 
 import java.time.Duration;
 import java.util.Comparator;
@@ -45,10 +47,21 @@ public final class ProviderFactory {
         ModelDescriptor descriptor = new ModelDescriptor(
                 spec.name(), spec.contextWindow(), spec.multimodal(), true,
                 parseTier(spec.costTier()), parseRole(spec.role()));
-        // P1：兜底模型也必须实测具备 function calling 能力，上线前跑 hiox-eval 的工具冒烟用例
-        return new OpenAiCompatChatClient(descriptor, spec.baseUrl(), spec.apiKey(),
-                Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()),
-                spec.thinking(), spec.thinkingBudget(), spec.maxOutputTokens());
+        // 按模型配置的 API 协议格式选择客户端实现（同一条兜底链可混搭不同协议的模型）
+        return switch (spec.apiFormat() == null ? "OPENAI_CHAT_COMPLETIONS" : spec.apiFormat()) {
+            case "ANTHROPIC", "ANTHROPIC_MESSAGES" -> new AnthropicMessagesChatClient(descriptor,
+                    spec.baseUrl(), spec.apiKey(),
+                    Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()),
+                    spec.thinking(), spec.thinkingBudget(), spec.maxOutputTokens());
+            case "OPENAI_RESPONSES", "RESPONSES" -> new OpenAiResponsesChatClient(descriptor,
+                    spec.baseUrl(), spec.apiKey(),
+                    Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()),
+                    spec.thinking(), spec.thinkingBudget(), spec.maxOutputTokens());
+            default -> new OpenAiCompatChatClient(descriptor,
+                    spec.baseUrl(), spec.apiKey(),
+                    Duration.ofMillis(spec.firstTokenTimeoutMs()), Duration.ofMillis(spec.idleTimeoutMs()),
+                    spec.thinking(), spec.thinkingBudget(), spec.maxOutputTokens());
+        };
     }
 
     private static ModelDescriptor.CostTier parseTier(String s) {

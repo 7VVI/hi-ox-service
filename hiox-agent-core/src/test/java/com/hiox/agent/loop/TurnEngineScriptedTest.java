@@ -15,6 +15,7 @@ import com.hiox.agent.rollout.FileRolloutStore;
 import com.hiox.agent.session.SessionRepository;
 import com.hiox.agent.session.SessionState;
 import com.hiox.agent.session.SlotMemory;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.JsonSchemaBuilder;
 import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.Tool;
@@ -111,7 +112,12 @@ class TurnEngineScriptedTest {
 
     // ---------------- 测试工具与占位符解析器 ----------------
 
-    static class FakeProductTool implements Tool {
+    static class FakeProductTool implements AgentTool {
+
+        @Override
+        public ToolSpec.Policy policy() {
+            return ToolSpec.Policy.parallel(2000, 8, 2000);
+        }
 
         @Override
         public ToolSpec spec() {
@@ -120,7 +126,7 @@ class TurnEngineScriptedTest {
             JsonSchemaBuilder.required(schema, "sku");
             // 只读目录查询：标记 parallelSafe，供同轮多工具并行编排
             return new ToolSpec("product_catalog", "查询测绘设备目录",
-                    schema, ToolSpec.Policy.parallel(2000, 8, 2000));
+                    schema);
         }
 
         @Override

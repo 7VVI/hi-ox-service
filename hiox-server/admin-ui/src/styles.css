@@ -48,6 +48,12 @@ body {
 .btn-danger:hover { background: #ff7875; }
 .btn-danger-mini { height: 26px; padding: 0 10px; background: #fff; border: 1px solid #ffccc7; border-radius: 5px; font-size: 12px; color: #ff4d4f; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; transition: .2s; white-space: nowrap; }
 .btn-danger-mini:hover { background: #ff4d4f; color: #fff; }
+
+/* 表格行内图标操作按钮（模型管理：测试连接/编辑/删除） */
+.icon-act { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #e5e9f2; background: #fff; color: #64748b; cursor: pointer; transition: .15s; }
+.icon-act:hover { color: #1677ff; border-color: #bae0ff; background: #f0f7ff; }
+.icon-act:disabled { opacity: .6; cursor: default; }
+.icon-act--danger:hover { color: #ff4d4f; border-color: #ffccc7; background: #fff1f0; }
 .toolbar-icon-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #f0f0f0; border-radius: 6px; background: #fff; color: #595959; cursor: pointer; transition: .15s; }
 .toolbar-icon-btn:hover { border-color: #1677ff; color: #1677ff; }
 .toolbar-icon-btn:disabled { opacity: .35; cursor: not-allowed; }
@@ -62,6 +68,12 @@ body {
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
 table th { text-align: left; padding: 11px 16px; background: #f8fafc; border-bottom: 1px solid #f0f0f0; font-size: 12.5px; font-weight: 600; color: #595959; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
 table td { padding: 11px 16px; border-bottom: 1px solid #f5f5f5; font-size: 13px; color: #262626; vertical-align: middle; }
+/* 紧凑表格（模型管理：列多，收紧内边距保证操作列完整可见） */
+.tbl-dense th, .tbl-dense td { padding-left: 10px; padding-right: 10px; }
+
+/* 搜索栏下拉筛选（与 SearchBox 同高 32px） */
+.filter-select { height: 32px; font-size: 12.5px; color: #475569; min-width: 112px; cursor: pointer; }
+
 /* 列内容居中的表格（对话审计 / 问答管理） */
 .tbl-center th, .tbl-center td { text-align: center; }
 .tbl-center td > .flex { justify-content: center; }
@@ -123,6 +135,19 @@ select.text-input { padding-right: 8px; }
 .conv-tab:hover { color: #1677ff; }
 .conv-tab.active { color: #1677ff; font-weight: 600; }
 .conv-tab.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: #1677ff; border-radius: 2px; }
+
+/* ===== Step/Span 追踪（对话审计·追踪 Tab） ===== */
+.trace-turn { border: 1px solid #eef2f7; border-radius: 10px; overflow: hidden; }
+.trace-turn-head { padding: 7px 12px; background: #f8fafc; font-size: 12px; font-weight: 600; color: #475569; }
+.span-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid #f5f7fa; font-size: 12px; }
+.span-row:hover { background: #fafbff; }
+.span-kind { flex-shrink: 0; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+.span-kind--turn { background: #eef2ff; color: #4f46e5; }
+.span-kind--llm { background: #eff6ff; color: #2563eb; }
+.span-kind--tool { background: #ecfdf5; color: #059669; }
+.span-kind--step { background: #f8fafc; color: #64748b; }
+.span-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #334155; flex-shrink: 0; }
+.span-dur { flex-shrink: 0; font-variant-numeric: tabular-nums; color: #64748b; }
 .msg-card { border: 1px solid #f0f0f0; border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: #fafafa; }
 .msg-role-tag { display: inline-flex; align-items: center; padding: 1px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; border: 1px solid; }
 .msg-role-tag.user { background: #e6f7ff; color: #1677ff; border-color: #91caff; }
@@ -136,6 +161,8 @@ select.text-input { padding-right: 8px; }
 .turn-bubble .who { font-weight: 600; font-size: 12px; }
 .ev-row { display: flex; gap: 12px; padding: 8px 0; border-bottom: 1px dashed #f0f0f0; }
 .ev-seq { font-family: monospace; font-size: 12px; color: #8c8c8c; width: 44px; flex-shrink: 0; }
+.ev-time { font-size: 11px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+.ev-summary { font-size: 12px; color: #334155; margin-top: 2px; word-break: break-word; }
 .ev-type { font-size: 12.5px; font-weight: 600; color: #1677ff; }
 .ev-json { font-size: 11.5px; color: #8c8c8c; font-family: monospace; word-break: break-all; white-space: pre-wrap; margin-top: 2px; }
 

@@ -11,13 +11,13 @@ import java.util.Map;
  *                         非 null 时完全替代之（如标题生成传 {thinking:{type:disabled}} 关闭思考）
  */
 public record ChatRequest(
-        List<ChatMessage> messages,
+        List<AgentMessage> messages,
         List<ToolDeclaration> tools,
         Double temperature,
         Integer maxTokens,
         Map<String, Object> thinkingOverride) {
 
-    public ChatRequest(List<ChatMessage> messages, List<ToolDeclaration> tools,
+    public ChatRequest(List<AgentMessage> messages, List<ToolDeclaration> tools,
                        Double temperature, Integer maxTokens) {
         this(messages, tools, temperature, maxTokens, null);
     }
@@ -27,7 +27,7 @@ public record ChatRequest(
         tools = tools == null ? List.of() : List.copyOf(tools);
     }
 
-    public static ChatRequest of(List<ChatMessage> messages, List<ToolDeclaration> tools) {
+    public static ChatRequest of(List<AgentMessage> messages, List<ToolDeclaration> tools) {
         return new ChatRequest(messages, tools, 0.3d, 2048);
     }
 

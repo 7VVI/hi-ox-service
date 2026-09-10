@@ -15,6 +15,15 @@ public interface SessionRepository {
 
     void save(SessionState state);
 
+    /**
+     * 仅更新会话标题（异步标题线程使用）：默认退化为全量 save（内存/文件实现）；
+     * 行式存储实现（MySQL）覆写为单字段更新，避免与回合线程的 save 并发重写
+     * 历史快照造成唯一键竞争。
+     */
+    default void updateTitle(SessionState state) {
+        save(state);
+    }
+
     /** 同一会话回合互斥（快速失败语义）；返回 true 表示获取成功。 */
     boolean tryLockTurn(String sessionId);
 

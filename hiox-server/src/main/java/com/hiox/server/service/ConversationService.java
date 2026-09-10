@@ -75,6 +75,9 @@ public class ConversationService {
                 .orElseThrow(() -> HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND,
                         "%s", conversationId));
 
+        // 重启后首次触达该会话：事件序号从持久化最大 seq 续起，避免新事件主键冲突被丢弃
+        channel.ensureSeq(conversationId, () -> rollouts.tailSeq(conversationId));
+
         activeStats.record(conversationId); // 异步 SADD，不阻塞聊天链路
 
         executor.submit(() -> {
@@ -154,6 +157,7 @@ public class ConversationService {
             case AgentEvent.AttachmentPushed ignored -> "attachment.pushed";
             case AgentEvent.CitationListed ignored -> "citation.listed";
             case AgentEvent.ClarifyRequested ignored -> "clarify.requested";
+            case AgentEvent.ClarifyAnswered ignored -> "clarify.answered";
             case AgentEvent.UsageReported ignored -> "usage.reported";
             case AgentEvent.TurnDegraded ignored -> "turn.degraded";
             case AgentEvent.TurnCompleted ignored -> "turn.completed";

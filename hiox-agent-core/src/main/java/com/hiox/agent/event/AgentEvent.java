@@ -20,6 +20,7 @@ import java.util.List;
         @JsonSubTypes.Type(value = AgentEvent.AttachmentPushed.class, name = "attachment.pushed"),
         @JsonSubTypes.Type(value = AgentEvent.CitationListed.class, name = "citation.listed"),
         @JsonSubTypes.Type(value = AgentEvent.ClarifyRequested.class, name = "clarify.requested"),
+        @JsonSubTypes.Type(value = AgentEvent.ClarifyAnswered.class, name = "clarify.answered"),
         @JsonSubTypes.Type(value = AgentEvent.UsageReported.class, name = "usage.reported"),
         @JsonSubTypes.Type(value = AgentEvent.TurnDegraded.class, name = "turn.degraded"),
         @JsonSubTypes.Type(value = AgentEvent.TurnCompleted.class, name = "turn.completed"),
@@ -31,6 +32,7 @@ public sealed interface AgentEvent permits
         AgentEvent.AttachmentPushed,
         AgentEvent.CitationListed,
         AgentEvent.ClarifyRequested,
+        AgentEvent.ClarifyAnswered,
         AgentEvent.UsageReported,
         AgentEvent.TurnDegraded,
         AgentEvent.TurnCompleted {
@@ -56,6 +58,18 @@ public sealed interface AgentEvent permits
 
     /** 结构化澄清卡片：引擎挂起等待用户点选/自由输入后续轮。 */
     record ClarifyRequested(String question, List<ClarifyOption> options) implements AgentEvent {
+    }
+
+    /**
+     * 澄清应答（用户点选或自由输入）：由下一轮准备阶段记录，回放可还原"问了什么 → 用户选了什么"。
+     *
+     * @param question    本轮澄清的问题（与 ClarifyRequested 对应）
+     * @param optionId    点选选项 id（自由输入时为 null）
+     * @param optionLabel 点选选项文案（自由输入时为 null）
+     * @param text        用户补充的原文（无补充为 null）
+     */
+    record ClarifyAnswered(String question, String optionId, String optionLabel,
+                           String text) implements AgentEvent {
     }
 
     record UsageReported(String model, int promptTokens, int completionTokens) implements AgentEvent {

@@ -2,7 +2,7 @@ package com.hiox.agent.loop;
 
 import com.hiox.agent.skill.SkillRegistry;
 import com.hiox.common.Json;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,9 +32,15 @@ final class SkillLoadHandler {
         }
         String content = skills.contentMessage(name);
         if (content == null) {
+            // 已停用（老会话目录快照仍含其名，模型可能触发）：跳过加载并如实说明，回合继续
+            if (skills.find(name) != null) {
+                log.info("[skill] '{}' 已被后台停用，跳过加载", name);
+                return "[skill] 技能 '" + name + "' 当前已停用，已跳过加载。"
+                        + "请直接按你已有的知识继续处理当前问题，不要因此中断回答。";
+            }
             return "[skill] 没有名为 '" + name + "' 的技能。请核对可用技能目录中的名称后再试。";
         }
-        var contentMsg = ChatMessage.user(content);
+        var contentMsg = AgentMessage.user(content);
         t.convo.append(contentMsg);
         t.injectedContents.add(contentMsg);
         log.info("[skill] '{}' loaded into context", name);

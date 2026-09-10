@@ -16,11 +16,11 @@ public final class ToolRegistry {
     private static final Logger log = LoggerFactory.getLogger(ToolRegistry.class);
 
     /** 即时工具：随每次请求的 tools 数组下发，模型可直接调用。 */
-    private final Map<String, Tool> tools = new LinkedHashMap<>();
+    private final Map<String, AgentTool> tools = new LinkedHashMap<>();
     /** 延迟工具：不进请求的 tools 数组，只在系统提示词目录中列出（按需 reveal 后才可调用）。 */
-    private final Map<String, Tool> deferredTools = new LinkedHashMap<>();
+    private final Map<String, AgentTool> deferredTools = new LinkedHashMap<>();
 
-    public synchronized void register(Tool tool) {
+    public synchronized void register(AgentTool tool) {
         var spec = tool.spec();
         var prev = tools.put(spec.name(), tool);
         if (prev != null) {
@@ -32,7 +32,7 @@ public final class ToolRegistry {
     }
 
     /** 注册延迟工具：只进系统提示词的延迟目录，不随请求下发。 */
-    public synchronized void registerDeferred(Tool tool) {
+    public synchronized void registerDeferred(AgentTool tool) {
         var spec = tool.spec();
         if (tools.containsKey(spec.name())) {
             throw new IllegalArgumentException("工具 '" + spec.name() + "' 已注册为即时工具");
@@ -45,14 +45,14 @@ public final class ToolRegistry {
         }
     }
 
-    public Optional<Tool> find(String name) {
+    public Optional<AgentTool> find(String name) {
         return Optional.ofNullable(tools.get(name));
     }
 
     /** 该工具是否为只读并行安全（同轮多个此类调用可并发执行）；未知工具视为否。 */
     public synchronized boolean isParallelSafe(String name) {
-        Tool t = tools.get(name);
-        return t != null && t.spec().policy().parallelSafe();
+        AgentTool t = tools.get(name);
+        return t != null && t.policy().parallelSafe();
     }
 
     public boolean isEmpty() {
@@ -69,7 +69,7 @@ public final class ToolRegistry {
         return declarationsOf(deferredTools.values());
     }
 
-    private static List<ToolDeclaration> declarationsOf(Iterable<Tool> list) {
+    private static List<ToolDeclaration> declarationsOf(Iterable<AgentTool> list) {
         List<ToolDeclaration> out = new ArrayList<>();
         for (Tool t : list) {
             var s = t.spec();

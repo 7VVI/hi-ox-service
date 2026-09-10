@@ -3,6 +3,7 @@ package com.hiox.server.service.console;
 import com.hiox.storage.mysql.vo.ModelConfigSaveReqVO;
 import com.hiox.storage.mysql.vo.ModelConfigVO;
 import com.hiox.storage.mysql.vo.ModelReloadVO;
+import com.hiox.storage.mysql.vo.ModelTestVO;
 
 import java.util.List;
 
@@ -31,4 +32,10 @@ public interface ModelConfigService {
 
     /** 启停切换并热重载。 */
     ModelReloadVO setEnabled(String id, boolean enabled);
+
+    /**
+     * 连通性测试：按该条配置真实发起一次最小请求（对话模型=极短生成；向量模型=短文本向量化），
+     * 返回耗时与失败原因。测试不依赖启用状态，也不影响在线链路。
+     */
+    ModelTestVO test(String id);
 }

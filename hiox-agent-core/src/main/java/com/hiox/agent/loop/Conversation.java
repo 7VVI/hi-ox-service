@@ -1,6 +1,6 @@
 package com.hiox.agent.loop;
 
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,22 +16,22 @@ import java.util.List;
  */
 final class Conversation {
 
-    private final List<ChatMessage> messages;
+    private final List<AgentMessage> messages;
 
-    Conversation(List<ChatMessage> stablePrefix) {
+    Conversation(List<AgentMessage> stablePrefix) {
         this.messages = new ArrayList<>(stablePrefix);
     }
 
-    void append(ChatMessage message) {
+    void append(AgentMessage message) {
         messages.add(message);
     }
 
-    void appendAll(List<ChatMessage> more) {
+    void appendAll(List<AgentMessage> more) {
         messages.addAll(more);
     }
 
     /** 每次请求发出的只读快照。 */
-    List<ChatMessage> snapshot() {
+    List<AgentMessage> snapshot() {
         return List.copyOf(messages);
     }
 }

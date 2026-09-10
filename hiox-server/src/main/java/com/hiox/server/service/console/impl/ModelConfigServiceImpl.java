@@ -121,6 +121,100 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         };
     }
 
+    // ------------------------------------------------------------- 连通性测试
+
+    /**
+     * 真实连通性测试：按该条配置临时构建客户端（不影响在线链），发起一次最小请求。
+     * 对话模型=一轮极短生成（关闭思考、限 16 token）；向量模型=短文本向量化并校验维度。
+     */
+    @Override
+    public com.hiox.storage.mysql.vo.ModelTestVO test(String id) {
+        ModelConfigEntity cfg = mapper.selectById(id);
+        if (cfg == null) {
+            return new com.hiox.storage.mysql.vo.ModelTestVO(false, 0, "", "配置不存在");
+        }
+        String model = cfg.getName();
+        long t0 = System.currentTimeMillis();
+        try {
+            if (TYPE_EMBED.equals(cfg.getConfigType())) {
+                int dims = testEmbedding(cfg);
+                long ms = System.currentTimeMillis() - t0;
+                return new com.hiox.storage.mysql.vo.ModelTestVO(true, ms, model,
+                        "连接正常（向量维度 " + dims + "）");
+            }
+            testChat(cfg);
+            long ms = System.currentTimeMillis() - t0;
+            return new com.hiox.storage.mysql.vo.ModelTestVO(true, ms, model, "连接正常，模型已响应");
+        } catch (Exception e) {
+            long ms = System.currentTimeMillis() - t0;
+            return new com.hiox.storage.mysql.vo.ModelTestVO(false, ms, model, rootMessage(e));
+        }
+    }
+
+    /** 对话模型：临时客户端跑一轮极短生成，收到首个内容增量即视为连通。 */
+    private void testChat(ModelConfigEntity cfg) throws Exception {
+        if (nz(cfg.getApiKey()).isEmpty()) {
+            throw new IllegalStateException("未配置 API Key");
+        }
+        ChatModelClient client = ProviderFactory.buildClient(toProps(cfg));
+        var req = new com.hiox.model.chat.ChatRequest(
+                List.of(com.hiox.model.chat.AgentMessage.user("ping")),
+                List.of(), 0.0d, 16,
+                // 测试关思考：快且省；该参数形态对 DeepSeek/GLM/通义通用（与标题生成同款）
+                Map.of("thinking", Map.of("type", "disabled")));
+        var latch = new java.util.concurrent.CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var answered = new java.util.concurrent.atomic.AtomicBoolean(false);
+        var handle = client.stream(req, java.time.Duration.ofSeconds(15),
+                new com.hiox.model.chat.ChatStreamHandler() {
+                    @Override
+                    public void onEvent(com.hiox.model.chat.ChatEvent event) {
+                        if (event instanceof com.hiox.model.chat.ChatEvent.ContentDelta
+                                || event instanceof com.hiox.model.chat.ChatEvent.ToolCallReady) {
+                            answered.set(true);
+                            latch.countDown();
+                        }
+                    }
+
+                    @Override
+                    public void onComplete(com.hiox.model.chat.ModelDescriptor used, com.hiox.model.chat.Usage usage) {
+                        latch.countDown();
+                    }
+
+                    @Override
+                    public void onError(Throwable error) {
+                        failure.set(error);
+                        latch.countDown();
+                    }
+                });
+        boolean done = latch.await(20, java.util.concurrent.TimeUnit.SECONDS);
+        handle.close();
+        if (failure.get() != null) {
+            throw failure.get() instanceof Exception ex ? ex
+                    : new IllegalStateException(rootMessage(failure.get()));
+        }
+        if (!done) {
+            throw new IllegalStateException("测试超时（20s 内未收到模型响应）");
+        }
+        if (!answered.get()) {
+            throw new IllegalStateException("模型已连接但未返回内容，请检查该模型是否可用");
+        }
+    }
+
+    /** 向量模型：对短文本做一次向量化，返回实际维度（便于与配置 dims 比对）。 */
+    private int testEmbedding(ModelConfigEntity cfg) {
+        if (nz(cfg.getApiKey()).isEmpty()) {
+            throw new IllegalStateException("未配置 API Key");
+        }
+        var client = new OpenAiCompatEmbeddingClient(nz(cfg.getBaseUrl()),
+                nz(cfg.getApiKey()), nz(cfg.getName()));
+        float[] v = client.embed("ping");
+        if (v == null || v.length == 0) {
+            throw new IllegalStateException("向量服务未返回结果");
+        }
+        return v.length;
+    }
+
     // ------------------------------------------------------------- 热重载
 
     /** 从 DB 启用配置重建兜底链并原子替换；无启用配置回退 fake；失败保持旧链不替换。 */
@@ -190,6 +284,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         p.setName(c.getName());
         p.setBaseUrl(c.getBaseUrl());
         p.setApiKey(c.getApiKey());
+        p.setApiFormat(c.getApiFormat());
         p.setPriority(c.getPriority() == null ? 100 : c.getPriority());
         p.setMultimodal(c.getMultimodal() != null && c.getMultimodal());
         p.setContextWindow(c.getContextWindow() == null ? 32768 : c.getContextWindow());
@@ -241,6 +336,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         }
         row.setName(nz(req.name()));
         row.setBaseUrl(nz(req.baseUrl()));
+        row.setApiFormat(orDefault(req.apiFormat(), "OPENAI_CHAT_COMPLETIONS"));
         row.setPriority(req.priority() == null ? 100 : req.priority());
         row.setMultimodal(req.multimodal() != null && req.multimodal());
         row.setContextWindow(req.contextWindow() == null ? 32768 : req.contextWindow());
@@ -266,7 +362,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     private List<ModelConfigVO> toVos(List<ModelConfigEntity> rows) {
         return rows.stream().map(c -> new ModelConfigVO(
                 c.getId(), c.getConfigType(), c.getName(), c.getBaseUrl(),
-                mask(c.getApiKey()),
+                mask(c.getApiKey()), c.getApiFormat(),
                 c.getPriority() == null ? 100 : c.getPriority(),
                 c.getMultimodal() != null && c.getMultimodal(),
                 c.getContextWindow() == null ? 32768 : c.getContextWindow(),
@@ -289,6 +385,16 @@ public class ModelConfigServiceImpl implements ModelConfigService {
 
     private static String nz(String s) {
         return s == null ? "" : s.trim();
+    }
+
+    /** 取根因信息：测试失败时给用户可读原因（鉴权/端点/超时等）。 */
+    private static String rootMessage(Throwable t) {
+        Throwable cur = t;
+        while (cur.getCause() != null && cur.getCause() != cur) {
+            cur = cur.getCause();
+        }
+        String msg = cur.getMessage();
+        return cur.getClass().getSimpleName() + (msg == null || msg.isBlank() ? "" : "：" + msg);
     }
 
     private static String orDefault(String s, String def) {

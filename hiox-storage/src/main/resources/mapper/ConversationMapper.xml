@@ -13,6 +13,11 @@
         UPDATE chat_conversation SET busy = FALSE WHERE id = #{id}
     </update>
 
+    <!-- 轻量标题更新：不触碰历史快照，避免与回合线程 save 并发重写 -->
+    <update id="updateTitle">
+        UPDATE chat_conversation SET title = #{title}, last_active_at = NOW(6) WHERE id = #{id}
+    </update>
+
     <select id="selectHistoryDesc" resultType="com.hiox.storage.mysql.entity.ConversationHistoryEntity">
         SELECT user_preview AS userPreview,
                assistant_digest AS assistantDigest,

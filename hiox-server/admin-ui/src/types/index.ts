@@ -55,6 +55,7 @@ export interface SkillRow {
   description: string
   fileCount: number
   dirName: string
+  enabled: boolean
 }
 
 /** SKILL 详情（SKILL.md 原文 + 目录文件清单）。 */
@@ -63,6 +64,7 @@ export interface SkillDetail {
   description: string
   body: string
   files: Array<{ name: string; size: number }>
+  enabled: boolean
 }
 
 /** 对话审计行。 */

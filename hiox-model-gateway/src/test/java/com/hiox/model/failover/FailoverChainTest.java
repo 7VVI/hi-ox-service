@@ -6,7 +6,7 @@ import com.hiox.model.chat.ChatEvent;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.FinishReason;
 import com.hiox.model.chat.ModelDescriptor;
 import com.hiox.model.chat.Usage;
@@ -107,7 +107,7 @@ class FailoverChainTest {
     }
 
     private static ChatRequest simpleRequest() {
-        return ChatRequest.of(List.of(ChatMessage.user("测试")), null);
+        return ChatRequest.of(List.of(AgentMessage.user("测试")), null);
     }
 
     @Test

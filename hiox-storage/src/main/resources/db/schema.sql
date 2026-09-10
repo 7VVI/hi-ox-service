@@ -77,6 +77,25 @@ CREATE TABLE IF NOT EXISTS chat_rollout_event (
     REFERENCES chat_conversation(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 回合 Step/Span 追踪（可观测性）：一个 Turn 一棵 Span 树（root kind=TURN，子节点=Step）。
+-- 概念对齐：Turn=用户↔Agent 一次完整交互（边界由用户驱动）；Step=Agent 内部单次动作
+-- （llm.call / tool.execute / preprocess / ask_clarify…）；Span=Step 的可观测投影。
+CREATE TABLE IF NOT EXISTS chat_turn_span (
+  span_id         VARCHAR(64)  NOT NULL,
+  conversation_id VARCHAR(64)  NOT NULL,
+  turn_seq        BIGINT       NOT NULL,               -- 对齐 chat_conversation_history.turn_seq
+  parent_span_id  VARCHAR(64),                         -- 根 span 为空；树关系由父子 id 构成
+  name            VARCHAR(96)  NOT NULL,               -- turn / llm.call / tool.execute…
+  kind            VARCHAR(16)  NOT NULL,               -- TURN / LLM / TOOL / STEP
+  duration_ms     BIGINT       NOT NULL DEFAULT 0,
+  status          VARCHAR(16)  NOT NULL DEFAULT 'OK',  -- OK / ERROR / RUNNING
+  meta            JSON         NOT NULL DEFAULT ('{}'),-- 模型名/token 用量/工具参数摘要/错误…
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (span_id),
+  KEY idx_chat_turn_span_turn (conversation_id, turn_seq),
+  CONSTRAINT fk_chat_turn_span_conversation FOREIGN KEY (conversation_id)
+    REFERENCES chat_conversation(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 -- --------------------------------------------------------------- 知识库域（RAG）
 -- 知识库实体：先建库，文档挂载到库下
 CREATE TABLE IF NOT EXISTS kb_library (
@@ -225,8 +244,10 @@ CREATE TABLE IF NOT EXISTS sys_model_config (
   id              VARCHAR(64) PRIMARY KEY,                -- Leaf 号段：model_config
   config_type     VARCHAR(16) NOT NULL,                   -- CHAT / EMBED
   name            VARCHAR(128) NOT NULL,                  -- 模型名（如 deepseek-chat / bge-m3）
-  base_url        VARCHAR(255) NOT NULL,                  -- OpenAI 兼容协议端点
+  base_url        VARCHAR(255) NOT NULL,                  -- OpenAI 兼容协议端点（Anthropic/Responses 按根地址或 /v1 结尾均可）
   api_key         VARCHAR(255) NOT NULL DEFAULT '',       -- 密钥（内网后台直存；列表接口打码）
+  api_format      VARCHAR(32)  NOT NULL DEFAULT 'OPENAI_CHAT_COMPLETIONS',
+                  -- API 协议格式：OPENAI_CHAT_COMPLETIONS(/chat/completions) / ANTHROPIC_MESSAGES(/v1/messages) / OPENAI_RESPONSES(/responses)
   priority        INT          NOT NULL DEFAULT 100,      -- CHAT：兜底链顺序（小者优先）
   multimodal      BOOLEAN      NOT NULL DEFAULT FALSE,
   context_window  INT          NOT NULL DEFAULT 32768,
@@ -244,3 +265,23 @@ CREATE TABLE IF NOT EXISTS sys_model_config (
 
 INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
   ('model_config', 100000, 50, '模型配置 ID');
+
+-- --------------------------------------------------------------- SKILL 元信息（后台管理 + 启停）
+-- 磁盘 skills-dir 为内容事实源（SKILL.md 正文/细则文件），本表承载**管理元信息**：
+-- 启停状态（禁用后：新会话技能目录过滤；老会话已快照的目录不变，触发加载时 Agent 层跳过）、
+-- 描述/正文快照与审计字段。进程启动与技能增删改后由服务层同步（按 name 幂等 upsert）。
+CREATE TABLE IF NOT EXISTS sys_skill (
+  skill_id    VARCHAR(64)   PRIMARY KEY,                -- Leaf 号段：skill
+  name        VARCHAR(128)  NOT NULL,                   -- 技能名（SKILL.md frontmatter 的 name）
+  description VARCHAR(1024) NOT NULL DEFAULT '',        -- 路由描述（目录可见，同步自 frontmatter）
+  dir_name    VARCHAR(128)  NOT NULL DEFAULT '',        -- 技能目录名（磁盘路径语义，内容事实源定位）
+  prompt      MEDIUMTEXT    NOT NULL,                   -- SKILL.md 正文快照（指令内容，便于审计/预览）
+  file_count  INT           NOT NULL DEFAULT 0,         -- 技能目录文件数（列表展示）
+  enabled     TINYINT       NOT NULL DEFAULT 1,         -- 启停：0=禁用（新会话目录过滤 + 老会话触发跳过）
+  created_at  DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at  DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_sys_skill_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
+  ('skill', 100000, 50, 'SKILL ID');

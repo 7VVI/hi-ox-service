@@ -5,7 +5,7 @@ import com.hiox.agent.dto.Citation;
 import com.hiox.agent.kernel.ExtensionRegistry;
 import com.hiox.agent.retrieve.Retriever;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -20,12 +20,17 @@ import java.util.List;
  * 证据块以 [E#] 编号喂给模型，同时产出 CitationListed 引用数据。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class KnowledgeSearchTool implements Tool {
+public final class KnowledgeSearchTool implements AgentTool {
 
     private final ExtensionRegistry registry;
 
     public KnowledgeSearchTool(ExtensionRegistry registry) {
         this.registry = registry;
+    }
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.parallel(3000, 12, 4000);
     }
 
     @Override
@@ -36,7 +41,7 @@ public final class KnowledgeSearchTool implements Tool {
         return new ToolSpec("knowledge_search",
                 "在海鸥测绘知识库（产品手册/FAQ/售后政策）中检索证据。"
                         + "回答参数、政策类问题前应先调用本工具。",
-                schema, ToolSpec.Policy.parallel(3000, 12, 4000));
+                schema);
     }
 
     @Override

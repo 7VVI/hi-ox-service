@@ -14,6 +14,8 @@ public class OpenAiProviderProps {
     private int priority = 100;
     private boolean multimodal = false;
     private int contextWindow = 32_768;
+    /** API 协议格式：OPENAI_CHAT_COMPLETIONS（默认）/ ANTHROPIC_MESSAGES / OPENAI_RESPONSES。 */
+    private String apiFormat = "OPENAI_CHAT_COMPLETIONS";
     /** 最长输出 tokens（模型级默认上限；null = 不限制，请求级 maxTokens 优先）。 */
     private Integer maxOutputTokens;
     /** NORMAL | FALLBACK —— FALLBACK 即"兜底模型"，排在链尾且必须是支持 function calling 的稳定型号 */
@@ -32,6 +34,8 @@ public class OpenAiProviderProps {
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
     public String getApiKey() { return apiKey; }
     public void setApiKey(String apiKey) { this.apiKey = apiKey; }
+    public String getApiFormat() { return apiFormat; }
+    public void setApiFormat(String v) { this.apiFormat = v == null || v.isBlank() ? "OPENAI_CHAT_COMPLETIONS" : v.trim().toUpperCase(); }
     public Integer getMaxOutputTokens() { return maxOutputTokens; }
     public void setMaxOutputTokens(Integer v) { this.maxOutputTokens = v; }
     public int getPriority() { return priority; }
@@ -62,7 +66,7 @@ public class OpenAiProviderProps {
     public ModelSpec toSpec() {
         return new ModelSpec(name, baseUrl, resolvedApiKey(), priority, multimodal, contextWindow,
                 role, costTier, firstTokenTimeoutMs, idleTimeoutMs, thinking, thinkingBudget,
-                maxOutputTokens);
+                maxOutputTokens, apiFormat);
     }
 
     /** 不可变的最终规格。 */
@@ -70,6 +74,6 @@ public class OpenAiProviderProps {
                             int contextWindow, String role, String costTier,
                             long firstTokenTimeoutMs, long idleTimeoutMs,
                             Map<String, Object> thinking, int thinkingBudget,
-                            Integer maxOutputTokens) {
+                            Integer maxOutputTokens, String apiFormat) {
     }
 }

@@ -13,7 +13,7 @@ import com.hiox.agent.session.SessionState;
 import com.hiox.agent.session.SlotMemory;
 import com.hiox.agent.tool.JsonSchemaBuilder;
 import com.hiox.agent.tool.SandboxedToolExecutor;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolRegistry;
 import com.hiox.agent.tool.ToolResult;
@@ -21,7 +21,7 @@ import com.hiox.agent.tool.ToolSpec;
 import com.hiox.common.spi.Capability;
 import com.hiox.model.chat.ChatCallHandle;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
@@ -199,8 +199,8 @@ class TurnEngineHookTest {
     /** 第二轮请求里 role=tool 的观察文本（模型实际看到的内容）。 */
     private static String toolObservationSeenByModel(RecordingScript script) {
         return script.requests.get(script.requests.size() - 1).messages().stream()
-                .filter(m -> m.role() == ChatMessage.Role.TOOL)
-                .map(ChatMessage::safeText)
+                .filter(m -> m.role() == AgentMessage.Role.TOOL)
+                .map(AgentMessage::safeText)
                 .reduce("", (a, b) -> a + b);
     }
 
@@ -257,16 +257,21 @@ class TurnEngineHookTest {
 
     /** 并行安全的阻塞工具：两个调用必须同时在跑才能通过栅栏，否则视为串行。 */
     @Capability(com.hiox.agent.tool.Tool.class)
-    static final class BarrierPairTool implements Tool {
+    static final class BarrierPairTool implements AgentTool {
 
         private final java.util.concurrent.CountDownLatch bothRunning = new java.util.concurrent.CountDownLatch(2);
         private volatile boolean concurrent = true;
 
         @Override
+        public ToolSpec.Policy policy() {
+            return ToolSpec.Policy.parallel(8000, 8, 2000);
+        }
+
+        @Override
         public ToolSpec spec() {
             var schema = com.hiox.agent.tool.JsonSchemaBuilder.object();
             com.hiox.agent.tool.JsonSchemaBuilder.property(schema, "q", "string", "查询词");
-            return new ToolSpec("slow_query", "慢查询", schema, ToolSpec.Policy.parallel(8000, 8, 2000));
+            return new ToolSpec("slow_query", "慢查询", schema);
         }
 
         @Override
@@ -324,8 +329,8 @@ class TurnEngineHookTest {
 
         // 观察文本与各自参数严格配对（模型第二轮看到的 tool 消息）
         List<String> toolMsgs = script.requests.get(script.requests.size() - 1).messages().stream()
-                .filter(m -> m.role() == ChatMessage.Role.TOOL)
-                .map(ChatMessage::safeText).toList();
+                .filter(m -> m.role() == AgentMessage.Role.TOOL)
+                .map(AgentMessage::safeText).toList();
         assertEquals(List.of("done-A", "done-B"), toolMsgs);
 
         // 脚本收尾文本正常外发

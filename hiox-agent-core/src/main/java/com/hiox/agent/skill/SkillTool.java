@@ -2,7 +2,7 @@ package com.hiox.agent.skill;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.tool.JsonSchemaBuilder;
-import com.hiox.agent.tool.Tool;
+import com.hiox.agent.tool.AgentTool;
 import com.hiox.agent.tool.ToolContext;
 import com.hiox.agent.tool.ToolResult;
 import com.hiox.agent.tool.ToolSpec;
@@ -16,12 +16,17 @@ import com.hiox.common.spi.Capability;
  * （见 TurnEngine）。此 execute() 仅为沙箱兜底路径。</p>
  */
 @Capability(com.hiox.agent.tool.Tool.class)
-public final class SkillTool implements Tool {
+public final class SkillTool implements AgentTool {
 
     private final SkillRegistry skills;
 
     public SkillTool(SkillRegistry skills) {
         this.skills = skills;
+    }
+
+    @Override
+    public ToolSpec.Policy policy() {
+        return ToolSpec.Policy.of(2000);
     }
 
     @Override
@@ -33,7 +38,7 @@ public final class SkillTool implements Tool {
         return new ToolSpec("skill",
                 "加载专业技能的完整操作指引。当目录中某技能的适用条件与当前任务匹配时调用；"
                         + "加载后严格按指引处理任务。简单问候、单点参数查询无需加载任何技能。",
-                schema, ToolSpec.Policy.of(2000));
+                schema);
     }
 
     @Override

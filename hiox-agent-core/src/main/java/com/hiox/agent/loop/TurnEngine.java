@@ -14,11 +14,12 @@ import com.hiox.agent.session.SessionState;
 import com.hiox.agent.skill.SkillRegistry;
 import com.hiox.agent.tool.SandboxedToolExecutor;
 import com.hiox.agent.tool.ToolRegistry;
+import com.hiox.agent.trace.SpanSink;
 import com.hiox.common.ErrorCode;
 import com.hiox.common.HioxException;
 import com.hiox.model.chat.ChatCallHandle;
 import com.hiox.model.chat.ChatEvent;
-import com.hiox.model.chat.ChatMessage;
+import com.hiox.model.chat.AgentMessage;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.chat.ChatRequest;
 import com.hiox.model.chat.ChatStreamHandler;
@@ -29,9 +30,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -81,18 +84,28 @@ public final class TurnEngine {
     private final SkillLoadHandler skillLoader;
     private final ToolRoundExecutor toolExecutor;
     private final TurnOutputFinalizer outputFinalizer;
+    /** Span 落库出口（可观测性）：Turn 收尾时整树写入；演示/测试模式 NOOP。 */
+    private final SpanSink spanSink;
 
     public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
                       ToolRegistry tools, SandboxedToolExecutor sandbox,
                       PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies) {
         this(sessions, events, modelChain, tools, sandbox, pipeline, registry, policies,
-                SkillRegistry.empty());
+                SkillRegistry.empty(), SpanSink.NOOP);
     }
 
     public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
                       ToolRegistry tools, SandboxedToolExecutor sandbox,
                       PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies,
                       SkillRegistry skills) {
+        this(sessions, events, modelChain, tools, sandbox, pipeline, registry, policies,
+                skills, SpanSink.NOOP);
+    }
+
+    public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
+                      ToolRegistry tools, SandboxedToolExecutor sandbox,
+                      PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies,
+                      SkillRegistry skills, SpanSink spanSink) {
         this.sessions = sessions;
         this.events = events;
         this.modelChain = modelChain;
@@ -106,6 +119,7 @@ public final class TurnEngine {
         this.toolExecutor = new ToolRoundExecutor(tools, sandbox, registry,
                 this.skillLoader, this.clarifySupport, events);
         this.outputFinalizer = new TurnOutputFinalizer(registry, events);
+        this.spanSink = spanSink == null ? SpanSink.NOOP : spanSink;
     }
 
     /**
@@ -138,18 +152,50 @@ public final class TurnEngine {
 
     /** 回合骨架：开事件 → 准备（可短路）→ AGENT 循环 → 收尾；任何异常都翻译成降级闭环。 */
     private void runTurn(TurnContext t) {
+        // Turn 根 span：边界由用户驱动——一次用户消息 → 一次最终回复（含追问/取消/降级）
+        t.tracer.startRoot("turn", Map.of("turnId", t.turnId, "userPreview", preview(t.pc == null
+                ? t.input.text() : t.pc.rawText())));
         try {
             emit(t.sid, new AgentEvent.TurnStarted(t.turnId));
             if (!prepareTurn(t)) {
-                return; // 管道失败 / 转人工 / 澄清已在准备阶段闭环
+                finishTrace(t, "COMPLETED"); // 管道失败 / 转人工 / 澄清已在准备阶段闭环
+                return;
             }
             if (runAgentLoop(t)) {
                 settleTurn(t);
+                finishTrace(t, "COMPLETED");
+            } else {
+                finishTrace(t, "COMPLETED");
             }
         } catch (Throwable unexpected) {
             log.error("[turn] session {} unexpected failure", t.sid, unexpected);
             degradeAndComplete(t.state, "INTERNAL_ERROR", ErrorCode.INTERNAL_ERROR.friendlyMessage());
+            t.tracer.closeAllRunning("ERROR");
+            finishTrace(t, "ERROR");
         }
+    }
+
+    /** Span 树收尾：兜底关闭残留 RUNNING，整树落库（失败不影响回合）。 */
+    private void finishTrace(TurnContext t, String rootStatus) {
+        try {
+            t.tracer.closeAllRunning(rootStatus);
+            t.tracer.end(t.tracer.rootId(), rootStatus, Map.of(
+                    "turnId", t.turnId,
+                    "durationMs", (System.nanoTime() - t.startNanos) / 1_000_000L));
+            // 轮次序号与历史表对齐；未落历史的闭环（管道失败）用当前事件序号兜底
+            long turnSeq = t.spanTurnSeq >= 0 ? t.spanTurnSeq : events.currentSeq(t.sid);
+            spanSink.write(t.sid, turnSeq, t.tracer.snapshot());
+        } catch (Exception e) {
+            log.warn("[trace] session {} span 落库失败: {}", t.sid, e.toString());
+        }
+    }
+
+    private static String preview(String text) {
+        if (text == null) {
+            return "";
+        }
+        String one = text.replaceAll("\\s+", " ").trim();
+        return one.length() <= 80 ? one : one.substring(0, 80) + "…";
     }
 
     /**
@@ -158,10 +204,25 @@ public final class TurnEngine {
      * @return false 表示回合已在非 AGENT 分支闭环，无需进入模型循环
      */
     private boolean prepareTurn(TurnContext t) {
-        String effectiveQuery = clarifySupport.resolveAnswer(t.state, t.input);
+        ClarifySupport.Answer answer = clarifySupport.resolve(t.state, t.input);
+        String effectiveQuery = answer.query();
+        // 澄清应答入事件流：回放可还原"问了什么 → 用户选了什么/补充了什么"
+        if (answer.details() != null) {
+            emit(t.sid, answer.details());
+        }
 
         var pc = new PreprocessContext(t.state, effectiveQuery);
-        if (!pipeline.process(pc)) {
+        var preprocess = t.tracer.start(null, "preprocess", "STEP",
+                Map.of("pipeline", "normalize/sensitive/coref/route/prefetch"));
+        boolean ok;
+        try {
+            ok = pipeline.process(pc);
+        } catch (RuntimeException e) {
+            preprocess.end(t.tracer, "ERROR", Map.of("error", String.valueOf(e.getMessage())));
+            throw e;
+        }
+        preprocess.end(t.tracer, ok ? "OK" : "FAILED", null);
+        if (!ok) {
             degradeAndComplete(t.state, "PIPELINE_CRITICAL_FAILED", ErrorCode.INTERNAL_ERROR.friendlyMessage());
             return false;
         }
@@ -169,16 +230,24 @@ public final class TurnEngine {
         t.effectiveQuery = pc.workingText();
 
         if (pc.route() == com.hiox.agent.pipeline.RouterDecision.HUMAN_FASTPATH) {
+            var span = t.tracer.start(null, "route.human_fastpath", "STEP", null);
             cannedHumanHandoff(t, pc.rawText());
+            span.end(t.tracer, "OK", null);
             return false;
         }
         if (pc.isClarifyRequested()) {
+            var span = t.tracer.start(null, "ask_clarify", "STEP",
+                    Map.of("question", preview(pc.clarifyQuestion())));
             returnWithClarify(t, pc.rawText(),
                     new ClarifyPending(pc.clarifyQuestion(), pc.clarifyOptions(), true));
+            span.end(t.tracer, "OK", null);
             return false;
         }
         ensureSkillListing(t);
+        var assemble = t.tracer.start(null, "assembly.stable_prefix", "STEP",
+                Map.of("budgetTokens", policies.inputTokenBudget()));
         t.convo = new Conversation(buildStablePrefix(t));
+        assemble.end(t.tracer, "OK", Map.of("messages", t.convo.snapshot().size()));
         return true;
     }
 
@@ -200,7 +269,7 @@ public final class TurnEngine {
      * 除尾部追加外无任何中间插入。本轮注入消息随轮持久化（rememberTurn），
      * 重放时停留在自己轮次的位置。
      */
-    private List<ChatMessage> buildStablePrefix(TurnContext t) {
+    private List<AgentMessage> buildStablePrefix(TurnContext t) {
         ContextAssembler.Assembled assembled = assembler.assemble(t.state,
                 promptAssembler.assemble(),
                 t.state.skillListing(),
@@ -237,7 +306,7 @@ public final class TurnEngine {
                     toolExecutor.execute(t, run.toolCalls, round, remainingMs);
             t.answer.append(run.textSafe()); // 工具轮解说词进历史/落库，但不外发
             // 协议配对：assistant 的 tool_calls 必须先于 tool 观察消息，只允许向后追加
-            t.convo.append(ChatMessage.assistantWithTools(run.textSafe(), outcome.uses()));
+            t.convo.append(AgentMessage.assistantWithTools(run.textSafe(), outcome.uses()));
             t.convo.appendAll(outcome.observations());
 
             if (outcome.clarify() != null) {
@@ -256,9 +325,35 @@ public final class TurnEngine {
     private RoundRun callModel(TurnContext t, long remainingMs) {
         RoundRun run = new RoundRun();
         ChatRequest req = new ChatRequest(t.convo.snapshot(), tools.declarations(), 0.3d, 2048);
-        ChatCallHandle callHandle = modelChain.stream(req,
-                Duration.ofMillis(Math.min(policies.firstTokenTimeout().toMillis(), remainingMs)), run);
-        run.await(Math.min(remainingMs, policies.wallClock().toMillis()), callHandle::close);
+        var span = t.tracer.start(null, "llm.call", "LLM", Map.of(
+                "model", modelChain.descriptor().name(),
+                "messages", req.messages().size(),
+                "tools", req.tools().size()));
+        t.currentStepSpanId = span.spanId();
+        try {
+            ChatCallHandle callHandle = modelChain.stream(req,
+                    Duration.ofMillis(Math.min(policies.firstTokenTimeout().toMillis(), remainingMs)), run);
+            run.await(Math.min(remainingMs, policies.wallClock().toMillis()), callHandle::close);
+        } finally {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            // Finish 事件在客户端层收敛为 onComplete（不下发引擎），轮次终态由引擎侧事实推导
+            meta.put("finishReason", run.error != null ? "ERROR"
+                    : !run.toolCalls.isEmpty() ? "TOOL_CALLS"
+                    : run.finishReason != null ? run.finishReason.name() : "STOP");
+            meta.put("textChars", run.text.length());
+            meta.put("toolCalls", run.toolCalls.size());
+            if (run.usage != null) {
+                meta.put("promptTokens", run.usage.promptTokens());
+                meta.put("completionTokens", run.usage.completionTokens());
+            }
+            if (run.usedModel != null) {
+                meta.put("model", run.usedModel.name());
+            }
+            if (run.error != null) {
+                meta.put("error", String.valueOf(run.error.getMessage()));
+            }
+            span.end(t.tracer, run.error == null ? "OK" : "ERROR", meta);
+        }
         if (run.usedModel != null) {
             t.usedModel = run.usedModel;
         }
@@ -333,6 +428,8 @@ public final class TurnEngine {
 
     /** 澄清请求出口：事件 + 挂起会话 + 落历史 + 闭环。 */
     private void returnWithClarify(TurnContext t, String userPreview, ClarifyPending pending) {
+        // 文本输出事件先行：与其它轮一致，回放/前端都能看到本轮助手的文本产出
+        emit(t.sid, new AgentEvent.DeltaText(pending.question()));
         emit(t.sid, new AgentEvent.ClarifyRequested(pending.question(), pending.options()));
         t.state.setPendingClarify(pending);
         rememberTurn(t, userPreview, "[向用户澄清] " + pending.question());
@@ -340,7 +437,9 @@ public final class TurnEngine {
     }
 
     private void rememberTurn(TurnContext t, String user, String assistant) {
-        t.state.addTurn(user, assistant, events.currentSeq(t.sid), t.injectedContents);
+        long turnSeq = events.currentSeq(t.sid);
+        t.spanTurnSeq = turnSeq; // Span 落库按此与历史表对齐
+        t.state.addTurn(user, assistant, turnSeq, t.injectedContents);
         sessions.save(t.state);
     }
 

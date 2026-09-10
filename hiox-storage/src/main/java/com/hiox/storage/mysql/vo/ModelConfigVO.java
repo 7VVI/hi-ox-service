@@ -7,6 +7,7 @@ public record ModelConfigVO(
         String name,
         String baseUrl,
         String apiKeyMasked,
+        String apiFormat,
         int priority,
         boolean multimodal,
         int contextWindow,

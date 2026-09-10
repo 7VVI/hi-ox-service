@@ -19,6 +19,9 @@ public interface ConversationMapper extends BaseMapper<ConversationEntity> {
     /** 释放会话 busy 互斥锁（回合正常结束或异常清理时调用）。 */
     int releaseBusy(@Param("id") String id);
 
+    /** 仅更新会话标题（异步标题线程轻量更新，不重写历史快照）。 */
+    int updateTitle(@Param("id") String id, @Param("title") String title);
+
     /** 按轮次倒序取最近 limit 条历史快照（拼接上下文用）。 */
     List<ConversationHistoryEntity> selectHistoryDesc(@Param("id") String id, @Param("limit") int limit);
 

@@ -11,11 +11,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SandboxedToolExecutorTest {
 
     /** 睡眠工具：模拟挂死的外部依赖。 */
-    static final class SleepyTool implements Tool {
+    static final class SleepyTool implements AgentTool {
+        @Override
+        public ToolSpec.Policy policy() {
+            return new ToolSpec.Policy(150, 4, 4000);
+        }
+
         @Override
         public ToolSpec spec() {
             ObjectNode schema = JsonSchemaBuilder.object();
-            return new ToolSpec("sleepy", "睡眠", schema, new ToolSpec.Policy(150, 4, 4000));
+            return new ToolSpec("sleepy", "睡眠", schema);
         }
 
         @Override
@@ -27,13 +32,18 @@ class SandboxedToolExecutorTest {
     }
 
     /** 必填参数工具。 */
-    static final class StrictTool implements Tool {
+    static final class StrictTool implements AgentTool {
+        @Override
+        public ToolSpec.Policy policy() {
+            return ToolSpec.Policy.of(1000);
+        }
+
         @Override
         public ToolSpec spec() {
             ObjectNode schema = JsonSchemaBuilder.object();
             JsonSchemaBuilder.property(schema, "docId", "string", "文档ID");
             JsonSchemaBuilder.required(schema, "docId");
-            return new ToolSpec("strict", "需要docId", schema, ToolSpec.Policy.of(1000));
+            return new ToolSpec("strict", "需要docId", schema);
         }
 
         @Override
@@ -84,10 +94,15 @@ class SandboxedToolExecutorTest {
     @Test
     void throwingTool_translatedToFailedObservation_forModelSake() {
         var registry = new ToolRegistry();
-        registry.register(new Tool() {
+        registry.register(new AgentTool() {
+            @Override
+            public ToolSpec.Policy policy() {
+                return ToolSpec.Policy.of(500);
+            }
+
             @Override
             public ToolSpec spec() {
-                return new ToolSpec("boom", "抛错", JsonSchemaBuilder.object(), ToolSpec.Policy.of(500));
+                return new ToolSpec("boom", "抛错", JsonSchemaBuilder.object());
             }
 
             @Override
