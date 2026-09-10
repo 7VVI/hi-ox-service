@@ -2,7 +2,7 @@
 
 > 版本：v1.0（2026-08-27）
 > 定位：面向测绘行业的售前咨询 / 技术支持 / 售后服务 AI 客服。
-> 硬性约束：**不使用任何现有 AI 框架**（禁用 Spring AI / LangChain4j / Agents-Flex / Semantic Kernel 等），自研 Agent Harness，架构思想借鉴 `openai/codex` 与 `deepseek-ai/deepseek-harness`。
+> 硬性约束：**不使用任何现有 AI 框架**（禁用 Spring AI / LangChain4j / Agents-Flex / Semantic Kernel 等），Agent Harness 全链路自研。
 > 说明：Spring Boot 仅作为 Web/IoC/配置基座使用（不承载任何 AI 能力）；若要求更纯粹可替换为纯 JDK + `com.sun.net.httpserver`，本文的分层设计不受影响。
 
 ---
@@ -10,7 +10,7 @@
 ## 目录
 
 1. [需求与能力清单](#1-需求与能力清单)
-2. [借鉴要点映射：Codex 与 DeepSeek-Harness](#2-借鉴要点映射)
+2. [关键设计取舍](#2-关键设计取舍)
 3. [总体架构](#3-总体架构)
 4. [技术选型与依赖约束](#4-技术选型与依赖约束)
 5. [工程结构（Maven 多模块）](#5-工程结构)
@@ -43,41 +43,36 @@
 | R5 | 识图 | VLM 多模态消息 + 独立图像理解工具（OCR 兜底） |
 | R6 | 兜底模型 | 模型网关 FailoverChain + 熔断降级 |
 | R7 | 语音识别 | ASR Provider SPI（非实时上传 + WebSocket 实时流式） |
-| R8 | 可扩展（如联网搜索接入多家） | 一切皆插件的 ExtensionPoint 内核（借鉴 deepseek-harness） |
+| R8 | 可扩展（如联网搜索接入多家） | 一切皆插件的 ExtensionPoint 内核（@Capability 声明式注册 + priority 编排） |
 | R9 | 高可用，不能因一点错误死机 | 全链路超时预算、隔离线程池、熔断、把错误转为 observation、无崩溃原则 |
 | R10 | 指代消解 | 会话状态槽位记忆 + 小模型 QueryRewrite 前置步骤 |
 | R11 | 含糊提问正确引导 | Clarify 循环：低置信度 → 结构化澄清卡片（选项按钮） |
 
 ---
 
-## 2. 借鉴要点映射
+## 2. 关键设计取舍
 
-### 2.1 来自 openai/codex（终端编码智能体，Rust）
+系统在"无 AI 框架"约束下自研 Agent Harness，核心取舍如下表：每条需求对应一个明确的设计落点，
+实现细节见括号内章节。
 
-| Codex 的做法 | 本项目的对应设计 |
+| 需求/能力 | 设计落点 |
 |---|---|
-| Agent 主循环：模型流式响应 ⇄ 工具执行，直到回合结束 | §6.3 Turn Loop 状态机（MODEL_STREAMING ⇄ TOOL_EXECUTING） |
-| `.jsonl` rollout 文件：append-only 记录全部事件，可回放/续跑 | §6.5 RolloutStore（对象存储 append-only jsonl + 断线重放 Last-Event-ID） |
-| `/compact` 上下文压缩：超阈值后用模型摘要旧历史 | §6.6 CompactPolicy（60% 触发摘要压缩，保留近 K 轮原文+关键槽位） |
-| 流式中断检测、请求级 retry/backoff、provider 故障转移 | §7.4 失败分级与重试矩阵（流中断 < N token 判定失败并可恢复） |
-| exec 工具带超时/沙箱/审批（approval policy） | §8.4 工具执行沙箱（超时、并发信号量、结果截断、高危操作确认） |
-| 统一的 Protocol 类型（Op/Event 严格序列化） | §6.4 AgentEvent 事件协议（seq 单调递增，全部 JSON Schema 化） |
-| 每回合有明确 Token/Cost 结算 | §6.3 turn.completed 携带 usage；turn 表落库成本核算 |
+| 回合循环（模型流式响应 ⇄ 工具执行，直到回合结束） | §6.3 Turn Loop 状态机（MODEL_STREAMING ⇄ TOOL_EXECUTING），回合边界由用户消息驱动 |
+| 事件可回放、进程重启可恢复 | §6.5 RolloutStore：append-only 事件流水（对象存储/MySQL）+ 序号持久化续接 + 断线按 `afterSeq` 重放 |
+| 长会话上下文压缩 | §6.6 CompactPolicy（超阈值触发摘要压缩，保留近 K 轮原文 + 关键槽位） |
+| 流式中断检测、请求级重试、供应商故障转移 | §7.4 失败分级与重试矩阵（流中断判定失败并可恢复；同成员退避重试→按优先级降级） |
+| 工具执行隔离（超时/并发/截断/高危确认） | §8.4 工具执行沙箱：虚拟线程 + 独立超时 + 并发信号量 + 结果截断，参数校验前置 |
+| 统一事件协议 | §6.4 AgentEvent 事件协议（seq 单调递增、JSON 多态序列化，前后端与审计共用） |
+| 每回合 Token/Cost 结算 | §6.3 `turn.completed` 携带 usage；Span 与轮次记录落库，供成本核算 |
+| 内核极小、能力皆可插拔 | §6.7 HarnessKernel：核心只有 Loop + Session + EventChannel，其余全部经 ExtensionPoint 注册（`@Capability` 注解 + priority + 运行时启停） |
+| 作用域隔离（渠道配置 ↔ 会话状态） | §6.2 Scope 设计：GLOBAL 渠道配置与 SESSION 会话状态分层隔离 |
+| 消费者解耦 | §6.4 同一条 AgentEvent 总线同时服务「SSE 推送」「持久化」「可观测追踪」三个消费者 |
+| 运维与运营界面 | §14 server 模块同仓提供 REST/SSE 与运营后台（数据概览/对话审计/知识中心/模型管理/SKILL/插件） |
 
-### 2.2 来自 deepseek-ai/deepseek-harness（"Everything is a Plugin"）
-
-| DeepSeek Harness 的做法 | 本项目的对应设计 |
-|---|---|
-| 内核极小，一切能力皆为插件（apps/packages/plugins 分层） | §6.7 HarnessKernel：核心只有 Loop + Session + EventChannel，其余全是 Plugin |
-| 基于 Cordis 的容器化扩展点（声明能力 → 注入到 ExtensionPoint） | §6.7 自研轻量 ExtensionPoint 注册表（@Capability 注解 + priority + 运行时启停） |
-| Context 分层作用域（全局/channel/会话独立上下文） | §6.2 Scope 设计：GLOBAL 渠道配置 ↔ SESSION 会话状态隔离 |
-| 插件间通过事件总线解耦 | §6.4 同一条 AgentEvent 总线同时服务「前端推送」「持久化」「trace」三个消费者 |
-| Web UI 由 harness 同源提供 | §14 server 模块同仓提供 REST/SSE/WS 与运营后台 API |
-
-> 结论：**Codex 给我们"回合循环工程化"的范式，DeepSeek-Harness 给我们"内核最小化 + 一切皆插件"的组织范式。**
+> 结论：整体架构遵循两条主线——**回合循环工程化**（可观测、可恢复、可降级）与
+> **内核最小化 + 一切皆插件**（新增能力零修改既有代码）。
 
 ---
-
 ## 3. 总体架构
 
 ```
@@ -261,15 +256,15 @@ sealed interface AgentEvent permits
 2. **RolloutWriter**：append-only jsonl 持久化；
 3. **TraceExporter**：打点上报。
 
-客户端断线后凭 `Last-Event-ID=seq` 从 RolloutStore 重放缺口事件——这是从 codex "rollout 可回放"直接借来的可用性设计。
+客户端断线后凭 `Last-Event-ID=seq` 从 RolloutStore 重放缺口事件——事件序号持久化续接，重启后仍可精确续传。
 
-### 6.5 Rollout 持久化（借鉴 codex）
+### 6.5 Rollout 持久化（append-only 事件流水）
 
 - 写路径：`RolloutAppender.append(sessionId, event)` → 内存 buffer（AsyncAppender，批量 flush，≤50ms/32KB）→ 本地磁盘/MinIO 对象 `rollout/{sessionId}/{yyyyMMdd}.jsonl`。
 - 读路径：`RolloutReplayer.replay(sessionId, afterSeq)` 支持断线续传与会话历史重建；DB 只存摘要与索引（首末 seq、大小、事件计数），正文在对象存储。
 - 服务重启恢复：启动时扫描未闭合 rollout，将 in-flight turn 标记为 `interrupted`，并向在线客户端推 `TurnDegraded(RECOVERED_ASK_AGAIN)`——不允许出现"半句答案永远挂着"的状态。
 
-### 6.6 上下文管理与压缩（借鉴 codex /compact）
+### 6.6 上下文管理与压缩（摘要 + 滑窗）
 
 ```
 ContextWindow 组装顺序:
@@ -282,7 +277,7 @@ ContextWindow 组装顺序:
 
 CompactPolicy：当估算输入 token > 窗口×0.6 时，用**廉价小模型**把"较老的轮次+冗长工具observation"压缩成事实清单式摘要（保留 SKU、工单号、错误码等实体），删除原文明细。压缩本身失败不阻断主流程（跳过本次压缩即可）。TokenEstimator 使用 `chars/1.8 + 中文修正系数` 的粗估，再以真实 usage 校准偏差。
 
-### 6.7 插件内核（借鉴 deepseek-harness "Everything is a Plugin"）
+### 6.7 插件内核（Everything is a Plugin）
 
 内核只保留五件事：**TurnLoop、SessionRepo、EventChannel、RolloutStore、ExtensionRegistry**。其余能力全部是插件提供的 ExtensionPoint 扩展实现：
 
@@ -337,13 +332,14 @@ IntentRoute 四路：
 ```java
 public interface ChatModelClient extends ExtensionPoint {
     ModelDescriptor descriptor();                       // 名称/窗口/是否多模态/价格
-    Flux<ChatEvent> stream(ChatRequest req, Duration firstTokenTimeout);
+    ChatCallHandle stream(ChatRequest req, Duration firstTokenTimeout, ChatStreamHandler handler);
 }
-// ChatRequest = messages[] + tools[] + sampling + maxInputBudget;内容由网关负责裁剪
-// ChatEvent   = ContentDelta(reasoning/text) | ToolCallDelta(name,argsFragment,index)| Finish(finishReason,usage) | Error
+// 回调式流：实现内部负责超时看门狗与终态收敛，返回句柄供上层 close（放弃本次调用）
+// ChatRequest = messages[]（AgentMessage 超集）+ tools[] + sampling + maxTokens + thinking 覆盖
+// ChatEvent   = ContentDelta | ReasoningDelta | ToolCallReady(index,id,name,argsJson) | Finish(reason,usage)
 ```
 
-一个 `OpenAiCompatChatModel` 实现即可覆盖主流（通义 qwen / DeepSeek / Kimi / 智谱 GLM / OpenAI）：手写 SSE 行解析（`data:` 帧聚合、`[DONE]` 判定、跨 chunk 的 JSON 缓冲拼接），对 DeepSeek 的 reasoning_content、qwen 的 tool_call index 合并逻辑单独适配。
+按模型配置的 `api_format` 路由到三个协议客户端：**Chat Completions**（通义 qwen / DeepSeek / Kimi / 智谱 GLM / OpenAI）、**Anthropic Messages**（Claude 系）、**OpenAI Responses**。公共机制（HTTP、首包/空闲看门狗、错误分类）收敛在模板基类，协议差异下沉到两个钩子：请求体构建（AgentMessage → 协议消息）与 SSE 翻译器（协议事件 → 统一 ChatEvent）；工具调用分片、usage、终止原因均在翻译器内聚合。
 
 补充 SPI：`EmbeddingClient`（text→vector，批量）、`VlmClient`（图+问→描述）、`RerankClient`（query+docs→scores）。
 
@@ -351,7 +347,7 @@ public interface ChatModelClient extends ExtensionPoint {
 
 ```java
 final class FailoverChain implements ChatModelClient {
-    // 配置示例: primary=qwen-max, secondary=deepseek-v3, fallback=qwen-turbo(兜底模型)
+    // 成员来源：运营后台「模型管理」（sys_model_config，CHAT 类型，enabled=1 的按 priority 升序）
     // fallback 要求：最便宜、稳定、支持 function calling 的保底型号
 }
 ```
@@ -359,7 +355,7 @@ final class FailoverChain implements ChatModelClient {
 执行规则：
 1. 按 priority 顺序尝试；失败判定见 §7.3；
 2. 每个成员独立 `CircuitBreaker`（滑动窗口失败率 >50% 且样本≥10 → OPEN 60s → HALF_OPEN 放试探流量）；
-3. 已经产出的前端 token 不可撤销——若中断发生在回答中段，转移后将已生成内容前缀带给兜底模型以续写风格衔接，并把 `TurnDegraded(SWITCHED_MODEL)` 告知前端显示"已为您切换服务通道"；
+3. 已产出的内容不可撤销——**一旦本轮已向下游派发过事件即锁死当前成员**，中段失败不再切换，由引擎对已生成文本做体面收尾（降级事件 + 保留部分内容）；仅在"尚未产出任何内容"时允许静默切换成员，保证前端不会看到重复或拼接错乱的内容；
 4. 链上全部熔断时，启用**静态应答器**（规则匹配 FAQ 话术 + "系统繁忙请稍后再试/转人工"按钮），保证用户体验闭环。
 
 ### 7.3 失败判定分类
@@ -410,7 +406,7 @@ public record ToolResult(
 | `ask_clarify(question, options[])` | 主动澄清（§13.2） | 结束本回合并挂起 |
 | `transfer_human(reason)` | 转人工 | 附带会话摘要给坐席端 |
 
-### 8.3 执行沙箱（借鉴 codex exec 的隔离思想）
+### 8.3 执行沙箱（超时/并发/截断三重隔离）
 
 - **线程隔离**：按工具类别绑定专用虚拟线程池 + 信号量（web_search 并发 20、kb 并发 30、ticket 并发 5）；一个类别阻塞不影响别的类别。
 - **超时**：每工具独立 budget（web_search 5s、kb 3s、vlm 15s、ticket 10s）；超时抛 `ToolTimeoutException` → 执行器转换为 `ToolResult(error, retriable=false)` 作为 observation 喂回模型："联网搜索暂时不可用，请基于已有资料回答或告知用户稍后查询。"——**模型拿到的是失败说明而非进程异常**。
