@@ -116,9 +116,9 @@ async function load(): Promise<void> {
     await renderTrendLegacy()
   }
 
-  /* --- 最近会话动态（真实列表前 9 条） --- */
+  /* --- 最近会话动态（真实列表前 8 条） --- */
   try {
-    const d = await api('/admin/api/conversations?query=&page=1&size=9')
+    const d = await api('/admin/api/conversations?query=&page=1&size=8')
     activity.value = (d.items || []).map((c: any) => ({
       id: c.id,
       title: c.title || '（无标题）',

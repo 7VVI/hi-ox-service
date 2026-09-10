@@ -7,7 +7,6 @@ import com.hiox.common.response.Result;
 import com.hiox.media.asr.AsrDispatcher;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.failover.FailoverChain;
-import com.hiox.server.api.vo.FaqReingestVO;
 import com.hiox.server.api.vo.KbDeleteVO;
 import com.hiox.server.api.vo.KbStatsVO;
 import com.hiox.server.api.vo.KbUploadVO;
@@ -56,12 +55,6 @@ public class AdminController {
     }
 
     // ------------------------------------------------------------- FAQ / 插件 / 模型健康
-
-    /** 手动重灌 FAQ 知识库（docs/faq 全量 docx，按 source 幂等覆盖）。 */
-    @PostMapping("/faq/reingest")
-    public FaqReingestVO reingestFaq() {
-        return new FaqReingestVO("started", faqIngest.ingestAll());
-    }
 
     /** 导入单个 FAQ 文档（doc/docx/md/txt）：Tika 解析 → 问答对切分 → Milvus 幂等写入。 */
     @PostMapping(value = "/faq/import", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)

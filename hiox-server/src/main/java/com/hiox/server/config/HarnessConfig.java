@@ -29,7 +29,6 @@ import com.hiox.media.asr.ZhiPuAsrProvider;
 import com.hiox.model.chat.ChatModelClient;
 import com.hiox.model.embed.EmbeddingClient;
 import com.hiox.model.embed.OpenAiCompatEmbeddingClient;
-import com.hiox.model.factory.OpenAiProviderProps;
 import com.hiox.model.factory.ProviderFactory;
 import com.hiox.model.failover.FailoverChain;
 import com.hiox.storage.oss.LocalFsObjectStorage;
@@ -49,7 +48,6 @@ import com.hiox.storage.mysql.MySqlSessionRepository;
 import com.hiox.storage.mysql.MySqlKeywordRetriever;
 import com.hiox.agent.title.LlmTitleGenerator;
 import com.hiox.agent.title.TruncateTitleGenerator;
-import com.hiox.server.service.FaqIngestService;
 import com.hiox.server.service.TitleService;
 import com.hiox.storage.milvus.MilvusFaqStore;
 import com.hiox.storage.milvus.MilvusFaqRetriever;
@@ -103,23 +101,6 @@ public class HarnessConfig {
     }
 
     // ============================== 配置绑定 ==============================
-
-    public static class ModelChainSettings {
-        private List<OpenAiProviderProps> providers = new ArrayList<>();
-        private long firstTokenTimeoutMs = 8000;
-        private long idleTimeoutMs = 30000;
-
-        public List<OpenAiProviderProps> getProviders() { return providers; }
-        public void setProviders(List<OpenAiProviderProps> p) { this.providers = p; }
-        public long getFirstTokenTimeoutMs() { return firstTokenTimeoutMs; }
-        public void setFirstTokenTimeoutMs(long v) { this.firstTokenTimeoutMs = v; }
-        public long getIdleTimeoutMs() { return idleTimeoutMs; }
-        public void setIdleTimeoutMs(long v) { this.idleTimeoutMs = v; }
-    }
-
-    @Bean
-    @ConfigurationProperties(prefix = "hiox.models")
-    public ModelChainSettings modelChainSettings() { return new ModelChainSettings(); }
 
     /** 对象存储（MinIO）配置。 */
     public static class OssSettings {
@@ -438,41 +419,53 @@ public class HarnessConfig {
     // ---------- 模型链 / fake ----------
 
     /**
-     * 可热替换的模型客户端：初始委托 = yml providers（历史行为）或 fake 演示模型；
-     * 启动后 ModelConfigService 检测到数据库启用的 CHAT 配置即热替换为 DB 兜底链。
+     * 可热替换的对话模型客户端。对话模型仅来自「模型管理」的大语言模型（CHAT）：
+     * 启用配置按 priority 升序构成 FailoverChain——请求按优先级链发起，
+     * 成员异常（未产出内容前）自动降级到下一优先级模型，逐成员独立熔断。
+     * 后台保存/启停后由 ModelConfigService 热重建并原子替换本客户端。
      */
     @Bean
     public com.hiox.server.model.ReloadableChatModelClient chatModelClient(
-            ModelChainSettings settings,
             ExtensionRegistry registry,
+            com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
             @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
-        // 未配置密钥的成员视为不可用（占位写法保留，云上通过环境变量注入）
-        var usable = settings.getProviders().stream()
-                .filter(p -> {
-                    String k = p.resolvedApiKey(System::getenv);
-                    return k != null && !k.isBlank();
-                })
-                .toList();
-        ChatModelClient initial;
-        if (!usable.isEmpty()) {
-            FailoverChain chain = ProviderFactory.buildChain(usable, System::getenv);
-            registry.registerExplicit(chain, ChatModelClient.class, 10, "*", "model.failover-chain");
-            log.info("[harness] yml 模型兜底链就绪（DB 配置优先生效）: {}",
-                    chain.members().stream().map(m -> m.name()).toList());
-            initial = chain;
-        } else {
-            if (!settings.getProviders().isEmpty()) {
-                log.warn("[harness] 已声明 {} 个模型供应商但均缺少 API Key 环境变量", settings.getProviders().size());
+        return new com.hiox.server.model.ReloadableChatModelClient(
+                initialChatClient(registry, modelConfigMapper, fakeEnabled));
+    }
+
+    /** 启动时从「模型管理」加载启用的大语言模型成链；DB 异常/无可用成员时回退 fake 演示模型。 */
+    private ChatModelClient initialChatClient(ExtensionRegistry registry,
+                                              com.hiox.storage.mysql.mapper.ModelConfigMapper mapper,
+                                              boolean fakeEnabled) {
+        try {
+            var props = mapper.selectByType("CHAT").stream()
+                    .filter(c -> c.getEnabled() != null && c.getEnabled())
+                    .map(com.hiox.server.service.console.impl.ModelConfigServiceImpl::toProps)
+                    .toList();
+            if (!props.isEmpty()) {
+                FailoverChain chain = ProviderFactory.buildChain(props);
+                registry.registerExplicit(chain, ChatModelClient.class, 10, "*", "model.failover-chain");
+                log.info("[harness] 对话模型兜底链就绪（模型管理·大语言模型）: {}",
+                        chain.members().stream().map(FailoverChain.Member::name).toList());
+                return chain;
             }
-            if (!fakeEnabled) {
-                throw new IllegalStateException("未配置任何可用模型供应商且 hiox.dev.fake-model=false");
-            }
-            var fake = new FakeStreamingChatClient();
-            registry.registerExplicit(fake, ChatModelClient.class, 50, "*", "dev.fake-model");
-            log.warn("[harness] 使用内置演示模型 FakeStreamingChatClient");
-            initial = fake;
+            log.info("[harness] 模型管理无启用的大语言模型");
+        } catch (IllegalArgumentException e) {
+            log.warn("[harness] 模型管理的对话模型均不可用: {}", e.getMessage());
+        } catch (Exception dbDown) {
+            log.warn("[harness] 启动加载模型管理配置失败，暂用演示模型: {}", dbDown.toString());
         }
-        return new com.hiox.server.model.ReloadableChatModelClient(initial);
+        return fakeChatClient(registry, fakeEnabled);
+    }
+
+    private ChatModelClient fakeChatClient(ExtensionRegistry registry, boolean fakeEnabled) {
+        if (!fakeEnabled) {
+            throw new IllegalStateException("模型管理中没有可用的大语言模型，且 hiox.dev.fake-model=false");
+        }
+        var fake = new FakeStreamingChatClient();
+        registry.registerExplicit(fake, ChatModelClient.class, 50, "*", "dev.fake-model");
+        log.warn("[harness] 使用内置演示模型 FakeStreamingChatClient");
+        return fake;
     }
 
     // ---------- 工具 ----------
@@ -544,15 +537,6 @@ public class HarnessConfig {
         safelyRegister(registry, truncate);
         log.info("[harness] 标题生成: {} → {}（失败/熔断滑落）", llm.name(), truncate.name());
         return new TitleService(sessions, List.of(llm, truncate));
-    }
-
-    // ---------- FAQ 知识库（Milvus） ----------
-
-    @Bean
-    public FaqIngestService faqIngestService(MilvusFaqStore store,
-            @Value("${hiox.faq.docs-dir:./docs/faq}") String docsDir,
-            @Value("${hiox.faq.auto-ingest:true}") boolean autoIngest) {
-        return new FaqIngestService(store, docsDir, autoIngest);
     }
 
     // ---------- 引擎（含混合检索注册） ----------

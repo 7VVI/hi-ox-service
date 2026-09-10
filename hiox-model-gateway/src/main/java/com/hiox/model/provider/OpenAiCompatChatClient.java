@@ -65,21 +65,30 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
     private final Map<String, Object> thinking;
     /** 思考 token 预算上限（thinking_budget）；仅当思考已启用（thinking 配置非空）时下发。 */
     private final int thinkingBudget;
+    /** 模型级默认最长输出 tokens（「模型管理」配置）；null = 不限制。请求级 maxTokens 优先。 */
+    private final Integer defaultMaxTokens;
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout) {
-        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, Map.of(), 4096);
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, Map.of(), 4096, null);
     }
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout,
                                   Map<String, Object> thinking) {
-        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, thinking, 4096);
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, thinking, 4096, null);
     }
 
     public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
                                   Duration firstTokenTimeout, Duration idleTimeout,
                                   Map<String, Object> thinking, int thinkingBudget) {
+        this(descriptor, baseUrl, apiKey, firstTokenTimeout, idleTimeout, thinking, thinkingBudget, null);
+    }
+
+    public OpenAiCompatChatClient(ModelDescriptor descriptor, String baseUrl, String apiKey,
+                                  Duration firstTokenTimeout, Duration idleTimeout,
+                                  Map<String, Object> thinking, int thinkingBudget,
+                                  Integer defaultMaxTokens) {
         this.descriptor = descriptor;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey == null ? "" : apiKey;
@@ -90,6 +99,7 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         this.idleTimeout = idleTimeout;
         this.thinking = thinking == null ? Map.of() : thinking;
         this.thinkingBudget = thinkingBudget;
+        this.defaultMaxTokens = defaultMaxTokens;
     }
 
     @Override
@@ -200,7 +210,11 @@ public final class OpenAiCompatChatClient implements ChatModelClient {
         body.put("stream", true);
         body.putObject("stream_options").put("include_usage", true);
         body.put("temperature", req.temperature() == null ? 0.3d : req.temperature());
-        if (req.maxTokens() != null) {
+        // 「模型管理」配置的模型级最长输出优先（max_tokens 只是上限，不影响实际停止）；
+        // 未配置时用调用方请求值（主回合 2048 / 标题 128 等内置预算）
+        if (defaultMaxTokens != null) {
+            body.put("max_tokens", defaultMaxTokens.intValue());
+        } else if (req.maxTokens() != null) {
             body.put("max_tokens", req.maxTokens());
         }
         // 按调用覆盖：请求自带 thinking 参数时完全替代供应商配置（如标题调用关闭思考）；

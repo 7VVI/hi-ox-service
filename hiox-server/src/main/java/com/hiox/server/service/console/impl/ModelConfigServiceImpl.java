@@ -29,7 +29,7 @@ import java.util.Map;
 
 /**
  * 模型管理服务实现：DB 配置为事实源（启用状态），保存/删除/启停后热重建并原子替换客户端。
- * DB 无启用配置时回退 yml providers，仍无则 fake 演示模型（fakeEnabled 才允许）。
+ * 对话模型仅来自 DB（大语言模型，按优先级链异常自动降级）；无启用配置时回退 fake 演示模型。
  */
 @Service
 public class ModelConfigServiceImpl implements ModelConfigService {
@@ -42,31 +42,28 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     private final ReloadableChatModelClient reloadableChat;
     private final ReloadableEmbeddingClient reloadableEmbedding;
     private final com.hiox.server.model.EmbeddingManager embeddingManager;
-    private final com.hiox.server.config.HarnessConfig.ModelChainSettings chainSettings;
     private final boolean fakeEnabled;
 
     public ModelConfigServiceImpl(ModelConfigMapper mapper,
                                   ReloadableChatModelClient reloadableChat,
                                   ReloadableEmbeddingClient reloadableEmbedding,
                                   com.hiox.server.model.EmbeddingManager embeddingManager,
-                                  com.hiox.server.config.HarnessConfig.ModelChainSettings chainSettings,
                                   @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
         this.mapper = mapper;
         this.reloadableChat = reloadableChat;
         this.reloadableEmbedding = reloadableEmbedding;
         this.embeddingManager = embeddingManager;
-        this.chainSettings = chainSettings;
         this.fakeEnabled = fakeEnabled;
     }
 
-    /** 启动即把 DB 启用配置热替换进客户端（DB 优先；DB 异常/无配置保持 yml 初始态）。 */
+    /** 启动即把 DB 启用配置热替换进客户端（与 HarnessConfig 初始加载同源，等幂）。 */
     @jakarta.annotation.PostConstruct
     void reloadFromDatabaseOnStartup() {
         try {
             reloadChat();
             reloadEmbedding();
         } catch (Exception e) {
-            log.warn("[model] 启动时 DB 配置加载失败，保持 yml 初始链: {}", e.toString());
+            log.warn("[model] 启动时 DB 配置加载失败，保持初始链: {}", e.toString());
         }
     }
 
@@ -126,7 +123,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
 
     // ------------------------------------------------------------- 热重载
 
-    /** 从 DB 启用配置重建兜底链并原子替换；DB 无配置回退 yml；失败保持旧链不替换。 */
+    /** 从 DB 启用配置重建兜底链并原子替换；无启用配置回退 fake；失败保持旧链不替换。 */
     private synchronized ModelReloadVO reloadChat() {
         List<ModelConfigEntity> enabled = mapper.selectByType(TYPE_CHAT).stream()
                 .filter(c -> c.getEnabled() != null && c.getEnabled()).toList();
@@ -142,30 +139,18 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         }
     }
 
+    /** 大语言模型仅来自模型管理：启用配置按 priority 升序成链（成员异常自动按优先级降级）；无则 fake。 */
     private ChatModelClient buildChatClient(List<ModelConfigEntity> enabled) {
         if (!enabled.isEmpty()) {
             List<OpenAiProviderProps> props = enabled.stream()
                     .map(ModelConfigServiceImpl::toProps)
                     .toList();
-            return ProviderFactory.buildChain(props, System::getenv);
-        }
-        // DB 无启用配置 → yml 回退
-        var usable = chainSettings.getProviders().stream()
-                .filter(p -> {
-                    String k = p.resolvedApiKey(System::getenv);
-                    return k != null && !k.isBlank();
-                })
-                .toList();
-        if (!usable.isEmpty()) {
-            return ProviderFactory.buildChain(usable, System::getenv);
-        }
-        if (!chainSettings.getProviders().isEmpty()) {
-            log.warn("[model] yml 已声明 {} 个供应商但均缺少 API Key", chainSettings.getProviders().size());
+            return ProviderFactory.buildChain(props);
         }
         if (fakeEnabled) {
             return new FakeStreamingChatClient();
         }
-        throw new IllegalStateException("没有任何可用模型配置（DB 与 yml 均为空）");
+        throw new IllegalStateException("模型管理中没有启用的大语言模型，且 hiox.dev.fake-model=false");
     }
 
     /** 取启用的 EMBED 配置（优先级最小者）重建向量客户端并原子替换；无启用配置置空（向量仅来自模型管理）。
@@ -196,23 +181,19 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     }
 
     private static String resolveKey(ModelConfigEntity cfg) {
-        if (cfg.getApiKey() != null && !cfg.getApiKey().isBlank()) {
-            return cfg.getApiKey();
-        }
-        String env = cfg.getApiKeyEnv();
-        return env == null || env.isBlank() ? "" :
-                java.util.Objects.requireNonNullElse(System.getenv(env), "");
+        return cfg.getApiKey() == null ? "" : cfg.getApiKey();
     }
 
-    private static OpenAiProviderProps toProps(ModelConfigEntity c) {
+    /** DB 行 → 供应商规格（HarnessConfig 启动建链与热重载共用）。 */
+    public static OpenAiProviderProps toProps(ModelConfigEntity c) {
         var p = new OpenAiProviderProps();
         p.setName(c.getName());
         p.setBaseUrl(c.getBaseUrl());
         p.setApiKey(c.getApiKey());
-        p.setApiKeyEnv(c.getApiKeyEnv());
         p.setPriority(c.getPriority() == null ? 100 : c.getPriority());
         p.setMultimodal(c.getMultimodal() != null && c.getMultimodal());
         p.setContextWindow(c.getContextWindow() == null ? 32768 : c.getContextWindow());
+        p.setMaxOutputTokens(c.getMaxOutputTokens());
         p.setRole(c.getRole() == null ? "NORMAL" : c.getRole());
         p.setCostTier(c.getCostTier() == null ? "MID" : c.getCostTier());
         p.setThinking(parseMap(c.getThinkingConfig()));
@@ -260,10 +241,12 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         }
         row.setName(nz(req.name()));
         row.setBaseUrl(nz(req.baseUrl()));
-        row.setApiKeyEnv(nz(req.apiKeyEnv()));
         row.setPriority(req.priority() == null ? 100 : req.priority());
         row.setMultimodal(req.multimodal() != null && req.multimodal());
         row.setContextWindow(req.contextWindow() == null ? 32768 : req.contextWindow());
+        // 空 = 不限制输出长度（存 NULL）
+        row.setMaxOutputTokens(req.maxOutputTokens() != null && req.maxOutputTokens() > 0
+                ? req.maxOutputTokens() : null);
         row.setRole(orDefault(req.role(), "NORMAL"));
         row.setCostTier(orDefault(req.costTier(), "MID"));
         row.setThinkingConfig(Json.toJson(req.thinking() == null ? Map.of() : req.thinking()));
@@ -283,10 +266,11 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     private List<ModelConfigVO> toVos(List<ModelConfigEntity> rows) {
         return rows.stream().map(c -> new ModelConfigVO(
                 c.getId(), c.getConfigType(), c.getName(), c.getBaseUrl(),
-                mask(c.getApiKey()), c.getApiKeyEnv(),
+                mask(c.getApiKey()),
                 c.getPriority() == null ? 100 : c.getPriority(),
                 c.getMultimodal() != null && c.getMultimodal(),
                 c.getContextWindow() == null ? 32768 : c.getContextWindow(),
+                c.getMaxOutputTokens(),
                 c.getRole() == null ? "NORMAL" : c.getRole(),
                 c.getCostTier() == null ? "MID" : c.getCostTier(),
                 c.getThinkingConfig() == null ? "{}" : c.getThinkingConfig(),

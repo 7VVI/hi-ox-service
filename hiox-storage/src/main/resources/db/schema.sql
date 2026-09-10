@@ -227,10 +227,10 @@ CREATE TABLE IF NOT EXISTS sys_model_config (
   name            VARCHAR(128) NOT NULL,                  -- 模型名（如 deepseek-chat / bge-m3）
   base_url        VARCHAR(255) NOT NULL,                  -- OpenAI 兼容协议端点
   api_key         VARCHAR(255) NOT NULL DEFAULT '',       -- 密钥（内网后台直存；列表接口打码）
-  api_key_env     VARCHAR(128) NOT NULL DEFAULT '',       -- 可选：环境变量名（api_key 为空时生效）
   priority        INT          NOT NULL DEFAULT 100,      -- CHAT：兜底链顺序（小者优先）
   multimodal      BOOLEAN      NOT NULL DEFAULT FALSE,
   context_window  INT          NOT NULL DEFAULT 32768,
+  max_output_tokens INT,                                  -- CHAT：最长输出 tokens（NULL=不限制）
   role            VARCHAR(16)  NOT NULL DEFAULT 'NORMAL', -- NORMAL / FALLBACK
   cost_tier       VARCHAR(16)  NOT NULL DEFAULT 'MID',    -- HIGH / MID / LOW
   thinking_config TEXT        NOT NULL DEFAULT ('{}'),    -- 思考参数 JSON（原样合入请求体）

@@ -63,14 +63,8 @@ public final class EmbeddingManager {
         return client;
     }
 
-    /** api_key_env 优先；显式 key（非掩码）兜底。 */
+    /** 密钥直存（内网后台）；掩码/空视为未配置。 */
     private String resolveKey(ModelConfigEntity row) {
-        if (row.getApiKeyEnv() != null && !row.getApiKeyEnv().isBlank()) {
-            String env = System.getenv(row.getApiKeyEnv().trim());
-            if (env != null && !env.isBlank()) {
-                return env.trim();
-            }
-        }
         String key = row.getApiKey();
         return key != null && !key.isBlank() && !key.contains("****") ? key : null;
     }

@@ -31,59 +31,8 @@ mybatis-plus:
 
 hiox:
   dev:
-    # 本地演示用"假模型"：未配置任何真实供应商时自动启用；
-    # 一旦 hiox.models.providers 非空则真链路优先，fake 自动退场。
+    # 本地演示用"假模型"：模型管理里没有启用的大语言模型（或成员均缺密钥）时自动启用
     fake-model: true
-  models:
-    # 真实链路配置示例（按 priority 升序构成兜底链；配齐环境变量后生效）：
-    #
-    # thinking（可选）：该模型的思考/推理参数，原样合入请求体顶层，按模型协议书写：
-    #   - OpenAI 系   reasoning_effort: low|medium|high
-    #   - 通义 qwen3+ enable_thinking: true 且 thinking: {type: enabled, effort: high}
-    #   - 智谱 GLM    thinking: {type: enabled}
-    #   - DeepSeek 无思考参数，无需配置；未配则请求体不带任何附加参数。
-    # thinking-budget（可选，默认 4096）：思考 token 上限，仅在配置了 thinking 时
-    #   以 thinking_budget 合入请求体；请求级覆盖关闭思考时不附带。
-    #
-    # providers:
-    #   - name: qwen-max
-    #     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    #     api-key-env: QWEN_API_KEY
-    #     priority: 10
-    #     multimodal: true
-    #     context-window: 131072
-    #     cost-tier: HIGH
-    #     thinking-budget: 4096
-    #     thinking:
-    #       enable_thinking: true
-    #       thinking: { type: enabled, effort: high }
-    #   - name: deepseek-chat
-    #     base-url: https://api.deepseek.com/v1
-    #     api-key-env: DEEPSEEK_API_KEY
-    #     priority: 20
-    #     context-window: 65536
-    #     cost-tier: MID
-    #   - name: qwen-turbo              # ← 兜底模型：最便宜且稳定，必须支持 function calling
-    #     base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
-    #     api-key-env: QWEN_API_KEY
-    #     priority: 90
-    #     role: FALLBACK
-    #     cost-tier: LOW
-    providers:
-       - name: deepseek-v4-flash
-         base-url: https://api.deepseek.com
-         api-key-env: DEEPSEEK_API_KEY
-         priority: 10
-         multimodal: true
-         context-window: 131072
-         cost-tier: HIGH
-         thinking:
-           enable_thinking: true
-           thinking: { type: enabled, effort: high }
-    breaker:
-      failure-rate-threshold: 0.5
-      min-samples: 10
-      open-duration-seconds: 60
   turn:
     max-model-rounds: 8
     wall-clock-seconds: 180
@@ -127,9 +76,6 @@ hiox:
     kb-collection: kb_knowledge   # KB 分块向量集合（摄取时自动镜像，与 FAQ 集合分离）
     username: "admin"            # 预留鉴权参数（未开启鉴权留空）
     password: "admin"
-  faq:
-    docs-dir: ./docs/faq    # FAQ 文档目录（docx），启动时自动解析灌库
-    auto-ingest: false       # 集合为空时启动自动灌库；重灌走 POST /admin/faq/reingest
   stats:
     active:
       enabled: true                        # 活跃会话 Redis 统计开关（false=趋势仅用 MySQL 落盘历史）

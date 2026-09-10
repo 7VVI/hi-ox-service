@@ -15,9 +15,9 @@ interface ModelRow {
   name: string
   baseUrl: string
   apiKeyMasked?: string
-  apiKeyEnv?: string
   priority: number
   contextWindow: number
+  maxOutputTokens?: number | null
   role: string
   enabled: boolean
   status?: string
@@ -28,6 +28,14 @@ interface ModelRow {
   thinkingConfig?: string | Record<string, unknown>
   thinkingBudget?: number
 }
+
+/** 常用规格快捷选择（参考主流模型档位） */
+const CTX_CHIPS: Array<[string, number]> = [
+  ['32K', 32768], ['64K', 65536], ['128K', 131072], ['256K', 262144],
+]
+const OUT_CHIPS: Array<[string, number]> = [
+  ['8K', 8192], ['16K', 16384], ['32K', 32768], ['64K', 65536],
+]
 
 const MTYPE: Record<string, [string, string, string, string, string]> = {
   CHAT: ['大语言模型', 'pill-blue', 'bg-blue-50 text-blue-500', 'bot', 'LLM'],
@@ -51,7 +59,8 @@ const editingType = ref<'CHAT' | 'EMBED'>('CHAT')
 const saving = ref(false)
 const form = ref({
   name: '', baseUrl: '', apiKey: '', priority: 100,
-  contextWindow: 32768, role: 'NORMAL', costTier: 'MID', multimodal: false,
+  contextWindow: 32768, maxOutputTokens: null as number | null,
+  role: 'NORMAL', costTier: 'MID', multimodal: false,
   thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
 })
 
@@ -83,7 +92,8 @@ function openModal(type: 'CHAT' | 'EMBED'): void {
   modalTitle.value = type === 'CHAT' ? '新增对话模型' : '新增向量模型'
   form.value = {
     name: '', baseUrl: '', apiKey: '', priority: 100,
-    contextWindow: 32768, role: 'NORMAL', costTier: 'MID', multimodal: false,
+    contextWindow: 32768, maxOutputTokens: null,
+    role: 'NORMAL', costTier: 'MID', multimodal: false,
     thinkingBudget: 4096, thinking: '', dims: 1024, enabled: true,
   }
   modalVisible.value = true
@@ -102,6 +112,7 @@ function editModal(m: ModelRow): void {
   form.value = {
     name: m.name || '', baseUrl: m.baseUrl || '', apiKey: '',
     priority: m.priority ?? 100, contextWindow: m.contextWindow ?? 32768,
+    maxOutputTokens: m.maxOutputTokens ?? null,
     role: m.role || 'NORMAL', costTier: m.costTier || 'MID', multimodal: !!m.multimodal,
     thinkingBudget: m.thinkingBudget ?? 4096, thinking, dims: m.dims ?? 1024,
     enabled: m.enabled !== false,
@@ -124,6 +135,8 @@ async function save(): Promise<void> {
     apiKey: f.apiKey.trim(),
     priority: Number(f.priority) || 100, multimodal: !!f.multimodal,
     contextWindow: Number(f.contextWindow) || 32768,
+    maxOutputTokens: f.maxOutputTokens != null && Number(f.maxOutputTokens) > 0
+      ? Number(f.maxOutputTokens) : null,
     role: f.role, costTier: f.costTier, thinking,
     thinkingBudget: Number(f.thinkingBudget) || 4096,
     dims: Number(f.dims) || 1024,
@@ -187,7 +200,7 @@ onMounted(load)
         <div class="table-wrap" :class="{ 'tbl-loading': loading }">
           <table>
             <thead><tr>
-              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>角色</th><th>启用</th><th style="width:170px">操作</th>
+              <th>类型</th><th>模型名称</th><th>Base URL</th><th>API Key</th><th>优先级</th><th>上下文</th><th>最长输出</th><th>角色</th><th>启用</th><th style="width:170px">操作</th>
             </tr></thead>
             <tbody>
               <tr v-for="m in rows" :key="m.id">
@@ -207,6 +220,7 @@ onMounted(load)
                 <td class="font-mono text-[11px]">{{ m.apiKeyMasked || '-' }}</td>
                 <td>{{ m.priority }}</td>
                 <td>{{ m.contextWindow }}</td>
+                <td>{{ m.maxOutputTokens ?? '不限' }}</td>
                 <td><span class="so-tag so-tag--info">{{ m.role }}</span></td>
                 <td><label class="sw"><input type="checkbox" :checked="m.enabled" @change="toggle(m, ($event.target as HTMLInputElement).checked)"><i></i></label></td>
                 <td>
@@ -216,7 +230,7 @@ onMounted(load)
                   </div>
                 </td>
               </tr>
-              <tr v-if="!rows.length"><td colspan="9" class="empty-tip">暂无模型配置</td></tr>
+              <tr v-if="!rows.length"><td colspan="10" class="empty-tip">暂无模型配置</td></tr>
             </tbody>
           </table>
         </div>
@@ -252,10 +266,32 @@ onMounted(load)
             <div class="grid grid-cols-2 gap-4">
               <div><label class="form-label">优先级（越小越优先）</label>
                 <input v-model.number="form.priority" type="number" class="text-input w-full" min="1"></div>
-              <div><label class="form-label">上下文窗口</label>
-                <input v-model.number="form.contextWindow" type="number" class="text-input w-full" min="1024"></div>
+              <div>
+                <label class="form-label">上下文窗口</label>
+                <input v-model.number="form.contextWindow" type="number" class="text-input w-full" min="1024">
+                <div class="flex gap-1.5 mt-1.5">
+                  <button v-for="[label, val] in CTX_CHIPS" :key="'c' + label" type="button"
+                          class="h-6 px-2 rounded-md border text-[11.5px] transition"
+                          :class="form.contextWindow === val
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
+                            : 'border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600'"
+                          @click="form.contextWindow = val">{{ label }}</button>
+                </div>
+              </div>
             </div>
             <div v-if="editingType === 'CHAT'" class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="form-label">最长输出 tokens（留空不限制）</label>
+                <input v-model.number="form.maxOutputTokens" type="number" class="text-input w-full" min="0" placeholder="不限制">
+                <div class="flex gap-1.5 mt-1.5">
+                  <button v-for="[label, val] in OUT_CHIPS" :key="'o' + label" type="button"
+                          class="h-6 px-2 rounded-md border text-[11.5px] transition"
+                          :class="form.maxOutputTokens === val
+                            ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
+                            : 'border-slate-200 text-slate-500 hover:border-indigo-300 hover:text-indigo-600'"
+                          @click="form.maxOutputTokens = val">{{ label }}</button>
+                </div>
+              </div>
               <div><label class="form-label">成本档位</label>
                 <select v-model="form.costTier" class="text-input w-full">
                   <option value="LOW">LOW</option><option value="MID">MID</option><option value="HIGH">HIGH</option>

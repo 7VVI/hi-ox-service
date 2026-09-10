@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 
 /**
  * sys_model_config 行实体（后台模型管理，热生效）。
- * api_key 直存（内网后台）；api_key_env 为可选环境变量名（api_key 为空时生效）。
+ * api_key 直存（内网后台），环境变量名入口已下线。
  */
 @TableName("sys_model_config")
 public class ModelConfigEntity {
@@ -22,12 +22,13 @@ public class ModelConfigEntity {
     private String baseUrl;
     @TableField("api_key")
     private String apiKey;
-    @TableField("api_key_env")
-    private String apiKeyEnv;
     private Integer priority;
     private Boolean multimodal;
     @TableField("context_window")
     private Integer contextWindow;
+    /** CHAT：最长输出 tokens（NULL=不限制）。 */
+    @TableField("max_output_tokens")
+    private Integer maxOutputTokens;
     private String role;
     @TableField("cost_tier")
     private String costTier;
@@ -52,14 +53,14 @@ public class ModelConfigEntity {
     public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
     public String getApiKey() { return apiKey; }
     public void setApiKey(String apiKey) { this.apiKey = apiKey; }
-    public String getApiKeyEnv() { return apiKeyEnv; }
-    public void setApiKeyEnv(String apiKeyEnv) { this.apiKeyEnv = apiKeyEnv; }
     public Integer getPriority() { return priority; }
     public void setPriority(Integer priority) { this.priority = priority; }
     public Boolean getMultimodal() { return multimodal; }
     public void setMultimodal(Boolean multimodal) { this.multimodal = multimodal; }
     public Integer getContextWindow() { return contextWindow; }
     public void setContextWindow(Integer contextWindow) { this.contextWindow = contextWindow; }
+    public Integer getMaxOutputTokens() { return maxOutputTokens; }
+    public void setMaxOutputTokens(Integer maxOutputTokens) { this.maxOutputTokens = maxOutputTokens; }
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
     public String getCostTier() { return costTier; }

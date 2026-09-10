@@ -95,6 +95,39 @@ public final class MySqlDatabase {
         } catch (SQLException e) {
             log.warn("[mysql] migrate kb_document.created_at skipped: {}", e.getMessage());
         }
+        // sys_model_config.max_output_tokens：大语言模型最长输出 tokens（NULL=不限制）
+        try (Connection c = conn(); var ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'sys_model_config' AND column_name = 'max_output_tokens'")) {
+            try (var rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) == 0) {
+                    try (var st = c.createStatement()) {
+                        st.execute("ALTER TABLE sys_model_config ADD COLUMN max_output_tokens INT NULL "
+                                + "AFTER context_window");
+                    }
+                    migrated++;
+                    log.info("[mysql] migrated sys_model_config.max_output_tokens");
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("[mysql] migrate sys_model_config.max_output_tokens skipped: {}", e.getMessage());
+        }
+        // sys_model_config.api_key_env：环境变量名入口已下线（密钥一律后台直存），删除该列
+        try (Connection c = conn(); var ps = c.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = DATABASE() AND table_name = 'sys_model_config' AND column_name = 'api_key_env'")) {
+            try (var rs = ps.executeQuery()) {
+                if (rs.next() && rs.getInt(1) > 0) {
+                    try (var st = c.createStatement()) {
+                        st.execute("ALTER TABLE sys_model_config DROP COLUMN api_key_env");
+                    }
+                    migrated++;
+                    log.info("[mysql] migrated sys_model_config drop api_key_env");
+                }
+            }
+        } catch (SQLException e) {
+            log.warn("[mysql] migrate sys_model_config drop api_key_env skipped: {}", e.getMessage());
+        }
         return migrated;
     }
 
