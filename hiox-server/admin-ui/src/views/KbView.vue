@@ -145,37 +145,25 @@ async function onUpload(e: Event): Promise<void> {
   }
 }
 
-/* ---------- 文档预览 ---------- */
-const previewType = ref<'image' | 'pdf' | 'text'>('text')
-const previewLoading = ref(false)
-const previewVisible = ref(false)
-const previewTitle = ref('')
-const previewError = ref('')
-const previewText = ref('')
+/* ---------- 文档预览（新窗口打开） ---------- */
+/** 可预览类型：与后端 PreviewTypes 保持一致（PDF/文本/图片原生渲染；Office 走服务端 HTML 预览页）。 */
+const PREVIEWABLE = new Set([
+  'pdf', 'txt', 'md', 'markdown', 'csv', 'tsv', 'json', 'log', 'xml', 'yml', 'yaml', 'sql', 'html', 'htm',
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'rtf',
+])
 
-async function previewDoc(k: KbDoc): Promise<void> {
-  const name = fileNameOf(k) || k.docId
-  previewTitle.value = name
-  previewType.value = 'text'
-  previewError.value = ''
-  previewVisible.value = true
-  previewLoading.value = true
-  try {
-    const res = await fetch('/admin/api/kb/documents/' + encodeURIComponent(k.docId) + '/file', { cache: 'no-store' })
-    if (!res.ok) throw new Error(`原文件未归档（HTTP ${res.status}）`)
-    const buf = await res.arrayBuffer()
-    previewText.value = new TextDecoder('utf-8').decode(buf)
-  } catch (e) {
-    previewError.value = (e as Error).message
-  } finally {
-    previewLoading.value = false
-  }
+function previewable(k: KbDoc): boolean {
+  return !!(k.ossKey && k.ossKey.trim()) && PREVIEWABLE.has(extOf(k))
 }
 
-function closePreview(): void {
-  previewVisible.value = false
-  previewError.value = ''
-  previewText.value = ''
+/** 预览：新窗口打开后端预览端点（浏览器原生渲染；Office 由服务端渲染预览页）。 */
+function previewDoc(k: KbDoc): void {
+  if (!previewable(k)) {
+    showToast(`该文件类型（${extOf(k) || '未知'}）暂不支持在线预览，请下载后查看`, 'warn')
+    return
+  }
+  window.open('/admin/api/kb/documents/' + encodeURIComponent(k.docId) + '/preview', '_blank', 'noopener')
 }
 
 /* ---------- 删除 / 切片设置 / 库设置 ---------- */
@@ -759,7 +747,7 @@ onUnmounted(() => {
                           <button class="icon-act" title="更多" @click="toggleMore(k.docId)"><MoreHorizontal class="w-3.5 h-3.5" /></button>
                           <div v-if="moreOpenFor === k.docId"
                                class="absolute right-0 top-[30px] z-[500] w-[124px] bg-white rounded-lg shadow-lg border border-slate-100 py-1">
-                            <button v-if="k.ossKey && k.ossKey.trim()" class="more-item" @click="previewDoc(k); closeMore()"><Eye class="w-3.5 h-3.5" /> 预览</button>
+                            <button v-if="previewable(k)" class="more-item" @click="previewDoc(k); closeMore()"><Eye class="w-3.5 h-3.5" /> 预览</button>
                             <button v-if="k.ossKey && k.ossKey.trim()" class="more-item" @click="downloadDoc(k); closeMore()"><Download class="w-3.5 h-3.5" /> 下载</button>
                             <button class="more-item" @click="openRename(k); closeMore()"><Pencil class="w-3.5 h-3.5" /> 重命名</button>
                           </div>

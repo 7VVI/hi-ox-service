@@ -46,6 +46,12 @@ public class ConsoleKbDocumentController {
         return documentService.loadFile(docId);
     }
 
+    /** 在线预览（新窗口打开）：PDF/文本/图片原生渲染；Office 渲染 HTML 预览页；未知类型 415。 */
+    @GetMapping("/{docId}/preview")
+    public ResponseEntity<byte[]> preview(@PathVariable String docId) {
+        return documentService.preview(docId);
+    }
+
     /** 原文件下载（attachment 输出）。 */
     @GetMapping("/{docId}/download")
     public ResponseEntity<byte[]> download(@PathVariable String docId) {

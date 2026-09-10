@@ -24,4 +24,10 @@ public interface ConsoleKbDocumentService {
 
     /** 原文件下载（attachment 响应）；未归档抛 404 业务异常。 */
     ResponseEntity<byte[]> download(String docId);
+
+    /**
+     * 在线预览（新窗口打开）：按类型分流——PDF/文本/图片 inline 原样回源（浏览器原生渲染）；
+     * Office/富文本类服务端抽取文本渲染只读 HTML 预览页；未知类型抛 415。
+     */
+    ResponseEntity<byte[]> preview(String docId);
 }
