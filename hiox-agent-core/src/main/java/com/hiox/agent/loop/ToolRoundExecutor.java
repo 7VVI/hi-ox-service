@@ -427,6 +427,16 @@ final class ToolRoundExecutor {
         if (observation.contains("未找到有效证据")) {
             return "未找到相关结果";
         }
+        // 失败/超时的系统提示过长，收敛为一行短文案
+        if (observation.contains("超时不可用")) {
+            return "检索超时，已跳过";
+        }
+        if (observation.contains("并发已达上限")) {
+            return "服务繁忙，已跳过";
+        }
+        if (observation.contains("执行失败")) {
+            return "执行失败，已跳过";
+        }
         return firstLine(observation);
     }
 
