@@ -153,6 +153,8 @@ public class ConversationService {
         return switch (ev.payload()) {
             case AgentEvent.TurnStarted ignored -> "turn.started";
             case AgentEvent.DeltaText ignored -> "delta.text";
+            case AgentEvent.ReasoningDelta ignored -> "reasoning.delta";
+            case AgentEvent.LoopText ignored -> "loop.text";
             case AgentEvent.ToolStatus ignored -> "tool.status";
             case AgentEvent.AttachmentPushed ignored -> "attachment.pushed";
             case AgentEvent.CitationListed ignored -> "citation.listed";

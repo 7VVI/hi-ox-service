@@ -16,6 +16,8 @@ import java.util.List;
 @JsonSubTypes({
         @JsonSubTypes.Type(value = AgentEvent.TurnStarted.class, name = "turn.started"),
         @JsonSubTypes.Type(value = AgentEvent.DeltaText.class, name = "delta.text"),
+        @JsonSubTypes.Type(value = AgentEvent.ReasoningDelta.class, name = "reasoning.delta"),
+        @JsonSubTypes.Type(value = AgentEvent.LoopText.class, name = "loop.text"),
         @JsonSubTypes.Type(value = AgentEvent.ToolStatus.class, name = "tool.status"),
         @JsonSubTypes.Type(value = AgentEvent.AttachmentPushed.class, name = "attachment.pushed"),
         @JsonSubTypes.Type(value = AgentEvent.CitationListed.class, name = "citation.listed"),
@@ -28,6 +30,8 @@ import java.util.List;
 public sealed interface AgentEvent permits
         AgentEvent.TurnStarted,
         AgentEvent.DeltaText,
+        AgentEvent.ReasoningDelta,
+        AgentEvent.LoopText,
         AgentEvent.ToolStatus,
         AgentEvent.AttachmentPushed,
         AgentEvent.CitationListed,
@@ -47,7 +51,20 @@ public sealed interface AgentEvent permits
     record DeltaText(String text) implements AgentEvent {
     }
 
-    record ToolStatus(String tool, String state, Long durationMs, String error) implements AgentEvent {
+    /** 思考/推理增量（模型 reasoning_content），前端按句聚合为「思考」步骤行。 */
+    record ReasoningDelta(String text) implements AgentEvent {
+    }
+
+    /** 工具轮解说词（模型调用工具前的说明文字），时间线按发生顺序渲染为文本行。 */
+    record LoopText(String text) implements AgentEvent {
+    }
+
+    record ToolStatus(String tool, String state, Long durationMs, String error,
+                      String query, String result) implements AgentEvent {
+
+        public ToolStatus(String tool, String state, Long durationMs, String error) {
+            this(tool, state, durationMs, error, null, null);
+        }
     }
 
     record AttachmentPushed(List<Attachment> items) implements AgentEvent {

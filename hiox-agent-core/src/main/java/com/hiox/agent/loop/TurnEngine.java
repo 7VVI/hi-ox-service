@@ -304,7 +304,11 @@ public final class TurnEngine {
             }
             ToolRoundExecutor.RoundOutcome outcome =
                     toolExecutor.execute(t, run.toolCalls, round, remainingMs);
-            t.answer.append(run.textSafe()); // 工具轮解说词进历史/落库，但不外发
+            t.answer.append(run.textSafe()); // 工具轮解说词进历史/落库
+            // 解说词同时外发为 loop.text 事件：前端时间线按发生顺序渲染（与思考/工具行交织）
+            if (!run.textSafe().isBlank()) {
+                emit(t.sid, new AgentEvent.LoopText(run.textSafe()));
+            }
             // 协议配对：assistant 的 tool_calls 必须先于 tool 观察消息，只允许向后追加
             t.convo.append(AgentMessage.assistantWithTools(run.textSafe(), outcome.uses()));
             t.convo.appendAll(outcome.observations());
@@ -324,6 +328,20 @@ public final class TurnEngine {
     /** 发起一轮模型流式调用并阻塞至终态；错误/超时都收敛为 {@link RoundRun} 字段。 */
     private RoundRun callModel(TurnContext t, long remainingMs) {
         RoundRun run = new RoundRun();
+        // 思考增量 → reasoning.delta 事件（回放与前端「思考」步骤行共用）。
+        // 模型按 token/字符推送，这里按块聚合（句末标点或 80 字符触发），避免事件量爆炸
+        var reasoningBuf = new StringBuilder();
+        run.reasoningSink = chunk -> {
+            reasoningBuf.append(chunk);
+            String buffered = reasoningBuf.toString();
+            boolean sentenceEnd = buffered.endsWith("。") || buffered.endsWith(".")
+                    || buffered.endsWith("！") || buffered.endsWith("!")
+                    || buffered.endsWith("？") || buffered.endsWith("?") || buffered.endsWith("\n");
+            if (buffered.length() >= 80 || sentenceEnd) {
+                emit(t.sid, new AgentEvent.ReasoningDelta(buffered));
+                reasoningBuf.setLength(0);
+            }
+        };
         ChatRequest req = new ChatRequest(t.convo.snapshot(), tools.declarations(), 0.3d, 2048);
         var span = t.tracer.start(null, "llm.call", "LLM", Map.of(
                 "model", modelChain.descriptor().name(),
@@ -335,6 +353,11 @@ public final class TurnEngine {
                     Duration.ofMillis(Math.min(policies.firstTokenTimeout().toMillis(), remainingMs)), run);
             run.await(Math.min(remainingMs, policies.wallClock().toMillis()), callHandle::close);
         } finally {
+            // 冲刷思考缓冲尾部（不足触发阈值的残句）
+            if (!reasoningBuf.isEmpty()) {
+                emit(t.sid, new AgentEvent.ReasoningDelta(reasoningBuf.toString()));
+                reasoningBuf.setLength(0);
+            }
             Map<String, Object> meta = new LinkedHashMap<>();
             // Finish 事件在客户端层收敛为 onComplete（不下发引擎），轮次终态由引擎侧事实推导
             meta.put("finishReason", run.error != null ? "ERROR"
@@ -529,6 +552,8 @@ public final class TurnEngine {
     private final class RoundRun implements ChatStreamHandler {
 
         final StringBuffer text = new StringBuffer();
+        /** 思考增量出口（由 callModel 注入：转发为 reasoning.delta 事件）；null=忽略 */
+        volatile java.util.function.Consumer<String> reasoningSink;
         final List<ChatEvent.ToolCallReady> toolCalls = Collections.synchronizedList(new ArrayList<>());
         volatile Usage usage;
         volatile FinishReason finishReason;
@@ -541,6 +566,10 @@ public final class TurnEngine {
             if (event instanceof ChatEvent.ContentDelta d) {
                 synchronized (text) {
                     text.append(d.text());
+                }
+            } else if (event instanceof ChatEvent.ReasoningDelta d) {
+                if (reasoningSink != null) {
+                    reasoningSink.accept(d.text());
                 }
             } else if (event instanceof ChatEvent.ToolCallReady tc) {
                 toolCalls.add(tc);

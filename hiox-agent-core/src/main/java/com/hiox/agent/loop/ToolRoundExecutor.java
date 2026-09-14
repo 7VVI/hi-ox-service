@@ -221,8 +221,21 @@ final class ToolRoundExecutor {
                         hook.name(), tc.name(), e.toString());
             }
         }
-        return Prepared.ready(batchIndex, p, args);
+        return Prepared.ready(batchIndex, p, args, argsQuerySummary(args));
     }
+
+    /** 参数中的检索词摘要：query/keyword/q 字段优先，否则参数原文截断。 */
+    private static String argsQuerySummary(JsonNode args) {
+        for (String f : new String[] { "query", "keyword", "q" }) {
+            String v = args.path(f).asText("");
+            if (!v.isBlank()) {
+                return v.length() > 80 ? v.substring(0, 80) + "…" : v;
+            }
+        }
+        String raw = args.toString();
+        return raw.length() > 80 ? raw.substring(0, 80) + "…" : raw;
+    }
+
 
     /**
      * 参数解析垫片（prepareArguments）：剥 ```json 围栏、去首尾空白；
@@ -280,7 +293,7 @@ final class ToolRoundExecutor {
         log.info("[tools] parallel tool batch x{}: {}", prepared.size(),
                 prepared.stream().map(p -> p.tc().name()).toList());
         for (Prepared p : prepared) {
-            emit(t.sid, new AgentEvent.ToolStatus(p.tc().name(), "started", null, null));
+            emit(t.sid, p.startedStatus());
         }
         long deadlineNanos = System.nanoTime()
                 + TimeUnit.MILLISECONDS.toNanos(Math.max(remainingMs, 1000));
@@ -321,13 +334,15 @@ final class ToolRoundExecutor {
         var span = t.tracer.start(t.currentStepSpanId, "tool.execute", "TOOL",
                 Map.of("tool", tc.name(), "args", previewArgs(tc.argsJson())));
 
-        sink.started(tc.name());
+        sink.started(new AgentEvent.ToolStatus(tc.name(), "started", null, null, p.query(), null));
         long t0 = System.currentTimeMillis();
         var ctx = ToolContext.of(t.sid, t.turnId, t.state);
         var outcome = sandbox.execute(ctx, tc.name(), p.args());
         long durMs = System.currentTimeMillis() - t0;
-        sink.finished(tc.name(), durMs, outcome.ok() ? "finished" : "failed",
-                outcome.ok() ? null : outcome.errorDetail());
+        String observation = SandboxedToolExecutor.observationFor(tc.name(), outcome);
+        String resultLine = firstLine(observation);
+        sink.finished(new AgentEvent.ToolStatus(tc.name(), outcome.ok() ? "finished" : "failed", durMs,
+                outcome.ok() ? null : outcome.errorDetail(), p.query(), resultLine));
 
         if (outcome.ok()) {
             var res = outcome.result();
@@ -339,7 +354,6 @@ final class ToolRoundExecutor {
                 sink.citations(res.citations());
             }
         }
-        String observation = SandboxedToolExecutor.observationFor(tc.name(), outcome);
         Map<String, Object> spanMeta = new java.util.LinkedHashMap<>();
         spanMeta.put("resultChars", observation.length());
         spanMeta.put("attachments", outcome.ok() ? outcome.result().attachments().size() : 0);
@@ -368,6 +382,15 @@ final class ToolRoundExecutor {
         var span = t.tracer.start(t.currentStepSpanId, "tool.prepare", "TOOL",
                 Map.of("tool", ready.tc().name(), "args", previewArgs(ready.tc().argsJson())));
         span.end(t.tracer, "ERROR", Map.of("error", previewObs(ready.failureObservation())));
+    }
+
+    /** 观察文本首行（结果摘要，用于 tool.status 与时间线）。 */
+    private static String firstLine(String text) {
+        if (text == null) {
+            return null;
+        }
+        String line = text.split("R", 2)[0].trim();
+        return line.length() > 120 ? line.substring(0, 120) + "…" : line;
     }
 
     private static String previewArgs(String argsJson) {
@@ -401,14 +424,18 @@ final class ToolRoundExecutor {
      * batchIndex 指回批内位置）；failureObservation 非空 = 准备失败，观察文本即最终产物。
      */
     private record Prepared(int batchIndex, String callId, ChatEvent.ToolCallReady tc,
-                            JsonNode args, String failureObservation) {
+                            JsonNode args, String query, String failureObservation) {
 
-        static Prepared ready(int batchIndex, Pending p, JsonNode args) {
-            return new Prepared(batchIndex, p.callId(), p.tc(), args, null);
+        static Prepared ready(int batchIndex, Pending p, JsonNode args, String query) {
+            return new Prepared(batchIndex, p.callId(), p.tc(), args, query, null);
+        }
+
+        AgentEvent.ToolStatus startedStatus() {
+            return new AgentEvent.ToolStatus(tc.name(), "started", null, null, query, null);
         }
 
         static Prepared failed(Pending p, String failureObservation) {
-            return new Prepared(-1, p.callId(), p.tc(), null, failureObservation);
+            return new Prepared(-1, p.callId(), p.tc(), null, null, failureObservation);
         }
     }
 
@@ -430,9 +457,9 @@ final class ToolRoundExecutor {
     /** 工具生命周期事件出口：串行全直发；并行 finished 直发（完成先后）、附件/引用缓冲按序回放。 */
     private interface ToolEventSink {
 
-        void started(String tool);
+        void started(AgentEvent.ToolStatus status);
 
-        void finished(String tool, Long durMs, String state, String errorDetail);
+        void finished(AgentEvent.ToolStatus status);
 
         void attachments(List<Attachment> items);
 
@@ -446,13 +473,13 @@ final class ToolRoundExecutor {
     private ToolEventSink directSink(String sid) {
         return new ToolEventSink() {
             @Override
-            public void started(String tool) {
-                emit(sid, new AgentEvent.ToolStatus(tool, "started", null, null));
+            public void started(AgentEvent.ToolStatus status) {
+                emit(sid, status);
             }
 
             @Override
-            public void finished(String tool, Long durMs, String state, String errorDetail) {
-                emit(sid, new AgentEvent.ToolStatus(tool, state, durMs, errorDetail));
+            public void finished(AgentEvent.ToolStatus status) {
+                emit(sid, status);
             }
 
             @Override
@@ -481,13 +508,13 @@ final class ToolRoundExecutor {
             private final List<AgentEvent> buffered = new ArrayList<>();
 
             @Override
-            public void started(String tool) {
+            public void started(AgentEvent.ToolStatus status) {
                 // 阶段 2 开始时由编排方统一播报
             }
 
             @Override
-            public void finished(String tool, Long durMs, String state, String errorDetail) {
-                emit(sid, new AgentEvent.ToolStatus(tool, state, durMs, errorDetail));
+            public void finished(AgentEvent.ToolStatus status) {
+                emit(sid, status);
             }
 
             @Override
