@@ -224,16 +224,35 @@ final class ToolRoundExecutor {
         return Prepared.ready(batchIndex, p, args, argsQuerySummary(args));
     }
 
-    /** 参数中的检索词摘要：query/keyword/q 字段优先，否则参数原文截断。 */
+    /**
+     * 参数中的检索关键字摘要（时间线第一行）：query/keyword/q 字段按空白与常见分隔符切词，
+     * 多个关键字以「 | 」连接（如 {@code HT-2000 | 续航 | 电池}）；无关键字字段则回落参数原文。
+     */
     private static String argsQuerySummary(JsonNode args) {
-        for (String f : new String[] { "query", "keyword", "q" }) {
+        for (String f : new String[] { "query", "keyword", "q", "keywords" }) {
             String v = args.path(f).asText("");
             if (!v.isBlank()) {
-                return v.length() > 80 ? v.substring(0, 80) + "…" : v;
+                return keywordSummary(v);
             }
         }
         String raw = args.toString();
         return raw.length() > 80 ? raw.substring(0, 80) + "…" : raw;
+    }
+
+    /** 查询语句 → 关键字列表（按空白/标点切分、去重、最多 6 个，以「 | 」连接）。 */
+    private static String keywordSummary(String query) {
+        var keywords = new java.util.LinkedHashSet<String>();
+        for (String piece : query.split("[\\s,，、;；|/]+")) {
+            String k = piece.trim();
+            if (!k.isEmpty()) {
+                keywords.add(k);
+            }
+            if (keywords.size() >= 6) {
+                break;
+            }
+        }
+        String joined = keywords.isEmpty() ? query.trim() : String.join(" | ", keywords);
+        return joined.length() > 80 ? joined.substring(0, 80) + "…" : joined;
     }
 
 
@@ -340,7 +359,7 @@ final class ToolRoundExecutor {
         var outcome = sandbox.execute(ctx, tc.name(), p.args());
         long durMs = System.currentTimeMillis() - t0;
         String observation = SandboxedToolExecutor.observationFor(tc.name(), outcome);
-        String resultLine = firstLine(observation);
+        String resultLine = resultSummary(observation);
         sink.finished(new AgentEvent.ToolStatus(tc.name(), outcome.ok() ? "finished" : "failed", durMs,
                 outcome.ok() ? null : outcome.errorDetail(), p.query(), resultLine));
 
@@ -389,8 +408,26 @@ final class ToolRoundExecutor {
         if (text == null) {
             return null;
         }
-        String line = text.split("R", 2)[0].trim();
+        String line = text.split("\\R", 2)[0].trim();
         return line.length() > 120 ? line.substring(0, 120) + "…" : line;
+    }
+
+    /**
+     * 结果摘要（时间线第二行）：优先把「找到 N 条证据」规范为「找到 N 个结果」，
+     * 无命中给出「未找到相关结果」，其余工具回落首行摘要。
+     */
+    private static String resultSummary(String observation) {
+        if (observation == null || observation.isBlank()) {
+            return null;
+        }
+        var found = java.util.regex.Pattern.compile("找到\\s*(\\d+)\\s*条证据").matcher(observation);
+        if (found.find()) {
+            return "找到 " + found.group(1) + " 个结果";
+        }
+        if (observation.contains("未找到有效证据")) {
+            return "未找到相关结果";
+        }
+        return firstLine(observation);
     }
 
     private static String previewArgs(String argsJson) {
