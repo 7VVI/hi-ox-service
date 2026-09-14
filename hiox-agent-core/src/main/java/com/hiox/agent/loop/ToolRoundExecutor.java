@@ -403,12 +403,15 @@ final class ToolRoundExecutor {
         span.end(t.tracer, "ERROR", Map.of("error", previewObs(ready.failureObservation())));
     }
 
-    /** 观察文本首行（结果摘要，用于 tool.status 与时间线）。 */
+    /**
+     * 观察文本首行（结果摘要，用于 tool.status 与时间线）。
+     * 剥掉「[工具名] 」前缀——时间线已用图标与标题表达来源，无需重复透出。
+     */
     private static String firstLine(String text) {
         if (text == null) {
             return null;
         }
-        String line = text.split("\\R", 2)[0].trim();
+        String line = text.split("\\R", 2)[0].trim().replaceFirst("^\\[[^\\]]+\\]\\s*", "");
         return line.length() > 120 ? line.substring(0, 120) + "…" : line;
     }
 
