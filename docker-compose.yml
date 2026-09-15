@@ -57,7 +57,25 @@ services:
       timeout: 3s
       retries: 10
 
+  # 知识图谱存储（可选）：docker compose --profile graph up -d neo4j
+  # 启动后在 application.yml 打开 hiox.graph.enabled 并对目标库开启图谱开关；
+  # 浏览器访问 http://localhost:7474 可直接查看/调试图谱（neo4j / neo4j123）
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: hiox-neo4j
+    profiles: ["graph"]
+    environment:
+      NEO4J_AUTH: neo4j/neo4j123
+      # 内存按需调整；开发/中小知识库 512m 足够
+      NEO4J_server_memory_heap_max__size: 512m
+    ports:
+      - "7474:7474"   # HTTP Browser
+      - "7687:7687"   # Bolt
+    volumes:
+      - neo4jdata:/data
+
 volumes:
   mysqldata:
   miniodata:
   redisdata:
+  neo4jdata:

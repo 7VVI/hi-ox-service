@@ -35,15 +35,18 @@ public class KbDocumentAdminServiceImpl implements KbDocumentAdminService {
     private final ObjectStorage storage;
     private final ConsoleQueryMapper consoleQuery;
     private final KbDocumentMapper kbDocuments;
+    private final com.hiox.server.service.graph.GraphWikiPurgeService purgeService;
 
     public KbDocumentAdminServiceImpl(ChunkStore kbChunks, IngestService ingest,
                                       ObjectStorage storage, ConsoleQueryMapper consoleQuery,
-                                      KbDocumentMapper kbDocuments) {
+                                      KbDocumentMapper kbDocuments,
+                                      com.hiox.server.service.graph.GraphWikiPurgeService purgeService) {
         this.kbChunks = kbChunks;
         this.ingest = ingest;
         this.storage = storage;
         this.consoleQuery = consoleQuery;
         this.kbDocuments = kbDocuments;
+        this.purgeService = purgeService;
     }
 
     /**
@@ -131,7 +134,12 @@ public class KbDocumentAdminServiceImpl implements KbDocumentAdminService {
     @Override
     public void delete(String docId) {
         // 判定依据 = kb_document 行是否存在过（chunk 数对无归档文档恒为 0，不可作依据）
-        boolean existed = kbChunks.titleOf(docId).isPresent();
+        KbDocumentEntity row = kbDocuments.selectById(docId);
+        boolean existed = row != null || kbChunks.titleOf(docId).isPresent();
+        // 先清派生数据（图谱贡献 + wiki 页/向量，需在 chunk 级联删除前取 chunk id）
+        if (existed) {
+            purgeService.purgeDoc(row == null ? "" : row.getLibraryId(), docId);
+        }
         kbChunks.remove(docId);
         if (!existed) {
             throw ConsoleException.notFound("文档");

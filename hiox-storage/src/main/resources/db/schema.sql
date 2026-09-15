@@ -106,6 +106,9 @@ CREATE TABLE IF NOT EXISTS kb_library (
   slice_mode   VARCHAR(32)  NOT NULL DEFAULT 'AUTO',-- 库级默认切片策略（文档可覆盖）
   slice_config TEXT        NOT NULL DEFAULT ('{}'), -- 策略参数（分隔符/长度/重叠）JSON
   enabled      TINYINT      NOT NULL DEFAULT 1,      -- 启用开关：禁用的库文档不参与检索
+  graph_enabled TINYINT     NOT NULL DEFAULT 0,      -- 知识图谱开关：摄取后 LLM 抽实体关系入 Neo4j
+  wiki_enabled  TINYINT     NOT NULL DEFAULT 0,      -- Wiki 百科开关：摄取后 LLM 生成互链百科页
+  ontology     TEXT         NOT NULL DEFAULT ('{}'), -- 库级本体 JSON：entityTypes/relationTypes 约束抽取
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -126,6 +129,12 @@ CREATE TABLE IF NOT EXISTS kb_document (
   chunk_count INT         NOT NULL DEFAULT 0,
   slice_mode  VARCHAR(32),                                 -- 文档级切片策略覆盖（NULL=用库默认）
   slice_config TEXT        NOT NULL DEFAULT ('{}'),       -- 文档级策略参数 JSON
+  graph_status VARCHAR(16) NOT NULL DEFAULT (''),          -- 图谱抽取任务态：''(未启用)/PENDING/PROCESSING/READY/FAILED
+  graph_error  VARCHAR(512) NOT NULL DEFAULT (''),         -- 最近一次图谱抽取失败原因
+  graph_retry_count INT NOT NULL DEFAULT 0,                -- 图谱抽取失败重试次数（上限 3）
+  wiki_status  VARCHAR(16) NOT NULL DEFAULT (''),          -- Wiki 生成任务态：''/PENDING/PROCESSING/READY/FAILED
+  wiki_error   VARCHAR(512) NOT NULL DEFAULT (''),         -- 最近一次 Wiki 生成失败原因
+  wiki_retry_count INT NOT NULL DEFAULT 0,                 -- Wiki 生成失败重试次数（上限 3）
   created_at  DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),  -- 首次上传时间（排序用，重传不更新）
   ingested_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   KEY idx_kb_document_library (library_id),
@@ -135,7 +144,13 @@ CREATE TABLE IF NOT EXISTS kb_document (
 -- 存量库升级（幂等需手动判断）：ALTER TABLE kb_document
 --   ADD COLUMN retry_count INT NOT NULL DEFAULT 0,
 --   ADD COLUMN last_error VARCHAR(512) NOT NULL DEFAULT ('');
--- 存量行 status='ACTIVE' 视为 READY。
+--   ADD COLUMN graph_status VARCHAR(16) NOT NULL DEFAULT (''),
+--   ADD COLUMN graph_error VARCHAR(512) NOT NULL DEFAULT (''),
+--   ADD COLUMN graph_retry_count INT NOT NULL DEFAULT 0,
+--   ADD COLUMN wiki_status VARCHAR(16) NOT NULL DEFAULT (''),
+--   ADD COLUMN wiki_error VARCHAR(512) NOT NULL DEFAULT (''),
+--   ADD COLUMN wiki_retry_count INT NOT NULL DEFAULT 0;
+-- 存量行 status='ACTIVE' 视为 READY。图谱/Wiki 任务态由 GraphWikiDbMigrator 幂等 ALTER 补列。
 
 -- 关键词召回走 FULLTEXT(ngram)：内置二元分词，中英混分开箱可用；向量召回统一在 Milvus
 CREATE TABLE IF NOT EXISTS kb_chunk (
@@ -149,6 +164,28 @@ CREATE TABLE IF NOT EXISTS kb_chunk (
   FULLTEXT KEY ft_kb_chunk_content (content) WITH PARSER ngram,
   CONSTRAINT fk_kb_chunk_document FOREIGN KEY (document_id)
     REFERENCES kb_document(doc_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Wiki 百科页（参考 WeKnora wiki_pages）：文档摄取/图谱抽取后 LLM 自动生成的互链百科。
+-- MySQL 是文本事实源；检索用向量镜像在 Milvus kb_wiki 集合（可随时重建）。
+CREATE TABLE IF NOT EXISTS kb_wiki_page (
+  page_id     BIGINT       PRIMARY KEY,                    -- Leaf 号段：kb_wiki_page
+  library_id  VARCHAR(64)  NOT NULL,
+  doc_id      VARCHAR(64),                                 -- 来源文档（索引页/库级页为 NULL）
+  slug        VARCHAR(128) NOT NULL,                       -- 库内唯一短链：index / doc-{docId} / entity-{hash}
+  title       VARCHAR(255) NOT NULL,
+  page_type   VARCHAR(16)  NOT NULL DEFAULT 'SUMMARY',     -- SUMMARY / ENTITY / INDEX
+  category    VARCHAR(64)  NOT NULL DEFAULT (''),          -- 概念分类（LLM 聚类归属，树视图按此分组）
+  content     MEDIUMTEXT   NOT NULL,                       -- Markdown 正文（互链语法 [[slug]]）
+  aliases     JSON         NOT NULL DEFAULT ('[]'),        -- 别名（实体名等价叫法，供 linkify 匹配）
+  source_refs JSON         NOT NULL DEFAULT ('[]'),        -- 溯源：[{docId,title,pageNo,snippet}]
+  links       JSON         NOT NULL DEFAULT ('[]'),        -- 出链 slug 列表（linkify 后回填）
+  version     INT          NOT NULL DEFAULT 1,             -- 自动生成/手工编辑次数
+  status      VARCHAR(16)  NOT NULL DEFAULT 'PUBLISHED',
+  created_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_kb_wiki_page_slug (library_id, slug),
+  KEY idx_kb_wiki_page_doc (doc_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- --------------------------------------------------------------- 产品目录域（白名单卡片数据源）

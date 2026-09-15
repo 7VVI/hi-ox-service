@@ -15,6 +15,11 @@ export interface KbDoc {
   status: string
   retryCount: number
   ingestedAt: string
+  /** 图谱抽取 / Wiki 生成任务态（''=未启用，PENDING/PROCESSING/READY/FAILED） */
+  graphStatus?: string
+  graphError?: string
+  wikiStatus?: string
+  wikiError?: string
 }
 
 /** 检索测试命中结果。 */

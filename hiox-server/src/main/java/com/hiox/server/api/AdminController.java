@@ -58,7 +58,7 @@ public class AdminController {
 
     /** 导入单个 FAQ 文档（doc/docx/md/txt）：Tika 解析 → 问答对切分 → Milvus 幂等写入。 */
     @PostMapping(value = "/faq/import", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Result<java.util.Map<String, Object>> importFaqDoc(
+    public Result<com.hiox.server.api.vo.FaqImportVO> importFaqDoc(
             @RequestPart("file") MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new com.hiox.server.api.common.ConsoleException("请选择要导入的文件", 400);
@@ -72,9 +72,7 @@ public class AdminController {
         }
         try {
             int n = faqIngest.ingestFile(name, file.getBytes());
-            return ResponseHelper.ok(java.util.Map.of(
-                    "file", name,
-                    "imported", n));
+            return ResponseHelper.ok(new com.hiox.server.api.vo.FaqImportVO(name, n));
         } catch (com.hiox.server.api.common.ConsoleException e) {
             throw e;
         } catch (Exception e) {

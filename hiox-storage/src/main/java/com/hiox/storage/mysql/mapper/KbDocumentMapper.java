@@ -47,4 +47,38 @@ public interface KbDocumentMapper {
 
     /** 删除文档元数据记录（切片由 KbChunkMapper 单独清理）。 */
     int deleteByDocId(@Param("docId") String docId);
+
+    // ------------------------------------------------------- 图谱 / Wiki 任务态
+
+    /** 图谱抽取待处理：PENDING 且库开启图谱与启用的 READY 文档。 */
+    List<KbDocumentEntity> selectGraphProcessable();
+
+    /** Wiki 生成待处理：PENDING 且库开启 Wiki 与启用的 READY 文档。 */
+    List<KbDocumentEntity> selectWikiProcessable();
+
+    /** 图谱任务态流转：PENDING→PROCESSING→READY/FAILED（retryCount+error 同步记录）。 */
+    int updateGraphState(@Param("docId") String docId, @Param("status") String status,
+                         @Param("retryCount") Integer retryCount, @Param("error") String error);
+
+    /** Wiki 任务态流转：同 updateGraphState。 */
+    int updateWikiState(@Param("docId") String docId, @Param("status") String status,
+                        @Param("retryCount") Integer retryCount, @Param("error") String error);
+
+    /** 启动恢复：中断的图谱抽取 PROCESSING 行放回队列。 */
+    int resetGraphProcessingToPending();
+
+    /** 启动恢复：中断的 Wiki 生成 PROCESSING 行放回队列。 */
+    int resetWikiProcessingToPending();
+
+    /** 重建/入队单文档图谱抽取（retry 与错误清零）。 */
+    int resetGraphQueue(@Param("docId") String docId);
+
+    /** 重建/入队单文档 Wiki 生成（retry 与错误清零）。 */
+    int resetWikiQueue(@Param("docId") String docId);
+
+    /** 库级入队：该库全部 READY 文档重置图谱任务（开关打开/整体重建）。 */
+    int enqueueGraphForLibrary(@Param("libraryId") String libraryId);
+
+    /** 库级入队：该库全部 READY 文档重置 Wiki 任务。 */
+    int enqueueWikiForLibrary(@Param("libraryId") String libraryId);
 }

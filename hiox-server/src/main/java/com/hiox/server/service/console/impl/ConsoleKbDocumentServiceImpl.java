@@ -74,7 +74,7 @@ public class ConsoleKbDocumentServiceImpl implements ConsoleKbDocumentService {
             return counts.entrySet().stream()
                     .map(e -> new KbDocVO(e.getKey(), kbChunks.titleOf(e.getKey()).orElse(""),
                             null, null, null, null, e.getValue(), SliceMode.AUTO.name(),
-                            "READY", 0, null))
+                            "READY", 0, null, "", "", "", ""))
                     .sorted((a, b) -> Integer.compare(b.chunks(), a.chunks()))
                     .toList();
         }

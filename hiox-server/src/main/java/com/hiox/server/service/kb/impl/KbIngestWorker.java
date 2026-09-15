@@ -115,6 +115,9 @@ public class KbIngestWorker {
             kbDocuments.updateTaskState(doc.getDocId(), "READY", 0, "", chunks);
             // ingestBinary 内部 upsert 会把 library_id 置空，完成后按任务行重新挂库
             reattach(doc);
+            // 库开启图谱/Wiki 时入队派生任务（首次摄取与重传覆盖都会走到这里）；
+            // 入队失败不影响摄取结果，可在后台手动重建
+            enqueueDerivedTasks(doc);
             log.info("[kb-ingest] {} 摄取完成，{} 切片", doc.getDocId(), chunks);
         } catch (Exception e) {
             int retry = attempted + 1;
@@ -151,6 +154,27 @@ public class KbIngestWorker {
             }
         } catch (Exception ignoreAttach) {
             // 挂库失败不影响摄取结果，可在列表中手动重传修复
+        }
+    }
+
+    /** 库开启图谱/Wiki 时按开关重置派生任务队列（retry 与错误清零，由各自 Worker 接管）。 */
+    private void enqueueDerivedTasks(KbDocumentEntity doc) {
+        if (doc.getLibraryId() == null || doc.getLibraryId().isBlank()) {
+            return;
+        }
+        try {
+            var lib = consoleQuery.selectLibrary(doc.getLibraryId());
+            if (lib == null) {
+                return;
+            }
+            if (lib.graphEnabled() == 1) {
+                kbDocuments.resetGraphQueue(doc.getDocId());
+            }
+            if (lib.wikiEnabled() == 1) {
+                kbDocuments.resetWikiQueue(doc.getDocId());
+            }
+        } catch (Exception ignoreEnqueue) {
+            // 派生任务入队失败只告警：可在后台对库/文档手动重建
         }
     }
 

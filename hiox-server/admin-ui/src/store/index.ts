@@ -34,6 +34,10 @@ export interface KbLibraryRow {
   sliceConfig: string
   /** 1=启用 / 0=禁用（禁用的库文档不参与检索） */
   enabled?: number
+  /** 知识图谱 / Wiki 开关（1/0）与库级本体 JSON */
+  graphEnabled?: number
+  wikiEnabled?: number
+  ontology?: string
   createdAt: string
   docCount: number
   chunkCount: number

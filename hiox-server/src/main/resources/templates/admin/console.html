@@ -12,8 +12,8 @@
   - 页面局部复杂交互由 Vue 组件接管（源码：hiox-server/admin-ui，构建产物输出至 static/admin）
   - 开发期设置 admin-ui.dev=true 走 Vite Dev Server（HMR 热更新）；默认引用构建产物
 -->
-<link rel="stylesheet" th:href="@{/admin/assets/index.css}" th:if="${not adminUiDev}">
-<script type="module" th:src="@{/admin/assets/admin-app.js}" th:if="${not adminUiDev}"></script>
+<link rel="stylesheet" th:href="@{/admin/assets/index.css(v=${assetVersion})}" th:if="${not adminUiDev}">
+<script type="module" th:src="@{/admin/assets/admin-app.js(v=${assetVersion})}" th:if="${not adminUiDev}"></script>
 <script src="http://localhost:5175/@vite/client" th:if="${adminUiDev}"></script>
 <script type="module" src="http://localhost:5175/src/main.js" th:if="${adminUiDev}"></script>
 <style>

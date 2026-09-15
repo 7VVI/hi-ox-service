@@ -27,4 +27,7 @@ public interface KbChunkMapper {
 
     /** 文档切片计数（筛选条件同 selectByDocument）。 */
     long countByDocument(@Param("docId") String docId, @Param("q") String q);
+
+    /** 按 chunk_id 批量取切片（图谱检索回表取实体挂载的原文；失效 id 自然跳过）。 */
+    List<KbChunkEntity> selectByIds(@Param("ids") List<Long> ids);
 }

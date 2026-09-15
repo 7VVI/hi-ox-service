@@ -305,6 +305,73 @@ public class HarnessConfig {
     @ConfigurationProperties(prefix = "hiox.milvus")
     public MilvusSettings milvusSettings() { return new MilvusSettings(); }
 
+    /** 知识图谱 + Wiki 配置（hiox.graph.*）：Neo4j 连接与抽取/生成参数。 */
+    public static class GraphSettings {
+        /** 总开关：false 时图谱抽取/检索与 Wiki 生成全部静默跳过（Neo4j 未部署的降级形态）。 */
+        private boolean enabled = false;
+        private Neo4j neo4j = new Neo4j();
+        private Extract extract = new Extract();
+        private Wiki wiki = new Wiki();
+
+        public boolean isEnabled() { return enabled; }
+        public void setEnabled(boolean enabled) { this.enabled = enabled; }
+        public Neo4j getNeo4j() { return neo4j; }
+        public void setNeo4j(Neo4j neo4j) { this.neo4j = neo4j; }
+        public Extract getExtract() { return extract; }
+        public void setExtract(Extract extract) { this.extract = extract; }
+        public Wiki getWiki() { return wiki; }
+        public void setWiki(Wiki wiki) { this.wiki = wiki; }
+
+        public static class Neo4j {
+            private String uri = "";
+            private String username = "neo4j";
+            private String password = "";
+
+            public String getUri() { return uri; }
+            public void setUri(String uri) { this.uri = uri; }
+            public String getUsername() { return username; }
+            public void setUsername(String username) { this.username = username; }
+            public String getPassword() { return password; }
+            public void setPassword(String password) { this.password = password; }
+        }
+
+        public static class Extract {
+            private int concurrency = 2;
+            private int maxChunksPerDoc = 200;
+            private long llmTimeoutSeconds = 60;
+
+            public int getConcurrency() { return concurrency; }
+            public void setConcurrency(int concurrency) { this.concurrency = concurrency; }
+            public int getMaxChunksPerDoc() { return maxChunksPerDoc; }
+            public void setMaxChunksPerDoc(int maxChunksPerDoc) { this.maxChunksPerDoc = maxChunksPerDoc; }
+            public long getLlmTimeoutSeconds() { return llmTimeoutSeconds; }
+            public void setLlmTimeoutSeconds(long llmTimeoutSeconds) { this.llmTimeoutSeconds = llmTimeoutSeconds; }
+        }
+
+        public static class Wiki {
+            private int maxEntityPagesPerDoc = 10;
+            private long llmTimeoutSeconds = 90;
+
+            public int getMaxEntityPagesPerDoc() { return maxEntityPagesPerDoc; }
+            public void setMaxEntityPagesPerDoc(int maxEntityPagesPerDoc) { this.maxEntityPagesPerDoc = maxEntityPagesPerDoc; }
+            public long getLlmTimeoutSeconds() { return llmTimeoutSeconds; }
+            public void setLlmTimeoutSeconds(long llmTimeoutSeconds) { this.llmTimeoutSeconds = llmTimeoutSeconds; }
+        }
+    }
+
+    @Bean
+    @ConfigurationProperties(prefix = "hiox.graph")
+    public GraphSettings graphSettings() { return new GraphSettings(); }
+
+    /** 知识图谱存储（Neo4j Bolt）；enabled=false 时仅构造不连接，各使用方 available() 短路。 */
+    @Bean
+    public com.hiox.storage.graph.Neo4jGraphStore neo4jGraphStore(GraphSettings graph) {
+        return new com.hiox.storage.graph.Neo4jGraphStore(
+                graph.getNeo4j().getUri(), graph.getNeo4j().getUsername(), graph.getNeo4j().getPassword());
+    }
+
+    // 图谱抽取服务（GraphExtractService）为 @Service 组件，经构造器 @Value 绑定 hiox.graph.extract.* 配置
+
     /** 向量模型仅来自「模型管理」：可热替换客户端初始为 null（未配置 EMBED 模型时无向量能力）。 */
     @Bean
     public com.hiox.server.model.ReloadableEmbeddingClient reloadableEmbeddingClient() {
@@ -351,6 +418,16 @@ public class HarnessConfig {
                                                  com.hiox.server.model.ReloadableEmbeddingClient embedding) {
         return new MilvusKbChunkStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
                 milvus.getPassword(), embeddingDims(modelConfigMapper), embedding, milvus.getKbCollection());
+    }
+
+    /** Wiki 百科向量镜像（kb_wiki 集合）：页面生成/编辑后同步，供 Wiki 语义检索路。 */
+    @Bean
+    public com.hiox.storage.milvus.KbWikiMilvusStore milvusWikiStore(
+            MilvusSettings milvus,
+            com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
+            com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        return new com.hiox.storage.milvus.KbWikiMilvusStore(milvus.getHost(), milvus.getPort(),
+                milvus.getUsername(), milvus.getPassword(), embeddingDims(modelConfigMapper), embedding);
     }
 
     @Bean
@@ -536,7 +613,7 @@ public class HarnessConfig {
         safelyRegister(registry, llm);
         safelyRegister(registry, truncate);
         log.info("[harness] 标题生成: {} → {}（失败/熔断滑落）", llm.name(), truncate.name());
-        return new TitleService(sessions, List.of(llm, truncate));
+        return new com.hiox.server.service.impl.TitleServiceImpl(sessions, List.of(llm, truncate));
     }
 
     // ---------- 可观测性（Step/Span 追踪） ----------
@@ -564,7 +641,12 @@ public class HarnessConfig {
                                  ExtensionRegistry registry,
                                  MilvusFaqStore milvusFaqStore,
                                  MilvusKbChunkStore milvusKbChunkStore,
+                                 com.hiox.storage.milvus.KbWikiMilvusStore milvusWikiStore,
+                                 com.hiox.storage.graph.Neo4jGraphStore neo4jGraphStore,
+                                 GraphSettings graphSettings,
                                  ObjectProvider<MySqlDatabase> mysql,
+                                 com.hiox.storage.mysql.mapper.KbChunkMapper kbChunkMapper,
+                                 com.hiox.storage.mysql.mapper.ConsoleQueryMapper consoleQueryMapper,
                                  com.hiox.agent.skill.SkillRegistry skills,
                                  com.hiox.agent.trace.SpanSink spanSink,
                                  com.hiox.server.model.EmbeddingManager embeddingManager,
@@ -599,6 +681,26 @@ public class HarnessConfig {
         if (database != null) {
             registry.registerExplicit(new MySqlKeywordRetriever(database),
                     Retriever.class, 30, "*", "rag.mysql-keyword");
+
+            // Wiki 百科语义检索（kb_wiki 集合，优先级 23）：库开关实时过滤
+            if (milvusWikiStore.available()) {
+                registry.registerExplicit(
+                        new com.hiox.storage.milvus.KbWikiRetriever(milvusWikiStore,
+                                consoleQueryMapper::selectWikiEnabledLibraries),
+                        Retriever.class, 23, "*", "rag.milvus-wiki");
+                log.info("[harness] Milvus Wiki 检索器已注册");
+            }
+
+            // 知识图谱检索（实体一跳邻居补充召回，优先级 24）：总开关 + Neo4j 健康双门槛
+            if (graphSettings.isEnabled() && neo4jGraphStore.available()) {
+                registry.registerExplicit(
+                        new com.hiox.storage.graph.KbGraphRetriever(neo4jGraphStore, kbChunkMapper,
+                                consoleQueryMapper::selectGraphEnabledLibraries),
+                        Retriever.class, 24, "*", "rag.kb-graph");
+                log.info("[harness] 知识图谱检索器已注册");
+            } else {
+                log.info("[harness] 知识图谱检索未启用（hiox.graph.enabled=false 或 Neo4j 不可达）");
+            }
         }
 
         PreprocessPipeline pipeline = new PreprocessPipeline(List.of(

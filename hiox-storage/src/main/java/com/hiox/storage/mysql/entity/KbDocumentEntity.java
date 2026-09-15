@@ -48,6 +48,24 @@ public class KbDocumentEntity {
     /** 最近一次摄取失败原因。 */
     @TableField("last_error")
     private String lastError;
+    /** 图谱抽取任务态：''(未启用)/PENDING/PROCESSING/READY/FAILED。 */
+    @TableField("graph_status")
+    private String graphStatus;
+    /** 最近一次图谱抽取失败原因。 */
+    @TableField("graph_error")
+    private String graphError;
+    /** 图谱抽取失败重试次数。 */
+    @TableField("graph_retry_count")
+    private Integer graphRetryCount;
+    /** Wiki 生成任务态：''/PENDING/PROCESSING/READY/FAILED。 */
+    @TableField("wiki_status")
+    private String wikiStatus;
+    /** 最近一次 Wiki 生成失败原因。 */
+    @TableField("wiki_error")
+    private String wikiError;
+    /** Wiki 生成失败重试次数。 */
+    @TableField("wiki_retry_count")
+    private Integer wikiRetryCount;
 
     public String getDocId() { return docId; }
     public void setDocId(String docId) { this.docId = docId; }
@@ -83,4 +101,16 @@ public class KbDocumentEntity {
     public void setRetryCount(Integer retryCount) { this.retryCount = retryCount; }
     public String getLastError() { return lastError; }
     public void setLastError(String lastError) { this.lastError = lastError; }
+    public String getGraphStatus() { return graphStatus; }
+    public void setGraphStatus(String graphStatus) { this.graphStatus = graphStatus; }
+    public String getGraphError() { return graphError; }
+    public void setGraphError(String graphError) { this.graphError = graphError; }
+    public Integer getGraphRetryCount() { return graphRetryCount; }
+    public void setGraphRetryCount(Integer graphRetryCount) { this.graphRetryCount = graphRetryCount; }
+    public String getWikiStatus() { return wikiStatus; }
+    public void setWikiStatus(String wikiStatus) { this.wikiStatus = wikiStatus; }
+    public String getWikiError() { return wikiError; }
+    public void setWikiError(String wikiError) { this.wikiError = wikiError; }
+    public Integer getWikiRetryCount() { return wikiRetryCount; }
+    public void setWikiRetryCount(Integer wikiRetryCount) { this.wikiRetryCount = wikiRetryCount; }
 }

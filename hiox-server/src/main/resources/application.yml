@@ -76,6 +76,21 @@ hiox:
     kb-collection: kb_knowledge   # KB 分块向量集合（摄取时自动镜像，与 FAQ 集合分离）
     username: "admin"            # 预留鉴权参数（未开启鉴权留空）
     password: "admin"
+  graph:
+    # 知识图谱 + Wiki 总开关（参考 WeKnora GraphRAG）：Neo4j 未部署时保持 false，
+    # 图谱抽取/检索静默降级，Wiki 仍可用（仅摘要页+索引页，无实体词条）
+    enabled: true
+    neo4j:
+      uri: bolt://172.16.39.43:7687
+      username: "neo4j"
+      password: "neo4j123"
+    extract:
+      concurrency: 2          # 单文档抽取的并发 LLM 调用数
+      max-chunks-per-doc: 200 # 单文档参与图谱抽取的最大切片数
+      llm-timeout-seconds: 60
+    wiki:
+      max-entity-pages-per-doc: 10   # 每文档生成的实体词条页上限（按图谱实体度数取 top）
+      llm-timeout-seconds: 90
   stats:
     active:
       enabled: true                        # 活跃会话 Redis 统计开关（false=趋势仅用 MySQL 落盘历史）

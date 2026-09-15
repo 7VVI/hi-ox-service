@@ -1,5 +1,7 @@
 package com.hiox.server.service;
 
+import com.hiox.server.service.impl.TitleServiceImpl;
+
 import com.hiox.agent.session.SessionRepository;
 import com.hiox.agent.session.SessionState;
 import com.hiox.agent.title.TitleGenerator;
@@ -66,7 +68,7 @@ class TitleServiceTest {
         var repo = new SessionRepository.InMemory();
         String cid = newConversation(repo);
         var llm = new LlmStub(false);
-        var svc = new TitleService(repo, List.of(llm, new TruncateStub()));
+        var svc = new TitleServiceImpl(repo, List.of(llm, new TruncateStub()));
 
         svc.onFirstTurnCompleted(cid).get(5, TimeUnit.SECONDS);
 
@@ -78,7 +80,7 @@ class TitleServiceTest {
     void llmFailureKeepsFallbackTitle() throws Exception {
         var repo = new SessionRepository.InMemory();
         String cid = newConversation(repo);
-        var svc = new TitleService(repo, List.of(new LlmStub(true), new TruncateStub()));
+        var svc = new TitleServiceImpl(repo, List.of(new LlmStub(true), new TruncateStub()));
 
         svc.onFirstTurnCompleted(cid).get(5, TimeUnit.SECONDS);
 
@@ -89,7 +91,7 @@ class TitleServiceTest {
     void circuitOpensSkipsLlmForLaterConversations() throws Exception {
         var repo = new SessionRepository.InMemory();
         var llm = new LlmStub(true);
-        var svc = new TitleService(repo, List.of(llm, new TruncateStub()));
+        var svc = new TitleServiceImpl(repo, List.of(llm, new TruncateStub()));
 
         // 3 个会话连续失败 → 熔断打开（3 样本、失败率 100%）
         for (int i = 0; i < 3; i++) {
@@ -110,7 +112,7 @@ class TitleServiceTest {
         var repo = new SessionRepository.InMemory();
         String cid = newConversation(repo);
         var llm = new LlmStub(false);
-        var svc = new TitleService(repo, List.of(llm, new TruncateStub()));
+        var svc = new TitleServiceImpl(repo, List.of(llm, new TruncateStub()));
 
         svc.onFirstTurnCompleted(cid).get(5, TimeUnit.SECONDS);
         svc.onFirstTurnCompleted(cid).get(5, TimeUnit.SECONDS);
@@ -121,7 +123,7 @@ class TitleServiceTest {
 
     @Test
     void unknownConversationYieldsNullTitle() {
-        var svc = new TitleService(new SessionRepository.InMemory(), List.of(new TruncateStub()));
+        var svc = new TitleServiceImpl(new SessionRepository.InMemory(), List.of(new TruncateStub()));
         assertEquals(null, svc.titleOf("conv_missing"));
     }
 }

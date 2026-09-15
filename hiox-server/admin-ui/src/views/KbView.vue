@@ -3,10 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import {
   BookMarked, Fingerprint, Search, LayoutGrid, List, Plus, FolderOpen, Trash2,
   Folder, FileText, Shuffle, Layers, ArrowLeft, Settings2, CloudUpload,
-  Eye, Calendar, Pencil, X, MoreHorizontal, Download,
+  Eye, Calendar, Pencil, X, MoreHorizontal, Download, Share2, BookOpen,
 } from 'lucide-vue-next'
 import SearchBox from '@/components/SearchBox.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import GraphPanel from '@/components/kb/GraphPanel.vue'
+import WikiPanel from '@/components/kb/WikiPanel.vue'
 import { api, uploadXhr } from '@/api'
 import { store, onAction } from '@/store'
 import type { KbLibraryRow } from '@/store'
@@ -76,7 +78,7 @@ const docs = ref<KbDoc[]>([])
 const docTotal = ref(0)
 const chunkTotal = ref(0)
 const detailLib = ref<KbLib>({ libraryId: '', name: '', description: '', embedModel: '', sliceMode: 'AUTO', sliceConfig: '', createdAt: '', docCount: 0, chunkCount: 0 })
-const docTab = ref<'docs' | 'set' | 'test'>('docs')
+const docTab = ref<'docs' | 'set' | 'graph' | 'wiki' | 'test'>('docs')
 
 const uploadInput = ref<HTMLInputElement | null>(null)
 
@@ -113,7 +115,9 @@ function scheduleRefresh(): void {
   if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null }
   if (!detailVisible.value) return
   const busy = docs.value.some(k => ['PENDING', 'PROCESSING'].includes((k.status || '').toUpperCase())
-    || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3))
+    || ((k.status || '').toUpperCase() === 'FAILED' && Number(k.retryCount || 0) < 3)
+    || ['PENDING', 'PROCESSING'].includes((k.graphStatus || '').toUpperCase())
+    || ['PENDING', 'PROCESSING'].includes((k.wikiStatus || '').toUpperCase()))
   if (busy) refreshTimer = setTimeout(() => {
     if (detailVisible.value && store.currentKbLibId) loadDocs(store.currentKbLibId)
   }, 3000)
@@ -702,6 +706,8 @@ onUnmounted(() => {
         <div class="px-5 pt-3 flex items-center gap-1 border-b border-slate-100 shrink-0">
           <button class="kb-doc-tab" :class="{ active: docTab === 'docs' }" @click="docTab = 'docs'"><FileText class="w-3.5 h-3.5 mr-1.5" />文档管理</button>
           <button class="kb-doc-tab" :class="{ active: docTab === 'set' }" @click="docTab = 'set'"><Settings2 class="w-3.5 h-3.5 mr-1.5" />参数设置</button>
+          <button class="kb-doc-tab" :class="{ active: docTab === 'graph' }" @click="docTab = 'graph'"><Share2 class="w-3.5 h-3.5 mr-1.5" />知识图谱</button>
+          <button class="kb-doc-tab" :class="{ active: docTab === 'wiki' }" @click="docTab = 'wiki'"><BookOpen class="w-3.5 h-3.5 mr-1.5" />Wiki 百科</button>
           <button class="kb-doc-tab" :class="{ active: docTab === 'test' }" @click="docTab = 'test'"><Pencil class="w-3.5 h-3.5 mr-1.5" />检索测试</button>
         </div>
 
@@ -794,8 +800,18 @@ onUnmounted(() => {
           </form>
         </div>
 
+        <!-- 知识图谱 -->
+        <div v-else-if="docTab === 'graph'" class="flex-1 flex flex-col overflow-hidden">
+          <GraphPanel :lib="detailLib" :docs="docs" />
+        </div>
+
+        <!-- Wiki 百科 -->
+        <div v-else-if="docTab === 'wiki'" class="flex-1 flex flex-col overflow-hidden">
+          <WikiPanel :lib="detailLib" :docs="docs" />
+        </div>
+
         <!-- 检索测试 -->
-        <div v-else class="flex-1 overflow-y-auto">
+        <div v-else-if="docTab === 'test'" class="flex-1 overflow-y-auto">
           <div class="p-6">
             <div class="flex gap-2.5">
               <input v-model="testQ" class="text-input flex-1" placeholder="输入问题，验证知识库召回效果" @keydown.enter="runTest()">

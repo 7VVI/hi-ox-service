@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.KbWikiPageMapper">
+
+    <!-- 生成链路 upsert：同 (library_id, slug) 覆盖正文并 version+1（幂等重建语义） -->
+    <insert id="upsertPage" parameterType="com.hiox.storage.mysql.entity.KbWikiPageEntity">
+        INSERT INTO kb_wiki_page(page_id, library_id, doc_id, slug, title, page_type, category,
+                                 content, aliases, source_refs, links, version, status)
+        VALUES (#{pageId}, #{libraryId}, #{docId}, #{slug}, #{title}, #{pageType}, #{category},
+                #{content}, #{aliases}, #{sourceRefs}, #{links}, #{version}, #{status})
+        ON DUPLICATE KEY UPDATE
+          title       = VALUES(title),
+          category    = VALUES(category),
+          content     = VALUES(content),
+          aliases     = VALUES(aliases),
+          source_refs = VALUES(source_refs),
+          links       = VALUES(links),
+          doc_id      = VALUES(doc_id),
+          status      = VALUES(status),
+          version     = kb_wiki_page.version + 1
+    </insert>
+
+    <!-- 手工编辑（版本 +1；links 由服务层 linkify 重算后传入） -->
+    <update id="updatePage">
+        UPDATE kb_wiki_page
+        SET title = #{title}, content = #{content}, aliases = #{aliases},
+            links = #{links}, version = version + 1
+        WHERE page_id = #{pageId}
+    </update>
+
+    <update id="updateLinks">
+        UPDATE kb_wiki_page SET links = #{links} WHERE page_id = #{pageId}
+    </update>
+
+    <select id="selectByLibrary" resultType="com.hiox.storage.mysql.entity.KbWikiPageEntity">
+        SELECT * FROM kb_wiki_page WHERE library_id = #{libraryId} ORDER BY page_type, page_id ASC
+    </select>
+
+    <select id="selectById" resultType="com.hiox.storage.mysql.entity.KbWikiPageEntity">
+        SELECT * FROM kb_wiki_page WHERE page_id = #{pageId}
+    </select>
+
+    <select id="selectBySlug" resultType="com.hiox.storage.mysql.entity.KbWikiPageEntity">
+        SELECT * FROM kb_wiki_page WHERE library_id = #{libraryId} AND slug = #{slug}
+    </select>
+
+    <delete id="deleteById">
+        DELETE FROM kb_wiki_page WHERE page_id = #{pageId}
+    </delete>
+
+    <delete id="deleteByDoc">
+        DELETE FROM kb_wiki_page WHERE library_id = #{libraryId} AND doc_id = #{docId}
+    </delete>
+
+    <delete id="deleteByLibrary">
+        DELETE FROM kb_wiki_page WHERE library_id = #{libraryId}
+    </delete>
+</mapper>

@@ -68,4 +68,62 @@
     <delete id="deleteByDocId">
         DELETE FROM kb_document WHERE doc_id = #{docId}
     </delete>
+
+    <!-- ===================== 图谱 / Wiki 任务态 ===================== -->
+
+    <!-- 图谱抽取待处理：仅取库开启图谱(l.graph_enabled)且库启用、摄取已 READY 的文档 -->
+    <select id="selectGraphProcessable" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        SELECT d.* FROM kb_document d
+        JOIN kb_library l ON l.library_id = d.library_id
+        WHERE d.graph_status = 'PENDING' AND d.status = 'READY'
+          AND l.graph_enabled = 1 AND l.enabled = 1
+        ORDER BY d.ingested_at LIMIT 3
+    </select>
+
+    <select id="selectWikiProcessable" resultType="com.hiox.storage.mysql.entity.KbDocumentEntity">
+        SELECT d.* FROM kb_document d
+        JOIN kb_library l ON l.library_id = d.library_id
+        WHERE d.wiki_status = 'PENDING' AND d.status = 'READY'
+          AND l.wiki_enabled = 1 AND l.enabled = 1
+        ORDER BY d.ingested_at LIMIT 3
+    </select>
+
+    <update id="updateGraphState">
+        UPDATE kb_document SET graph_status = #{status}, graph_retry_count = #{retryCount},
+               graph_error = #{error} WHERE doc_id = #{docId}
+    </update>
+
+    <update id="updateWikiState">
+        UPDATE kb_document SET wiki_status = #{status}, wiki_retry_count = #{retryCount},
+               wiki_error = #{error} WHERE doc_id = #{docId}
+    </update>
+
+    <update id="resetGraphProcessingToPending">
+        UPDATE kb_document SET graph_status = 'PENDING' WHERE graph_status = 'PROCESSING'
+    </update>
+
+    <update id="resetWikiProcessingToPending">
+        UPDATE kb_document SET wiki_status = 'PENDING' WHERE wiki_status = 'PROCESSING'
+    </update>
+
+    <update id="resetGraphQueue">
+        UPDATE kb_document SET graph_status = 'PENDING', graph_retry_count = 0,
+               graph_error = '' WHERE doc_id = #{docId}
+    </update>
+
+    <update id="resetWikiQueue">
+        UPDATE kb_document SET wiki_status = 'PENDING', wiki_retry_count = 0,
+               wiki_error = '' WHERE doc_id = #{docId}
+    </update>
+
+    <!-- 库级入队：READY 文档整体重置（开关打开/重建）；status='ACTIVE' 是存量 READY 别名 -->
+    <update id="enqueueGraphForLibrary">
+        UPDATE kb_document SET graph_status = 'PENDING', graph_retry_count = 0, graph_error = ''
+        WHERE library_id = #{libraryId} AND status IN ('READY', 'ACTIVE')
+    </update>
+
+    <update id="enqueueWikiForLibrary">
+        UPDATE kb_document SET wiki_status = 'PENDING', wiki_retry_count = 0, wiki_error = ''
+        WHERE library_id = #{libraryId} AND status IN ('READY', 'ACTIVE')
+    </update>
 </mapper>

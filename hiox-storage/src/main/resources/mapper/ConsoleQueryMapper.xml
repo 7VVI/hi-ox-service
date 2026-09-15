@@ -57,7 +57,7 @@
         DELETE FROM chat_conversation WHERE id = #{id}
     </delete>
 
-    <!-- 文档清单（含归档元数据与异步摄取任务态），按首次上传时间倒序 -->
+    <!-- 文档清单（含归档元数据与异步摄取/图谱/Wiki 任务态），按首次上传时间倒序 -->
     <select id="selectKbDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
@@ -69,7 +69,11 @@
                slice_mode    AS sliceMode,
                CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
                retry_count   AS retryCount,
-               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
+               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt,
+               graph_status  AS graphStatus,
+               graph_error   AS graphError,
+               wiki_status   AS wikiStatus,
+               wiki_error    AS wikiError
         FROM kb_document
         WHERE status IN ('ACTIVE', 'READY', 'PENDING', 'PROCESSING', 'FAILED')
         ORDER BY COALESCE(created_at, ingested_at) DESC
@@ -87,19 +91,27 @@
                slice_mode    AS sliceMode,
                CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
                retry_count   AS retryCount,
-               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
+               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt,
+               graph_status  AS graphStatus,
+               graph_error   AS graphError,
+               wiki_status   AS wikiStatus,
+               wiki_error    AS wikiError
         FROM kb_document
         WHERE doc_id = #{docId}
     </select>
 
-    <!-- 知识库新建/设置（同 id 幂等覆盖）；enabled=1/0 库级启停 -->
+    <!-- 知识库新建/设置（同 id 幂等覆盖）；enabled=1/0 库级启停；graph/wiki 开关与本体随存 -->
     <insert id="upsertLibrary">
-        INSERT INTO kb_library(library_id, name, description, embed_model, slice_mode, slice_config, enabled)
-        VALUES (#{libraryId}, #{name}, #{description}, #{embedModel}, #{sliceMode}, #{sliceConfig}, #{enabled})
+        INSERT INTO kb_library(library_id, name, description, embed_model, slice_mode, slice_config,
+                               enabled, graph_enabled, wiki_enabled, ontology)
+        VALUES (#{libraryId}, #{name}, #{description}, #{embedModel}, #{sliceMode}, #{sliceConfig},
+                #{enabled}, #{graphEnabled}, #{wikiEnabled}, #{ontology})
         ON DUPLICATE KEY UPDATE
           name = VALUES(name), description = VALUES(description),
           embed_model = VALUES(embed_model), slice_mode = VALUES(slice_mode),
-          slice_config = VALUES(slice_config), enabled = VALUES(enabled)
+          slice_config = VALUES(slice_config), enabled = VALUES(enabled),
+          graph_enabled = VALUES(graph_enabled), wiki_enabled = VALUES(wiki_enabled),
+          ontology = VALUES(ontology)
     </insert>
 
     <!-- 知识库列表（附文档数/分块数汇总） -->
@@ -111,6 +123,9 @@
                l.slice_mode                                            AS sliceMode,
                l.slice_config                                          AS sliceConfig,
                l.enabled                                               AS enabled,
+               l.graph_enabled                                         AS graphEnabled,
+               l.wiki_enabled                                          AS wikiEnabled,
+               l.ontology                                              AS ontology,
                DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i')             AS createdAt,
                (SELECT count(*) FROM kb_document d
                  WHERE d.library_id = l.library_id)                    AS docCount,
@@ -121,19 +136,22 @@
     </select>
 
     <select id="selectLibrary" resultType="com.hiox.storage.mysql.vo.KbLibraryVO">
-        SELECT library_id                                                AS libraryId,
-               name                                                      AS name,
-               description                                               AS description,
-               embed_model                                               AS embedModel,
-               slice_mode                                                AS sliceMode,
-               slice_config                                              AS sliceConfig,
-               enabled                                                   AS enabled,
-               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i')                 AS createdAt,
+        SELECT library_id                                              AS libraryId,
+               name                                                    AS name,
+               description                                             AS description,
+               embed_model                                             AS embedModel,
+               slice_mode                                              AS sliceMode,
+               slice_config                                            AS sliceConfig,
+               enabled                                                 AS enabled,
+               graph_enabled                                           AS graphEnabled,
+               wiki_enabled                                            AS wikiEnabled,
+               ontology                                                AS ontology,
+               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i')               AS createdAt,
                (SELECT count(*) FROM kb_document d
-                 WHERE d.library_id = k.library_id)                      AS docCount,
+                 WHERE d.library_id = kb_library.library_id)           AS docCount,
                (SELECT COALESCE(sum(d.chunk_count), 0) FROM kb_document d
-                 WHERE d.library_id = k.library_id)                      AS chunkCount
-        FROM kb_library k
+                 WHERE d.library_id = kb_library.library_id)           AS chunkCount
+        FROM kb_library
         WHERE library_id = #{libraryId}
     </select>
 
@@ -141,7 +159,7 @@
         DELETE FROM kb_library WHERE library_id = #{libraryId}
     </delete>
 
-    <!-- 库内文档清单（含文档级切片策略、归档元数据与异步摄取任务态），按首次上传时间倒序 -->
+    <!-- 库内文档清单（含文档级切片策略、归档元数据与异步摄取/图谱/Wiki 任务态），按首次上传时间倒序 -->
     <select id="selectLibraryDocuments" resultType="com.hiox.storage.mysql.vo.KbDocVO">
         SELECT doc_id        AS docId,
                title         AS title,
@@ -153,7 +171,11 @@
                slice_mode    AS sliceMode,
                CASE WHEN status = 'ACTIVE' THEN 'READY' ELSE status END AS status,
                retry_count   AS retryCount,
-               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt
+               DATE_FORMAT(ingested_at, '%Y-%m-%d %H:%i') AS ingestedAt,
+               graph_status  AS graphStatus,
+               graph_error   AS graphError,
+               wiki_status   AS wikiStatus,
+               wiki_error    AS wikiError
         FROM kb_document
         WHERE library_id = #{libraryId}
         ORDER BY COALESCE(created_at, ingested_at) DESC
@@ -167,6 +189,16 @@
             slice_config = #{sliceConfig}
         WHERE doc_id = #{docId}
     </update>
+
+    <!-- 图谱检索器的库过滤范围：库启用 + 图谱开关打开 -->
+    <select id="selectGraphEnabledLibraries" resultType="string">
+        SELECT library_id FROM kb_library WHERE enabled = 1 AND graph_enabled = 1
+    </select>
+
+    <!-- Wiki 检索器的库过滤范围：库启用 + Wiki 开关打开 -->
+    <select id="selectWikiEnabledLibraries" resultType="string">
+        SELECT library_id FROM kb_library WHERE enabled = 1 AND wiki_enabled = 1
+    </select>
 
     <!-- ===================== 反馈效果 ===================== -->
 

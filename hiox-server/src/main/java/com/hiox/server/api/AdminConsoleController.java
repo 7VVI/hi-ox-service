@@ -20,6 +20,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 public class AdminConsoleController {
 
     private final boolean adminUiDev;
+    /** 静态资源版本号（应用启动时间戳）：产物文件名固定无散列，用查询参数使每次重启后浏览器缓存失效。 */
+    private final String assetVersion = String.valueOf(System.currentTimeMillis());
 
     public AdminConsoleController(@Value("${admin-ui.dev:false}") boolean adminUiDev) {
         this.adminUiDev = adminUiDev;
@@ -30,6 +32,7 @@ public class AdminConsoleController {
         response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
         response.setHeader("Pragma", "no-cache");
         model.addAttribute("adminUiDev", adminUiDev);
+        model.addAttribute("assetVersion", assetVersion);
         return "admin/console";
     }
 }

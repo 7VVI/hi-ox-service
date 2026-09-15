@@ -76,11 +76,12 @@ public interface ConsoleQueryMapper {
 
     // ------------------------------------------------------------- 知识库实体
 
-    /** 知识库新建/设置（同 libraryId 幂等覆盖）；enabled=1/0 控制库级启停。 */
+    /** 知识库新建/设置（同 libraryId 幂等覆盖）；enabled=1/0 控制库级启停；graph/wiki 开关与本体 JSON 随存。 */
     int upsertLibrary(@Param("libraryId") String libraryId, @Param("name") String name,
                       @Param("description") String description, @Param("embedModel") String embedModel,
                       @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig,
-                      @Param("enabled") int enabled);
+                      @Param("enabled") int enabled, @Param("graphEnabled") int graphEnabled,
+                      @Param("wikiEnabled") int wikiEnabled, @Param("ontology") String ontology);
 
     /** 知识库列表（附文档数/分块数汇总），按创建时间倒序。 */
     List<KbLibraryVO> selectLibraries();
@@ -97,4 +98,10 @@ public interface ConsoleQueryMapper {
     /** 文档挂载到知识库 + 记录文档级切片策略覆盖。 */
     int attachDocument(@Param("docId") String docId, @Param("libraryId") String libraryId,
                        @Param("sliceMode") String sliceMode, @Param("sliceConfig") String sliceConfig);
+
+    /** 已启用且图谱开关打开的库 ID（图谱检索器过滤范围）。 */
+    List<String> selectGraphEnabledLibraries();
+
+    /** 已启用且 Wiki 开关打开的库 ID（Wiki 检索器过滤范围）。 */
+    List<String> selectWikiEnabledLibraries();
 }

@@ -57,19 +57,19 @@ public class SkillAdminController {
 
     /** 启停切换：禁用后新会话技能目录立即过滤；老会话已快照目录不变，触发时引擎层跳过加载。 */
     @PostMapping("/{name}/enabled")
-    public Result<Map<String, Object>> setEnabled(@PathVariable String name,
+    public Result<com.hiox.server.api.vo.SkillToggleVO> setEnabled(@PathVariable String name,
                                                    @RequestParam(defaultValue = "true") boolean enabled) {
         if (!skillService.setEnabled(name, enabled)) {
             throw new com.hiox.server.api.common.ConsoleException("技能不存在：" + name, 404);
         }
-        return ResponseHelper.ok(Map.of("name", name, "enabled", enabled));
+        return ResponseHelper.ok(new com.hiox.server.api.vo.SkillToggleVO(name, enabled));
     }
 
     /** ZIP 压缩包上传创建（包内需含 SKILL.md，技能名取 frontmatter name）。 */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Result<Map<String, Object>> upload(@RequestPart("file") MultipartFile file) {
+    public Result<com.hiox.server.api.vo.SkillUploadVO> upload(@RequestPart("file") MultipartFile file) {
         String name = skillService.upload(file);
-        return ResponseHelper.ok(Map.of("name", name));
+        return ResponseHelper.ok(new com.hiox.server.api.vo.SkillUploadVO(name));
     }
 
     @DeleteMapping("/{name}")
