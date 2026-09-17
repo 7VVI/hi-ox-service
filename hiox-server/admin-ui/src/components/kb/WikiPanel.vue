@@ -155,8 +155,9 @@ function openBySlug(slug: string): void {
  */
 function renderWiki(content: string): string {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  // 互链标题解析用全库页面映射（出链可能指向本页 outgoing 之外的页面）
   const slugTitle = (slug: string) =>
-    (pageDetail.value?.outgoing || []).find((l: any) => l.slug === slug)?.title || slug
+    pages.value.find(x => x.slug === slug)?.title || slug
   // 行内渲染：先转义；行内代码用占位符保护（内部不再做加粗/斜体/互链替换）
   const codes: string[] = []
   const inline = (raw: string): string => {
@@ -345,12 +346,20 @@ async function deletePage(): Promise<void> {
 
 async function rebuild(docId?: string): Promise<void> {
   rebuilding.value = docId || 'all'
+  const wasOff = wikiOn.value !== 1
   try {
     await api('/admin/api/kb/libraries/' + encodeURIComponent(props.lib.libraryId) + '/wiki/rebuild', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(docId ? { docId } : {}),
     })
-    showToast('已加入生成队列，完成后自动刷新', 'success')
+    if (wasOff) {
+      // 后端重建会顺带开启库 Wiki 开关：同步前端状态与父组件列表，避免显示不一致
+      wikiOn.value = 1
+      props.lib.wikiEnabled = 1
+      showToast('已自动开启百科并加入生成队列', 'success')
+    } else {
+      showToast('已加入生成队列，完成后自动刷新', 'success')
+    }
     scheduleRefresh()
   } catch (e) { showToast(`重建失败：${(e as Error).message}`, 'error') }
   finally { rebuilding.value = '' }

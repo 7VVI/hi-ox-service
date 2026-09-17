@@ -61,4 +61,20 @@ class WikiLinkifyTest {
         assertEquals("", WikiLinkify.link("", List.of(ref("s", "t"))));
         assertEquals("正文", WikiLinkify.link("正文", List.of()));
     }
+
+    @Test
+    void fencedCodeBlocksAreNeverLinked() {
+        String content = "示例：\n```sql\nselect query, memory_usage from system.query_log\n```\n完毕";
+        String out = WikiLinkify.link(content, List.of(ref("e-q", "query"), ref("e-m", "memory_usage")));
+        // 代码块内实体名不得被改写为互链（破坏 SQL 示例），块外文本正常互链
+        assertTrue(out.contains("```sql\nselect query, memory_usage from system.query_log\n```"),
+                "代码块必须原样保留: " + out);
+        assertTrue(out.contains("示例："), "围栏外文本保留");
+    }
+
+    @Test
+    void inlineCodeIsNeverLinked() {
+        String out = WikiLinkify.link("字段 `query` 表示查询文本。", List.of(ref("e-q", "query")));
+        assertEquals("字段 `query` 表示查询文本。", out);
+    }
 }

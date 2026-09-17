@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#55C68E"/>
+      <stop offset="1" stop-color="#1FA467"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 5h21l16 16v28a9 9 0 0 1-9 9H18a9 9 0 0 1-9-9V14a9 9 0 0 1 9-9z" fill="url(#g)"/>
+  <path d="M39 5v10a6 6 0 0 0 6 6h10z" fill="#fff" opacity=".35"/>
+  <text x="32" y="38" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-size="15" font-weight="700" fill="#fff" text-anchor="middle" letter-spacing="1">XLS</text>
+</svg>

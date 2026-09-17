@@ -30,6 +30,16 @@ public final class WikiLinkify {
     }
 
     /**
+     * 互链保护段：围栏代码块 / 行内代码 / 已有 [[...]] 链接内的文本一律不改写——
+     * 否则 SQL 示例中的实体名会被替换成互链标记，直接破坏代码示例（对齐 WeKnora wiki_linkify 语义）。
+     */
+    private static final Pattern PROTECTED = Pattern.compile("```[\\s\\S]*?```|`[^`\\n]*`|\\[\\[[^\\]]+\\]\\]");
+
+    /** 互链候选词条：页面标题或别名 + 目标 slug。 */
+    private record Term(String text, String slug) {
+    }
+
+    /**
      * 对一篇正文执行互链：返回追加 {@code [[slug]]} 后的内容。
      *
      * @param content 原始 Markdown 正文
@@ -40,8 +50,6 @@ public final class WikiLinkify {
             return content == null ? "" : content;
         }
         // 候选词条：标题 + 别名，长词优先
-        record Term(String text, String slug) {
-        }
         List<Term> terms = new ArrayList<>();
         for (PageRef ref : others) {
             LinkedHashSet<String> names = new LinkedHashSet<>();
@@ -61,24 +69,25 @@ public final class WikiLinkify {
         if (terms.isEmpty()) {
             return content;
         }
-        // 按 [[...]] 分段：只在链接外文本里做替换
-        List<String> pieces = new ArrayList<>();
-        Matcher linkMatcher = WIKI_LINK.matcher(content);
+        // 按保护段切分：围栏/行内代码/已有链接原样保留，仅对 unprotected 文本做替换
+        StringBuilder sb = new StringBuilder(content.length() + 64);
+        Matcher protectedMatcher = PROTECTED.matcher(content);
         int last = 0;
-        while (linkMatcher.find()) {
-            pieces.add(content.substring(last, linkMatcher.start()));
-            pieces.add(linkMatcher.group()); // 链接段原样保留
-            last = linkMatcher.end();
+        while (protectedMatcher.find()) {
+            sb.append(applyTerms(content.substring(last, protectedMatcher.start()), terms));
+            sb.append(content, protectedMatcher.start(), protectedMatcher.end());
+            last = protectedMatcher.end();
         }
-        pieces.add(content.substring(last));
-        for (int i = 0; i < pieces.size(); i += 2) {
-            String segment = pieces.get(i);
-            for (Term term : terms) {
-                segment = linkFirstOccurrence(segment, term.text(), term.slug());
-            }
-            pieces.set(i, segment);
+        sb.append(applyTerms(content.substring(last), terms));
+        return sb.toString();
+    }
+
+    /** 对一段 unprotected 文本依次应用全部词条（每词条仅首次出现替换）。 */
+    private static String applyTerms(String segment, List<Term> terms) {
+        for (Term term : terms) {
+            segment = linkFirstOccurrence(segment, term.text(), term.slug());
         }
-        return String.join("", pieces);
+        return segment;
     }
 
     /** 单词条首次出现替换（拉丁字母忽略大小写）；跳过已有 [[...]] 区间内的命中（含先前插入的链接）。 */

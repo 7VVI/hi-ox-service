@@ -57,7 +57,8 @@ public class GraphExtractWorker {
         int attempted = doc.getGraphRetryCount() == null ? 0 : doc.getGraphRetryCount();
         kbDocuments.updateGraphState(doc.getDocId(), "PROCESSING", attempted, "");
         try {
-            Ontology ontology = loadOntology(doc.getLibraryId());
+            // 库显式配置了本体才直接使用；未配置传 null → 抽取服务按文档内容自动识别内置模板
+            Ontology ontology = loadConfiguredOntology(doc.getLibraryId());
             int triples = extractService.extractDocument(doc, ontology);
             kbDocuments.updateGraphState(doc.getDocId(), "READY", 0, "");
             log.info("[graph-extract] {} 图谱抽取完成（{} 三元组）", doc.getDocId(), triples);
@@ -71,16 +72,19 @@ public class GraphExtractWorker {
         }
     }
 
-    /** 库级本体（空/损坏回退默认本体）。 */
-    private Ontology loadOntology(String libraryId) {
+    /** 库级本体：已配置 → 解析结果；未配置（空/{}）→ null（由抽取服务自动识别模板）。 */
+    private Ontology loadConfiguredOntology(String libraryId) {
         if (libraryId == null || libraryId.isBlank()) {
-            return Ontology.defaultOntology();
+            return null;
         }
         try {
             KbLibraryVO lib = consoleQuery.selectLibrary(libraryId);
-            return lib == null ? Ontology.defaultOntology() : Ontology.parse(lib.ontology());
+            if (lib == null || !Ontology.configured(lib.ontology())) {
+                return null;
+            }
+            return Ontology.parse(lib.ontology());
         } catch (Exception e) {
-            return Ontology.defaultOntology();
+            return null;
         }
     }
 

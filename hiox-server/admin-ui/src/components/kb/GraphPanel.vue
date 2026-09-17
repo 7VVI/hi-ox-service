@@ -13,7 +13,10 @@ const props = defineProps<{ lib: KbLibraryRow; docs: KbDoc[] }>()
 interface EntityTypeDef { name: string; description: string; propsText: string }
 interface RelationTypeDef { name: string; description: string; source: string; target: string }
 
-const info = ref({ graphEnabled: 0, wikiEnabled: 0, neo4jAvailable: false, isDefault: true })
+const info = ref({
+  graphEnabled: 0, wikiEnabled: 0, neo4jAvailable: false, isDefault: true,
+  autoDetect: true, presets: [] as Array<{ id: string; name: string; description: string; ontology: any }>,
+})
 const entityTypes = ref<EntityTypeDef[]>([])
 const relationTypes = ref<RelationTypeDef[]>([])
 const ontologyLoading = ref(false)
@@ -29,10 +32,18 @@ async function loadOntology(): Promise<void> {
       wikiEnabled: d.wikiEnabled ? 1 : 0,
       neo4jAvailable: !!d.neo4jAvailable,
       isDefault: !!d.isDefault,
+      autoDetect: !!d.autoDetect,
+      presets: d.presets || [],
     }
     applyOntology(d.ontology || {})
   } catch (e) { showToast(`本体加载失败：${(e as Error).message}`, 'error') }
   finally { ontologyLoading.value = false }
+}
+
+/** 套用内置模板到编辑器（需点保存本体才落库） */
+function applyPreset(p: { id: string; name: string; ontology: any }): void {
+  applyOntology(p.ontology || {})
+  showToast(`已套用「${p.name}」模板，点「保存本体」生效`, 'success')
 }
 
 function applyOntology(o: any): void {
@@ -139,8 +150,10 @@ async function saveLibFlags(flags: Record<string, number>): Promise<void> {
 const rebuilding = ref('')
 
 function statusMeta(s?: string): Array<any> {
+  // 库级图谱开关关闭时，PENDING 任务不会被 Worker 消费：明确提示而非误导性的"排队中"
+  if (info.value.graphEnabled !== 1) return ['图谱未开启', 'pill-slate']
   const v = (s || '').toUpperCase()
-  if (!v) return ['未启用', 'pill-slate']
+  if (!v) return ['未入队', 'pill-slate']
   if (v === 'READY') return ['已完成', 'pill-green']
   if (v === 'PROCESSING') return ['抽取中', 'pill-blue']
   if (v === 'PENDING') return ['排队中', 'pill-amber']
@@ -149,12 +162,21 @@ function statusMeta(s?: string): Array<any> {
 
 async function rebuild(docId?: string): Promise<void> {
   rebuilding.value = docId || 'all'
+  const wasOff = info.value.graphEnabled !== 1
   try {
     await api('/admin/api/kb/libraries/' + encodeURIComponent(props.lib.libraryId) + '/graph/rebuild', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(docId ? { docId } : {}),
     })
-    showToast('已加入抽取队列，完成后自动刷新', 'success')
+    if (wasOff) {
+      // 后端重建会顺带开启库图谱开关：同步前端状态与父组件列表，避免显示不一致
+      info.value.graphEnabled = 1
+      props.lib.graphEnabled = 1
+      showToast('已自动开启图谱并加入抽取队列', 'success')
+    } else {
+      showToast('已加入抽取队列，完成后自动刷新', 'success')
+    }
+    scheduleGraphRefresh()
   } catch (e) { showToast(`重建失败：${(e as Error).message}`, 'error') }
   finally { rebuilding.value = '' }
 }
@@ -309,7 +331,7 @@ const graphDisabled = computed(() => !info.value.graphEnabled)
     <div class="rounded-xl border border-slate-200/70">
       <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100">
         <span class="text-[13px] font-bold text-slate-700">本体（Ontology）</span>
-        <span v-if="info.isDefault" class="pill pill-blue">当前使用默认本体</span>
+        <span v-if="info.autoDetect" class="pill pill-blue" title="未配置本体时，每个文档按内容自动识别最合适的模板">未配置 · 按内容自动识别</span>
         <div class="ml-auto flex items-center gap-2">
           <button class="btn-ghost inline-flex items-center gap-1.5 text-[12.5px]" :disabled="suggesting" @click="suggestOntology">
             <Sparkles class="w-3.5 h-3.5" :class="{ 'animate-spin': suggesting }" /> AI 建议
@@ -320,6 +342,17 @@ const graphDisabled = computed(() => !info.value.graphEnabled)
         </div>
       </div>
       <div class="p-4 space-y-4">
+        <!-- 内置模板：一键套用到编辑器（保存后生效） -->
+        <div v-if="info.presets.length">
+          <div class="flex items-center gap-2 mb-1.5">
+            <span class="text-[12.5px] font-bold text-slate-500">本体模板</span>
+            <span class="text-[11px] text-slate-400">未配置时按文档内容自动识别套用；也可手动选定后保存</span>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button v-for="p in info.presets" :key="p.id" class="pill pill-slate hover:pill-blue border border-slate-200 cursor-pointer bg-white"
+                    :title="p.description" @click="applyPreset(p)">{{ p.name }}</button>
+          </div>
+        </div>
         <div>
           <div class="flex items-center gap-2 mb-2">
             <span class="text-[12.5px] font-bold text-slate-500">实体类型</span>

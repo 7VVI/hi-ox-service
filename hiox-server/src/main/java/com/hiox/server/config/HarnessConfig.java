@@ -647,6 +647,7 @@ public class HarnessConfig {
                                  ObjectProvider<MySqlDatabase> mysql,
                                  com.hiox.storage.mysql.mapper.KbChunkMapper kbChunkMapper,
                                  com.hiox.storage.mysql.mapper.ConsoleQueryMapper consoleQueryMapper,
+                                 com.hiox.storage.mysql.mapper.KbWikiPageMapper kbWikiPageMapper,
                                  com.hiox.agent.skill.SkillRegistry skills,
                                  com.hiox.agent.trace.SpanSink spanSink,
                                  com.hiox.server.model.EmbeddingManager embeddingManager,
@@ -682,13 +683,15 @@ public class HarnessConfig {
             registry.registerExplicit(new MySqlKeywordRetriever(database),
                     Retriever.class, 30, "*", "rag.mysql-keyword");
 
-            // Wiki 百科语义检索（kb_wiki 集合，优先级 23）：库开关实时过滤
+            // Wiki 百科语义检索（kb_wiki 集合，优先级 23）：库开关实时过滤；
+            // 命中词条沿互链一跳扩展（衰减分），聚合散落在相关词条中的知识
             if (milvusWikiStore.available()) {
                 registry.registerExplicit(
                         new com.hiox.storage.milvus.KbWikiRetriever(milvusWikiStore,
-                                consoleQueryMapper::selectWikiEnabledLibraries),
+                                consoleQueryMapper::selectWikiEnabledLibraries,
+                                kbWikiPageMapper),
                         Retriever.class, 23, "*", "rag.milvus-wiki");
-                log.info("[harness] Milvus Wiki 检索器已注册");
+                log.info("[harness] Milvus Wiki 检索器已注册（含互链扩展）");
             }
 
             // 知识图谱检索（实体一跳邻居补充召回，优先级 24）：总开关 + Neo4j 健康双门槛

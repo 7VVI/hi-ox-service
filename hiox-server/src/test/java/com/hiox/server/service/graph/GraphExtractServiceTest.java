@@ -90,8 +90,9 @@ class GraphExtractServiceTest {
 
     // ------------------------------------------------------------- 本体校验
 
+    /** 校验用的固定本体（测绘模板）——不依赖 defaultOntology() 的选择，测试口径稳定。 */
     private static Ontology ontology() {
-        return Ontology.defaultOntology();
+        return Ontology.surveyingOntology();
     }
 
     @Test

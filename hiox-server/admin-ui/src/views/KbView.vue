@@ -21,19 +21,21 @@ import type { KbDoc, KbSearchHit } from '@/types/admin'
 
 type KbLib = KbLibraryRow
 
-/** 文档类型图标（assets/filetype-icons/*.svg），未知扩展名回落 unknown.svg。 */
+/** 文档类型图标（public/assets/filetype-icons/*.svg，构建时随产物输出），未知扩展名回落 unknown.svg。 */
 const DOC_ICONS: Record<string, string> = {
   pdf: 'pdf', doc: 'doc', docx: 'docx', xls: 'xls', xlsx: 'xlsx',
   ppt: 'ppt', pptx: 'pptx', csv: 'csv', md: 'md', txt: 'txt', url: 'url',
+}
+
+function docIcon(k: KbDoc): string {
+  return '/admin/assets/filetype-icons/' + (DOC_ICONS[extOf(k)] || 'unknown') + '.svg'
 }
 
 function extOf(k: KbDoc): string {
   return (fileNameOf(k).split('.').pop() || '').toLowerCase()
 }
 
-function docIcon(k: KbDoc): string {
-  return '/admin/assets/filetype-icons/' + (DOC_ICONS[extOf(k)] || 'unknown') + '.svg'
-}
+
 
 /** 卡片主题 → 内联 CSS 变量（--kb-*）。 */
 function themeVars(i: number): Record<string, string> {
@@ -330,6 +332,9 @@ const libForm = ref({
   name: '', description: '', embedModel: '', sliceMode: 'AUTO',
   sep: '\\n', overlap: 50, min: 1, max: 500,
   enabled: 1 as number,
+  // 知识图谱 / Wiki 开关：建库即开启，文档摄取后自动触发抽取与百科生成
+  graphEnabled: 0 as number,
+  wikiEnabled: 0 as number,
 })
 
 function openLibModal(lib?: KbLib): void {
@@ -339,6 +344,8 @@ function openLibModal(lib?: KbLib): void {
     embedModel: lib?.embedModel || '', sliceMode: lib?.sliceMode || 'AUTO',
     sep: '\\n', overlap: 50, min: 1, max: 500,
     enabled: lib?.enabled === 0 ? 0 : 1,
+    graphEnabled: lib?.graphEnabled === 1 ? 1 : 0,
+    wikiEnabled: lib?.wikiEnabled === 1 ? 1 : 0,
   }
   try {
     const cfg = typeof lib?.sliceConfig === 'string' && lib.sliceConfig
@@ -356,6 +363,8 @@ async function saveLib(): Promise<void> {
   if (!name) { showToast('知识库名称必填', 'error'); return }
   if (!libForm.value.embedModel) { showToast('请选择向量模型', 'error'); return }
   const isCustom = libForm.value.sliceMode === 'CUSTOM'
+  const graphOn = libForm.value.graphEnabled === 1
+  const wikiOn = libForm.value.wikiEnabled === 1
   try {
     await api('/admin/api/kb/libraries', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -366,6 +375,8 @@ async function saveLib(): Promise<void> {
         embedModel: libForm.value.embedModel,
         sliceMode: libForm.value.sliceMode,
         enabled: libForm.value.enabled === 0 ? 0 : 1,
+        graphEnabled: graphOn ? 1 : 0,
+        wikiEnabled: wikiOn ? 1 : 0,
         sliceConfig: isCustom ? {
           separator: libForm.value.sep || '\\n',
           min: Number(libForm.value.min) || 1,
@@ -783,7 +794,8 @@ onUnmounted(() => {
               <textarea v-model="setForm.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
             <div><label class="form-label">默认切片策略</label>
               <select v-model="setForm.sliceMode" class="text-input w-full">
-                <option value="AUTO">动态解析（推荐）</option>
+                <option value="AUTO">动态解析（表格按行，其余 Token+段落）</option>
+                <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                 <option value="QA_PAIR">按问答对切片</option>
                 <option value="BY_LINE">按行切片（表格）</option>
@@ -930,10 +942,23 @@ onUnmounted(() => {
                   <span class="text-[12.5px] text-slate-500">{{ libForm.enabled === 1 ? '启用中，文档参与检索' : '已禁用，文档不参与检索' }}</span>
                 </div>
               </div>
+              <div><label class="form-label">知识图谱</label>
+                <div class="flex items-center gap-3 h-[38px]">
+                  <label class="sw"><input type="checkbox" :checked="libForm.graphEnabled === 1" @change="libForm.graphEnabled = ($event.target as HTMLInputElement).checked ? 1 : 0"><i></i></label>
+                  <span class="text-[12.5px] text-slate-500">{{ libForm.graphEnabled === 1 ? '摄取后自动抽取实体关系' : '关闭（可在图谱页签开启）' }}</span>
+                </div>
+              </div>
+              <div><label class="form-label">Wiki 百科</label>
+                <div class="flex items-center gap-3 h-[38px]">
+                  <label class="sw"><input type="checkbox" :checked="libForm.wikiEnabled === 1" @change="libForm.wikiEnabled = ($event.target as HTMLInputElement).checked ? 1 : 0"><i></i></label>
+                  <span class="text-[12.5px] text-slate-500">{{ libForm.wikiEnabled === 1 ? '摄取后自动生成词条' : '关闭（可在百科页签开启）' }}</span>
+                </div>
+              </div>
               <div class="lg:col-span-2 col-span-2"><label class="form-label">默认切片策略</label>
                 <select v-model="libForm.sliceMode" class="text-input w-full">
-                  <option value="AUTO">动态解析（推荐）</option>
-                  <option value="HEADING_TITLE">按标题段落切</option>
+                  <option value="AUTO">动态解析（表格按行，其余 Token+段落）</option>
+                  <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
+                <option value="HEADING_TITLE">按标题段落切</option>
                   <option value="QA_PAIR">按问答对切片</option>
                   <option value="BY_LINE">按行切片（表格）</option>
                   <option value="CUSTOM">自定义切片</option>
@@ -971,7 +996,8 @@ onUnmounted(() => {
           <div class="p-5 space-y-4">
             <div><label class="form-label">切片模式</label>
               <select v-model="sliceForm.mode" class="text-input w-full">
-                <option value="AUTO">动态解析（表格类按行，其余标题段落）</option>
+                <option value="AUTO">动态解析（表格类按行，其余 Token+段落）</option>
+                <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                 <option value="QA_PAIR">按问答对切片</option>
                 <option value="BY_LINE">按行切片（xls/xlsx/csv）</option>

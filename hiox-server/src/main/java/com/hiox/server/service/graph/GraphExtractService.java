@@ -34,6 +34,7 @@ public interface GraphExtractService {
     /**
      * 抽取一个文档的图谱并写入 Neo4j。
      *
+     * @param ontology 库级本体；null = 未配置 → 按文档内容自动识别内置模板
      * @return 合并的三元组数量
      * @throws Exception LLM 全部失败 / Neo4j 不可用（由 Worker 记失败重试）
      */

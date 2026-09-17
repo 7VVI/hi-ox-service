@@ -1,6 +1,7 @@
 /** 切片模式 → 展示名。 */
 export const SLICE_NAMES: Record<string, string> = {
-  AUTO: '动态解析（推荐）',
+  AUTO: '动态解析（表格按行，其余 Token+段落）',
+  PARAGRAPH_TOKEN: '按 Token+段落切',
   HEADING_TITLE: '按标题段落切',
   QA_PAIR: '按问答对切片',
   BY_LINE: '按行切片',

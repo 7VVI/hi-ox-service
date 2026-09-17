@@ -54,13 +54,19 @@ public class ConsoleGraphServiceImpl implements ConsoleGraphService {
     @Override
     public GraphOntologyVO ontologyInfo(String libraryId) {
         KbLibraryVO lib = requireLibrary(libraryId);
-        Ontology ontology = Ontology.parse(lib.ontology());
+        boolean configured = Ontology.configured(lib.ontology());
+        Ontology ontology = configured ? Ontology.parse(lib.ontology()) : Ontology.defaultOntology();
         return new GraphOntologyVO(
                 lib.graphEnabled() == 1,
                 lib.wikiEnabled() == 1,
                 graphStore.available(),
-                lib.ontology() == null || lib.ontology().isBlank() || "{}".equals(lib.ontology().trim()),
-                toDef(ontology));
+                !configured,
+                !configured,
+                toDef(ontology),
+                Ontology.presets().stream()
+                        .map(p -> new GraphOntologyVO.PresetVO(p.id(), p.name(), p.description(),
+                                toDef(p.ontology())))
+                        .toList());
     }
 
     @Override
@@ -123,7 +129,19 @@ public class ConsoleGraphServiceImpl implements ConsoleGraphService {
 
     @Override
     public GraphRebuildVO rebuild(String libraryId, String docId) {
-        requireLibrary(libraryId);
+        KbLibraryVO lib = requireLibrary(libraryId);
+        // 显式重建 = 用户要求构建该库图谱：库开关关闭时自动开启。
+        // 否则新入队的 PENDING 任务会被 Worker 的「仅处理已开启图谱的库」条件永久跳过（任务卡死）
+        if (lib.graphEnabled() == 0) {
+            try {
+                consoleQuery.upsertLibrary(libraryId, lib.name(), lib.description(), lib.embedModel(),
+                        lib.sliceMode(), lib.sliceConfig(), lib.enabled(), 1, lib.wikiEnabled(),
+                        lib.ontology());
+                log.info("[graph-console] 库 {} 图谱开关由重建操作自动开启", libraryId);
+            } catch (Exception e) {
+                throw new ConsoleException("图谱开关开启失败：" + e.getMessage(), 500);
+            }
+        }
         int queued;
         if (docId == null || docId.isBlank()) {
             queued = kbDocuments.enqueueGraphForLibrary(libraryId);

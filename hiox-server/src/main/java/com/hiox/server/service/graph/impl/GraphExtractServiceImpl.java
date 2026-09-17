@@ -68,6 +68,22 @@ public class GraphExtractServiceImpl implements GraphExtractService {
             log.info("[graph-extract] {} 无切片可抽取，直接完成", docId);
             return 0;
         }
+        final Ontology effective;
+        if (ontology != null) {
+            effective = ontology;
+        } else {
+            // 未配置本体：采样文档头部内容识别最合适的内置模板（技术文档/测绘/售后/通用）
+            StringBuilder sample = new StringBuilder();
+            for (KbChunkItemVO c : chunkList) {
+                if (sample.length() >= 2000) {
+                    break;
+                }
+                sample.append(c.content() == null ? "" : c.content()).append('\n');
+            }
+            Ontology.Preset picked = Ontology.detectPreset(sample.toString());
+            effective = picked.ontology();
+            log.info("[graph-extract] {} 未配置本体，自动识别模板：{}", docId, picked.name());
+        }
         Semaphore gate = new Semaphore(concurrency);
         List<CompletableFuture<List<Neo4jGraphStore.GraphTriple>>> futures = new ArrayList<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -75,7 +91,7 @@ public class GraphExtractServiceImpl implements GraphExtractService {
                 futures.add(CompletableFuture.supplyAsync(() -> {
                     try {
                         gate.acquire();
-                        return extractChunk(ontology, chunk);
+                        return extractChunk(effective, chunk);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         throw new IllegalStateException("interrupted", ie);

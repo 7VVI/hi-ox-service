@@ -84,7 +84,7 @@ public class KbGraphRetriever implements com.hiox.agent.retrieve.Retriever {
                 String title = owner == null ? "知识图谱"
                         : "图谱·" + owner.name() + (owner.type().isEmpty() ? "" : "（" + owner.type() + "）");
                 out.add(new RetrievedChunk(row.getDocumentId(), title,
-                        snippet(row.getContent()), row.getPageNo(), GRAPH_EVIDENCE_SCORE));
+                        evidenceText(row.getContent(), owner), row.getPageNo(), GRAPH_EVIDENCE_SCORE));
             }
             return out;
         } catch (Exception e) {
@@ -158,6 +158,23 @@ public class KbGraphRetriever implements com.hiox.agent.retrieve.Retriever {
             }
             sb.setLength(0);
         }
+    }
+
+    /**
+     * 证据文本 = 原文切片 + 一跳关联摘要（参考 WeKnora ENTITY_SEARCH 的关系带回）：
+     * 同一实体在其他文档中的知识以「A—关系→B」一行缀在片尾，模型可据此关联离散知识。
+     */
+    static String evidenceText(String content, Neo4jGraphStore.EntityHit owner) {
+        String base = snippet(content);
+        if (owner == null || owner.relations().isEmpty()) {
+            return base;
+        }
+        String rel = owner.relations().stream()
+                .limit(5)
+                .map(r -> r.sourceName() + "—" + r.type() + "→" + r.targetName())
+                .reduce((a, b) -> a + "；" + b)
+                .orElse("");
+        return rel.isBlank() ? base : base + "\n[图谱关联] " + rel;
     }
 
     private static String snippet(String content) {

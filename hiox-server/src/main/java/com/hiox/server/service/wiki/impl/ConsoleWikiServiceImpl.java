@@ -35,13 +35,17 @@ public class ConsoleWikiServiceImpl implements ConsoleWikiService {
     private final KbWikiPageMapper wikiPages;
     private final KbDocumentMapper kbDocuments;
     private final WikiGenerateService generateService;
+    /** wiki 向量镜像（全库重建前清空残留）。 */
+    private final com.hiox.storage.milvus.KbWikiMilvusStore wikiVectors;
 
     public ConsoleWikiServiceImpl(ConsoleQueryMapper consoleQuery, KbWikiPageMapper wikiPages,
-                                  KbDocumentMapper kbDocuments, WikiGenerateService generateService) {
+                                  KbDocumentMapper kbDocuments, WikiGenerateService generateService,
+                                  com.hiox.storage.milvus.KbWikiMilvusStore wikiVectors) {
         this.consoleQuery = consoleQuery;
         this.wikiPages = wikiPages;
         this.kbDocuments = kbDocuments;
         this.generateService = generateService;
+        this.wikiVectors = wikiVectors;
     }
 
     @Override
@@ -157,10 +161,31 @@ public class ConsoleWikiServiceImpl implements ConsoleWikiService {
 
     @Override
     public WikiRebuildVO rebuild(String libraryId, String docId) {
-        requireLibrary(libraryId);
-        int queued = docId == null || docId.isBlank()
-                ? kbDocuments.enqueueWikiForLibrary(libraryId)
-                : kbDocuments.resetWikiQueue(docId);
+        KbLibraryVO lib = requireLibrary(libraryId);
+        // 显式重建 = 用户要求生成该库百科：库开关关闭时自动开启（同图谱重建语义，
+        // 否则 PENDING 任务会被 Worker 的「仅处理已开启 Wiki 的库」条件永久跳过）
+        if (lib.wikiEnabled() == 0) {
+            try {
+                consoleQuery.upsertLibrary(libraryId, lib.name(), lib.description(), lib.embedModel(),
+                        lib.sliceMode(), lib.sliceConfig(), lib.enabled(), lib.graphEnabled(), 1,
+                        lib.ontology());
+            } catch (Exception e) {
+                throw new ConsoleException("Wiki 开关开启失败：" + e.getMessage(), 500);
+            }
+        }
+        int queued;
+        if (docId == null || docId.isBlank()) {
+            // 全库重建：先清空该库向量镜像（历史重建可能残留已失效 pageId 的向量），
+            // 生成过程会对库内全部页面重新镜像
+            try {
+                wikiVectors.removeByLibrary(libraryId);
+            } catch (Exception ignorePurge) {
+                // 清理失败不阻塞：新生成页面仍会逐页镜像
+            }
+            queued = kbDocuments.enqueueWikiForLibrary(libraryId);
+        } else {
+            queued = kbDocuments.resetWikiQueue(docId);
+        }
         return new WikiRebuildVO(queued);
     }
 
