@@ -56,8 +56,8 @@ CREATE TABLE IF NOT EXISTS chat_conversation (
 CREATE TABLE IF NOT EXISTS chat_conversation_history (
   conversation_id VARCHAR(64) NOT NULL,
   turn_seq        BIGINT      NOT NULL,
-  user_preview    TEXT        NOT NULL,
-  assistant_digest TEXT       NOT NULL,
+  user_preview    LONGTEXT    NOT NULL,
+  assistant_digest LONGTEXT   NOT NULL,
   injected_messages JSON,                                -- 本轮注入消息正文（XML包裹Markdown），重放保持原位
   created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (conversation_id, turn_seq),

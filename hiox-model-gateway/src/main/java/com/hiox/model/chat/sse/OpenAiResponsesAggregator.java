@@ -64,7 +64,7 @@ public final class OpenAiResponsesAggregator implements SseTranslator {
     @Override
     public ProviderFailure mapError(Exception e) {
         return e instanceof ProtocolErrorException pee
-                ? ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, "stream", pee.getMessage())
+                ? ProviderFailure.requestError("stream", pee.getMessage())
                 : null;
     }
 
@@ -84,9 +84,15 @@ public final class OpenAiResponsesAggregator implements SseTranslator {
         }
         String type = root.path("type").asText("");
         switch (type) {
-            case "error", "response.failed" -> throw new ProtocolErrorException(
-                    root.path("response").path("status").asText(
-                            root.path("error").path("message").asText("responses stream error")));
+            case "error" -> throw new ProtocolErrorException(
+                    (root.hasNonNull("error") ? root.path("error") : root).toString());
+            case "response.failed" -> {
+                JsonNode error = root.path("response").path("error");
+                if (error.isMissingNode() || error.isNull()) {
+                    error = root.path("error");
+                }
+                throw new ProtocolErrorException(error.toString());
+            }
             case "response.output_text.delta" -> {
                 String delta = root.path("delta").asText();
                 if (!delta.isEmpty()) {

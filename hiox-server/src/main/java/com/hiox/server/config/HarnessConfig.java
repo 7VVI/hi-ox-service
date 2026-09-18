@@ -650,6 +650,7 @@ public class HarnessConfig {
                                  com.hiox.storage.mysql.mapper.KbWikiPageMapper kbWikiPageMapper,
                                  com.hiox.agent.skill.SkillRegistry skills,
                                  com.hiox.agent.trace.SpanSink spanSink,
+                                 com.hiox.agent.context.ContextManager contextManager,
                                  com.hiox.server.model.EmbeddingManager embeddingManager,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
@@ -716,6 +717,6 @@ public class HarnessConfig {
         var policies = new TurnEngine.Policies(maxRounds,
                 Duration.ofSeconds(wallClockSec), Duration.ofSeconds(firstTokSec), inputBudget);
         return new TurnEngine(sessions, channel, modelChain, tools,
-                new SandboxedToolExecutor(tools), pipeline, registry, policies, skills, spanSink);
+                new SandboxedToolExecutor(tools), pipeline, registry, policies, skills, spanSink, contextManager);
     }
 }

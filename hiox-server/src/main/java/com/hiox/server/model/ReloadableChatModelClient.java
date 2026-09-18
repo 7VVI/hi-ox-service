@@ -35,6 +35,11 @@ public final class ReloadableChatModelClient implements ChatModelClient {
     }
 
     @Override
+    public int contextWindow() {
+        return delegate.contextWindow();
+    }
+
+    @Override
     public ChatCallHandle stream(ChatRequest request, Duration timeout, ChatStreamHandler handler) {
         return delegate.stream(request, timeout, handler);
     }

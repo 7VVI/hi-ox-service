@@ -25,6 +25,8 @@ final class TurnContext {
     PreprocessContext pc;
     String effectiveQuery;
     Conversation convo;
+    com.hiox.agent.context.ContextManager.Window contextWindow;
+    int contextRecovery;
     ModelDescriptor usedModel;
     Usage lastUsage;
     boolean finishedByText;

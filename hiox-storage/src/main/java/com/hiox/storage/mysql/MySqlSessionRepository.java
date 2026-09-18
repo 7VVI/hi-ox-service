@@ -43,6 +43,14 @@ public final class MySqlSessionRepository implements SessionRepository {
         this.conversations = conversations;
         this.history = history;
         this.tx = tx;
+        try {
+            if (history.countShortTextColumns() > 0) {
+                history.expandHistoryTextColumns();
+                log.info("[context] 会话原文列已扩容为 LONGTEXT");
+            }
+        } catch (RuntimeException failure) {
+            log.warn("[context] 会话原文列迁移失败，请检查数据库 DDL 权限: {}", failure.getClass().getSimpleName());
+        }
     }
 
     @Override

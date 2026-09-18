@@ -17,7 +17,7 @@ public final class SessionState {
     private final String channel;
     private final SlotMemory slots = new SlotMemory();
     private final Deque<TurnSnapshot> history = new ArrayDeque<>();
-    /** LLM 摘要压缩后的历史事实清单（P0 阶段为空串，P1 接小模型摘要）。 */
+    /** 仅覆盖已淘汰轮次；保留区内的重新生成不会污染摘要。 */
     private String rollingSummary = "";
     private volatile ClarifyPending pendingClarify;
     /** 会话标题：首个 turn 后异步生成（LLM 优先，兜底为首条消息截断）。 */
@@ -86,7 +86,7 @@ public final class SessionState {
         this.skillListing = skillListing;
     }
 
-    /** 追加一轮并维持容量上限。assistantDigest 截断防膨胀。 */
+    /** 追加一轮并维持容量上限；正文限长和旧轮记忆由上下文管理器处理。 */
     public void addTurn(String userText, String assistantText, long turnSeq) {
         addTurn(userText, assistantText, turnSeq, java.util.List.of());
     }
@@ -100,8 +100,8 @@ public final class SessionState {
      */
     public void addTurn(String userText, String assistantText, long turnSeq,
                         java.util.List<com.hiox.model.chat.AgentMessage> injectedMessages) {
-        history.addLast(new TurnSnapshot(preview(userText), digest(assistantText), turnSeq,
-                injectedMessages));
+        history.addLast(new TurnSnapshot(userText == null ? "" : userText,
+                assistantText == null ? "" : assistantText, turnSeq, injectedMessages));
         while (history.size() > MAX_HISTORY) {
             history.removeFirst();
         }
@@ -115,17 +115,4 @@ public final class SessionState {
         return history.pollLast() != null;
     }
 
-    private static String preview(String s) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() <= 200 ? s : s.substring(0, 200) + "…";
-    }
-
-    private static String digest(String s) {
-        if (s == null) {
-            return "";
-        }
-        return s.length() <= 500 ? s : s.substring(0, 500) + "…[截断]";
-    }
 }

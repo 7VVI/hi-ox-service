@@ -63,12 +63,7 @@ public final class OpenAiCompatChatClient extends AbstractSseChatClient {
         body.put("stream", true);
         body.putObject("stream_options").put("include_usage", true);
         body.put("temperature", req.temperature() == null ? 0.3d : req.temperature());
-        // 「模型管理」配置的模型级最长输出优先（max_tokens 只是上限，不影响实际停止）；
-        // 未配置时用调用方请求值（主回合 2048 / 标题 128 等内置预算）
         Integer maxTokens = effectiveMaxTokens(req);
-        if (maxTokens != null) {
-            body.put("max_tokens", maxTokens.intValue());
-        }
         // 按调用覆盖：请求自带 thinking 参数时完全替代供应商配置（如标题调用关闭思考）；
         // 覆盖时思考已按需禁用，不再附带预算
         if (req.thinkingOverride() != null) {
@@ -76,6 +71,9 @@ public final class OpenAiCompatChatClient extends AbstractSseChatClient {
         } else {
             applyThinking(body, thinking);
             applyThinkingBudget(body, thinking, thinkingBudget);
+        }
+        if (maxTokens != null) {
+            body.put("max_tokens", maxTokens.intValue());
         }
         ArrayNode messages = body.putArray("messages");
         for (AgentMessage m : req.messages()) {

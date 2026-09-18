@@ -195,27 +195,26 @@ public abstract class AbstractSseChatClient implements ChatModelClient {
     }
 
     protected static ProviderFailure classifyHttpStatus(String name, int status, String bodySnippet) {
+        if ((status == 400 || status == 413 || status == 422) && ProviderFailure.isContextOverflow(bodySnippet)) {
+            return ProviderFailure.of(ProviderFailure.Kind.CONTEXT_OVERFLOW, name,
+                    "context overflow: " + snippet(bodySnippet));
+        }
         return switch (status) {
             case 401, 403 -> ProviderFailure.of(ProviderFailure.Kind.AUTH_QUOTA, name,
                     "auth rejected: " + snippet(bodySnippet));
             case 429 -> ProviderFailure.of(ProviderFailure.Kind.OVERLOAD, name,
                     "rate limited: " + snippet(bodySnippet));
-            case 400, 404, 422 -> ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, name,
+            case 400, 404, 413, 422 -> ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, name,
                     "bad request: " + snippet(bodySnippet));
             default -> ProviderFailure.of(ProviderFailure.Kind.OVERLOAD, name,
                     "http " + status + ": " + snippet(bodySnippet));
         };
     }
 
-    /**
-     * 最长输出 tokens 的统一语义：模型管理配置值优先（模型级上限），未配置回落调用方预算。
-     * 协议相关字段名（max_tokens / max_output_tokens / Anthropic 必填）由子类决定。
-     */
+    /** 模型配置只能收紧调用方的输出预留，不能扩大已完成上下文预算的请求。 */
     protected Integer effectiveMaxTokens(ChatRequest request) {
-        if (defaultMaxTokens != null) {
-            return defaultMaxTokens;
-        }
-        return request.maxTokens();
+        if (request.maxTokens() == null) return defaultMaxTokens;
+        return defaultMaxTokens == null ? request.maxTokens() : Math.min(defaultMaxTokens, request.maxTokens());
     }
 
     protected static String snippet(String s) {

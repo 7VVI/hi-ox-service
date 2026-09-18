@@ -18,6 +18,11 @@ public interface ChatModelClient extends com.hiox.common.spi.ExtensionPoint {
 
     ModelDescriptor descriptor();
 
+    /** 有效上下文 token 窗口；组合客户端可返回保守上限，非正值表示未知。 */
+    default int contextWindow() {
+        return descriptor().contextWindow();
+    }
+
     /**
      * @param firstTokenTimeout 首包超时；null 时用实现方默认值。
      *                          该超时同时被兜底链用作"何时放弃当前成员换下一家"的依据。

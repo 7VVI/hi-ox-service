@@ -12,6 +12,8 @@ import com.hiox.model.chat.ModelDescriptor;
 import com.hiox.model.chat.Usage;
 import com.hiox.model.provider.ProviderFailure;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -20,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FailoverChainTest {
@@ -44,6 +47,12 @@ class FailoverChainTest {
         ScriptedClient(String name, Behavior behavior) {
             this.descriptor = ModelDescriptor.of(name);
             this.behavior = behavior;
+        }
+
+        ScriptedClient(String name, int contextWindow) {
+            this.descriptor = new ModelDescriptor(name, contextWindow, false, true,
+                    ModelDescriptor.CostTier.MID, ModelDescriptor.Role.NORMAL);
+            this.behavior = () -> Mode.OK;
         }
 
         @Override
@@ -183,5 +192,133 @@ class FailoverChainTest {
         assertEquals(1, bad.attempts.get());
         assertEquals(0, good.attempts.get(), "REQUEST_INVALID 转移无意义，不应触碰其他成员");
         assertEquals(1, out.errors.size());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ProviderFailure.Kind.class, names = {"CONTEXT_OVERFLOW", "REQUEST_INVALID"})
+    void requestErrorsNeverRetrySwitchOrPolluteBreaker(ProviderFailure.Kind kind) {
+        for (boolean emitOutput : new boolean[]{false, true}) {
+            var failure = ProviderFailure.of(kind, "primary", "request rejected");
+            var attempts = new AtomicInteger();
+            var primary = rejectingClient(failure, attempts, emitOutput);
+            var fallback = new ScriptedClient("fallback", ScriptedClient.Mode.OK);
+            var breaker = new CircuitBreaker("primary", 4, 4, 0.5, Duration.ofMinutes(1));
+            breaker.onFailure(); // 已有真实失败，不允许请求错误增加样本稀释失败率
+            var before = breaker.snapshot();
+            var chain = new FailoverChain(List.of(new FailoverChain.Member(primary, breaker),
+                    new FailoverChain.Member(fallback)));
+
+            for (int i = 0; i < 25; i++) {
+                var out = Collected.create();
+                chain.stream(simpleRequest(), Duration.ofSeconds(2), out);
+                assertEquals(i + 1, attempts.get(), "每个请求恰好调用一次，不重试");
+                assertEquals(1, out.errors.size());
+                assertSame(failure, out.errors.get(0));
+                assertTrue(out.completed.isEmpty());
+                assertEquals(emitOutput ? 1 : 0, out.events.size());
+                assertEquals(before, breaker.snapshot(), "请求级拒绝既不记失败也不记成功");
+            }
+            assertEquals(0, fallback.attempts.get());
+            assertEquals(CircuitBreaker.State.CLOSED, breaker.currentState());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ProviderFailure.Kind.class, names = {"CONTEXT_OVERFLOW", "REQUEST_INVALID"})
+    void requestErrorsReleaseHalfOpenProbeWithoutRecordingSamples(ProviderFailure.Kind kind) {
+        var failure = ProviderFailure.of(kind, "primary", "request rejected");
+        var attempts = new AtomicInteger();
+        var primary = rejectingClient(failure, attempts, false);
+        var fallback = new ScriptedClient("fallback", ScriptedClient.Mode.OK);
+        var breaker = new CircuitBreaker("primary", 4, 1, 0.5, Duration.ZERO);
+        breaker.onFailure();
+        assertEquals(CircuitBreaker.State.OPEN, breaker.currentState());
+        var chain = new FailoverChain(List.of(new FailoverChain.Member(primary, breaker),
+                new FailoverChain.Member(fallback)));
+
+        for (int i = 0; i < 2; i++) {
+            var out = Collected.create();
+            chain.stream(simpleRequest(), Duration.ofSeconds(2), out);
+            assertEquals(1, out.errors.size());
+            assertSame(failure, out.errors.get(0));
+            assertEquals(CircuitBreaker.State.CLOSED, breaker.currentState());
+            assertEquals(0, breaker.snapshot().samples());
+            assertEquals(0, breaker.snapshot().failures());
+        }
+        assertEquals(2, attempts.get(), "下一次请求不能因 HALF_OPEN 试探未释放而跳过主模型");
+        assertEquals(0, fallback.attempts.get());
+    }
+
+    @Test
+    void overflowOnFallbackStopsChainAndLeavesOnlyRealProviderFailureCounted() {
+        var primary = new ScriptedClient("primary", ScriptedClient.Mode.FAIL_CONNECT);
+        var failure = ProviderFailure.of(ProviderFailure.Kind.CONTEXT_OVERFLOW, "secondary", "prompt too long");
+        var attempts = new AtomicInteger();
+        var never = new ScriptedClient("never", ScriptedClient.Mode.OK);
+        var chain = FailoverChain.of(primary, rejectingClient(failure, attempts, false), never);
+        var out = Collected.create();
+
+        chain.stream(simpleRequest(), Duration.ofSeconds(2), out);
+
+        assertEquals(1, primary.attempts.get());
+        assertEquals(1, attempts.get());
+        assertEquals(0, never.attempts.get());
+        assertEquals(1, out.errors.size());
+        assertSame(failure, out.errors.get(0));
+        assertEquals(1, chain.breakerSnapshots().get(0).failures());
+        assertEquals(0, chain.breakerSnapshots().get(1).samples());
+    }
+
+    @Test
+    void contextWindowUsesSmallestPositiveMemberEvenWhenBreakerIsOpen() {
+        var primary = new ScriptedClient("primary", 128_000);
+        var fallback = new ScriptedClient("fallback", 8_192);
+        var breaker = new CircuitBreaker("fallback", 4, 1, 0.5, Duration.ofMinutes(1));
+        breaker.onFailure();
+        var chain = new FailoverChain(List.of(new FailoverChain.Member(primary),
+                new FailoverChain.Member(fallback, breaker),
+                new FailoverChain.Member(new ScriptedClient("unknown", 0)),
+                new FailoverChain.Member(new ScriptedClient("unset", -1))));
+
+        assertEquals(128_000, primary.contextWindow(), "默认 SPI 返回 descriptor 窗口");
+        assertEquals(8_192, chain.contextWindow());
+        assertSame(primary.descriptor(), chain.descriptor(), "主模型元数据不能被保守窗口改写");
+        assertSame(primary.descriptor(), chain.primaryDescriptor());
+    }
+
+    @Test
+    void contextWindowUsesClientOverrideForNestedChain() {
+        var inner = FailoverChain.of(new ScriptedClient("large", 128_000), new ScriptedClient("small", 4_096));
+        var outer = FailoverChain.of(new ScriptedClient("primary", 64_000), inner);
+
+        assertEquals(4_096, outer.contextWindow());
+        assertEquals(128_000, inner.descriptor().contextWindow());
+    }
+
+    @Test
+    void contextWindowIsUnknownWhenNoMemberHasPositiveWindow() {
+        assertEquals(0, FailoverChain.of(new ScriptedClient("zero", 0),
+                new ScriptedClient("negative", -1)).contextWindow());
+        assertEquals(32_768, FailoverChain.of(new ScriptedClient("single", 32_768)).contextWindow());
+    }
+
+    private static ChatModelClient rejectingClient(ProviderFailure failure, AtomicInteger attempts,
+                                                  boolean emitOutput) {
+        return new ChatModelClient() {
+            @Override
+            public ModelDescriptor descriptor() {
+                return ModelDescriptor.of("rejecting");
+            }
+
+            @Override
+            public ChatCallHandle stream(ChatRequest request, Duration timeout, ChatStreamHandler handler) {
+                attempts.incrementAndGet();
+                if (emitOutput) {
+                    handler.onEvent(new ChatEvent.ContentDelta("partial"));
+                }
+                handler.onError(failure);
+                return ChatCallHandle.noop();
+            }
+        };
     }
 }

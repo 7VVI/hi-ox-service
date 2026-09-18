@@ -23,6 +23,22 @@ public final class TokenEstimator {
         return cjk + Math.round(other / 3.8f);
     }
 
+    public static int estimate(java.util.List<com.hiox.model.chat.AgentMessage> messages,
+                               java.util.List<com.hiox.model.chat.ToolDeclaration> tools, int imageTokens) {
+        long total = 16;
+        for (var message : messages) {
+            total += 12L + estimate(message.safeText()) + estimate(message.toolCallId());
+            total += (long) message.imageUrls().size() * imageTokens;
+            for (var use : message.toolUses()) {
+                total += 12L + estimate(use.id()) + estimate(use.name()) + estimate(use.argsJson());
+            }
+        }
+        for (var tool : tools) {
+            total += 24L + estimate(com.hiox.common.Json.toJson(tool));
+        }
+        return (int) Math.min(Integer.MAX_VALUE, total);
+    }
+
     private static boolean isCjk(char c) {
         Character.UnicodeBlock b = Character.UnicodeBlock.of(c);
         return b == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS

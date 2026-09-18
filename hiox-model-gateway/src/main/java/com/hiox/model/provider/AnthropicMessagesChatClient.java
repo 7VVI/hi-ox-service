@@ -65,11 +65,10 @@ public final class AnthropicMessagesChatClient extends AbstractSseChatClient {
             body.put("system", system);
         }
 
-        boolean thinkingEnabled = applyThinking(body, req, thinking, thinkingBudget);
         Integer maxTokens = effectiveMaxTokens(req);
-        int budget = thinkingEnabled ? Math.max(thinkingBudget, 1024) : 0;
         int limit = maxTokens == null ? DEFAULT_MAX_TOKENS : maxTokens;
-        body.put("max_tokens", thinkingEnabled ? Math.max(limit, budget + 1024) : limit);
+        boolean thinkingEnabled = applyThinking(body, req, thinking, thinkingBudget, limit);
+        body.put("max_tokens", limit);
         if (!thinkingEnabled) {
             body.put("temperature", req.temperature() == null ? 0.3d : req.temperature());
         }
@@ -115,9 +114,9 @@ public final class AnthropicMessagesChatClient extends AbstractSseChatClient {
      * （Anthropic 规定思考开启时不允许 temperature）。
      */
     private static boolean applyThinking(ObjectNode body, ChatRequest req,
-                                         Map<String, Object> thinking, int thinkingBudget) {
+                                         Map<String, Object> thinking, int thinkingBudget, int outputLimit) {
         Map<String, Object> effective = req.thinkingOverride() != null ? req.thinkingOverride() : thinking;
-        if (effective == null || effective.isEmpty()) {
+        if (effective == null || effective.isEmpty() || outputLimit < 1280) {
             return false;
         }
         Object inner = effective.get("thinking");
@@ -126,7 +125,8 @@ public final class AnthropicMessagesChatClient extends AbstractSseChatClient {
         if (!enabled) {
             return false;
         }
-        int budget = thinkingBudget > 0 ? thinkingBudget : 4096;
+        // 至少给终答预留 256 tokens；思考预算不能扩大上下文管理器的输出上限。
+        int budget = Math.min(Math.max(thinkingBudget > 0 ? thinkingBudget : 4096, 1024), outputLimit - 256);
         body.putObject("thinking").put("type", "enabled").put("budget_tokens", budget);
         return true;
     }

@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *    一旦有内容产出，锁死当前成员，后续失败原样上抛交由引擎做已生成文本的收尾安抚
  *    （中段接管续写为 P2 增强，见架构文档 §7.4）；
  * 3. OVERLOAD：同一家退避重试一次，仍失败换下一家；
- * 4. REQUEST_INVALID：重试与转移都无意义，直接终态上抛；
+ * 4. REQUEST_INVALID / CONTEXT_OVERFLOW：不计供应商失败，不重试、不转移，直接终态上抛；
  * 5. 全部成员耗尽 → onError(NoProviderAvailableException)，引擎启用静态应答器兜底。
  */
 public final class FailoverChain implements ChatModelClient {
@@ -57,6 +57,12 @@ public final class FailoverChain implements ChatModelClient {
     @Override
     public ModelDescriptor descriptor() {
         return members.get(0).client.descriptor();
+    }
+
+    @Override
+    public int contextWindow() {
+        return members.stream().mapToInt(m -> m.client.contextWindow())
+                .filter(window -> window > 0).min().orElse(0);
     }
 
     public ModelDescriptor primaryDescriptor() {
@@ -127,6 +133,15 @@ public final class FailoverChain implements ChatModelClient {
             if (closed.get()) {
                 return; // 外部已放弃（看门狗关闭），静默
             }
+            if (error instanceof ProviderFailure pf
+                    && (pf.kind() == ProviderFailure.Kind.CONTEXT_OVERFLOW
+                    || pf.kind() == ProviderFailure.Kind.REQUEST_INVALID)) {
+                if (memberIdx >= 0) {
+                    members.get(memberIdx).requestRejected();
+                }
+                downstream.onError(error);
+                return;
+            }
             boolean hasOutput = committed.get();
             if (memberIdx >= 0) {
                 members.get(memberIdx).failure();
@@ -147,8 +162,8 @@ public final class FailoverChain implements ChatModelClient {
             ProviderFailure pf = error instanceof ProviderFailure p ? p : null;
             int idx = Math.max(0, memberIdx);
 
-            if (pf == null || pf.kind() == ProviderFailure.Kind.REQUEST_INVALID) {
-                downstream.onError(pf != null ? pf : error); // 引擎统一翻译为 Degraded
+            if (pf == null) {
+                downstream.onError(error); // 引擎统一翻译为 Degraded
                 return;
             }
             if (pf.kind() == ProviderFailure.Kind.OVERLOAD && overloadRetriesOnCurrent < maxOverloadRetryPerMember) {
@@ -226,6 +241,15 @@ public final class FailoverChain implements ChatModelClient {
 
         void failure() {
             breaker.onFailure();
+        }
+
+        void requestRejected() {
+            synchronized (breaker) {
+                // HALF_OPEN 的 onSuccess 只复位而不计样本，释放已响应的试探，避免永久卡住。
+                if (breaker.currentState() == CircuitBreaker.State.HALF_OPEN) {
+                    breaker.onSuccess();
+                }
+            }
         }
 
         public CircuitBreaker breaker() {

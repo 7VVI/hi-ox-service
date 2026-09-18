@@ -96,8 +96,8 @@ public final class OpenAiStreamAggregator implements SseTranslator {
             return; // 单帧脏数据丢弃，不影响整体流（无崩溃原则在协议层的体现）
         }
         if (root.hasNonNull("error")) {
-            // 部分厂商把错误作为 200 流内 JSON 下发
-            throw new StreamBodyErrorException(root.path("error").path("message").asText("stream error frame"));
+            // 部分厂商把错误作为 200 流内 JSON 下发；保留 code/type 供统一分类。
+            throw new StreamBodyErrorException(root.path("error").toString());
         }
         JsonNode usageNode = root.path("usage");
         if (usageNode.isObject() && (usageNode.hasNonNull("prompt_tokens") || usageNode.hasNonNull("total_tokens"))) {
@@ -198,7 +198,7 @@ public final class OpenAiStreamAggregator implements SseTranslator {
     @Override
     public ProviderFailure mapError(Exception e) {
         return e instanceof StreamBodyErrorException sbe
-                ? ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, "stream", sbe.getMessage())
+                ? ProviderFailure.requestError("stream", sbe.getMessage())
                 : null;
     }
 

@@ -78,6 +78,7 @@ public final class TurnEngine {
     private final PreprocessPipeline pipeline;
     private final Policies policies;
     private final ContextAssembler assembler;
+    private final com.hiox.agent.context.ContextManager contextManager;
     private final SystemPromptAssembler promptAssembler;
     private final SkillRegistry skills;
     private final ClarifySupport clarifySupport = new ClarifySupport();
@@ -106,18 +107,32 @@ public final class TurnEngine {
                       ToolRegistry tools, SandboxedToolExecutor sandbox,
                       PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies,
                       SkillRegistry skills, SpanSink spanSink) {
+        this(sessions, events, modelChain, tools, sandbox, pipeline, registry, policies, skills, spanSink,
+                com.hiox.agent.context.ContextManager.defaults(
+                        (policies == null ? Policies.defaults() : policies).inputTokenBudget()));
+    }
+
+    public TurnEngine(SessionRepository sessions, EventChannel events, ChatModelClient modelChain,
+                      ToolRegistry tools, SandboxedToolExecutor sandbox,
+                      PreprocessPipeline pipeline, ExtensionRegistry registry, Policies policies,
+                      SkillRegistry skills, SpanSink spanSink,
+                      com.hiox.agent.context.ContextManager contextManager) {
+        this.contextManager = contextManager;
+        if (tools.find("read_tool_result").isEmpty()) {
+            tools.register(new com.hiox.agent.tool.ReadToolResultTool(contextManager.results()));
+        }
         this.sessions = sessions;
         this.events = events;
         this.modelChain = modelChain;
         this.tools = tools;
         this.pipeline = pipeline;
         this.policies = policies == null ? Policies.defaults() : policies;
-        this.assembler = new ContextAssembler(this.policies.inputTokenBudget());
+        this.assembler = new ContextAssembler();
         this.promptAssembler = new SystemPromptAssembler();
         this.skills = skills == null ? SkillRegistry.empty() : skills;
         this.skillLoader = new SkillLoadHandler(this.skills);
         this.toolExecutor = new ToolRoundExecutor(tools, sandbox, registry,
-                this.skillLoader, this.clarifySupport, events);
+                this.skillLoader, this.clarifySupport, events, contextManager);
         this.outputFinalizer = new TurnOutputFinalizer(registry, events);
         this.spanSink = spanSink == null ? SpanSink.NOOP : spanSink;
     }
@@ -137,6 +152,9 @@ public final class TurnEngine {
             return;
         }
         try {
+            // 跨实例取得锁后重读，避免用锁前快照覆盖刚完成的记忆。
+            state = sessions.find(sessionId).orElseThrow(() ->
+                    HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND, "会话 %s 不存在", sessionId));
             // 重新生成：先丢弃最后一轮问答（内存+持久化），旧回答不再进入本轮上下文
             if (input.regenerate() && state.dropLastTurn()) {
                 sessions.save(state);
@@ -275,6 +293,7 @@ public final class TurnEngine {
                 t.state.skillListing(),
                 t.pc.evidence(), t.effectiveQuery, t.input.imageUrls());
         t.injectedContents.addAll(assembled.injectedMessages());
+        t.contextWindow = contextManager.open(assembled);
         return assembled.toRequest();
     }
 
@@ -327,6 +346,38 @@ public final class TurnEngine {
 
     /** 发起一轮模型流式调用并阻塞至终态；错误/超时都收敛为 {@link RoundRun} 字段。 */
     private RoundRun callModel(TurnContext t, long remainingMs) {
+        while (true) {
+            com.hiox.agent.context.ContextManager.Prepared prepared;
+            try {
+                prepared = contextManager.prepare(t.sid, t.contextWindow, t.convo.snapshot(),
+                        tools.declarations(), modelChain.contextWindow(), t.contextRecovery, remainingMs);
+            } catch (com.hiox.agent.context.ContextLimitException limit) {
+                RoundRun failed = new RoundRun();
+                failed.error = limit;
+                return failed;
+            }
+            remainingMs = remainingMs(t.startNanos);
+            if (remainingMs <= 200 || Thread.currentThread().isInterrupted()) {
+                RoundRun failed = new RoundRun();
+                failed.error = new IllegalStateException("turn deadline exceeded");
+                return failed;
+            }
+            RoundRun run = streamModel(t, remainingMs, prepared);
+            if (run.usage != null) contextManager.observeUsage(t.contextWindow, run.usage.promptTokens());
+            if (!(run.error instanceof com.hiox.model.provider.ProviderFailure failure)
+                    || failure.kind() != com.hiox.model.provider.ProviderFailure.Kind.CONTEXT_OVERFLOW
+                    || run.producedEvent || t.contextRecovery >= contextManager.policy().maxRecoveryAttempts()) {
+                return run;
+            }
+            t.contextRecovery++;
+            remainingMs = remainingMs(t.startNanos);
+            log.info("[context] session {} 上下文超限，收紧预算后重试 {}/{}", t.sid,
+                    t.contextRecovery, contextManager.policy().maxRecoveryAttempts());
+        }
+    }
+
+    private RoundRun streamModel(TurnContext t, long remainingMs,
+                                 com.hiox.agent.context.ContextManager.Prepared prepared) {
         RoundRun run = new RoundRun();
         // 思考增量 → reasoning.delta 事件（回放与前端「思考」步骤行共用）。
         // 模型按 token/字符推送，这里按块聚合（句末标点或 80 字符触发），避免事件量爆炸
@@ -342,16 +393,22 @@ public final class TurnEngine {
                 reasoningBuf.setLength(0);
             }
         };
-        ChatRequest req = new ChatRequest(t.convo.snapshot(), tools.declarations(), 0.3d, 2048);
+        ChatRequest req = prepared.request();
         var span = t.tracer.start(null, "llm.call", "LLM", Map.of(
                 "model", modelChain.descriptor().name(),
                 "messages", req.messages().size(),
-                "tools", req.tools().size()));
+                "tools", req.tools().size(),
+                "contextTokens", prepared.estimatedTokens(),
+                "contextBudget", prepared.budgetTokens(),
+                "contextStages", prepared.stages(),
+                "contextRecovery", t.contextRecovery));
         t.currentStepSpanId = span.spanId();
         try {
             ChatCallHandle callHandle = modelChain.stream(req,
                     Duration.ofMillis(Math.min(policies.firstTokenTimeout().toMillis(), remainingMs)), run);
             run.await(Math.min(remainingMs, policies.wallClock().toMillis()), callHandle::close);
+        } catch (RuntimeException failure) {
+            run.onError(failure);
         } finally {
             // 冲刷思考缓冲尾部（不足触发阈值的残句）
             if (!reasoningBuf.isEmpty()) {
@@ -462,6 +519,7 @@ public final class TurnEngine {
     private void rememberTurn(TurnContext t, String user, String assistant) {
         long turnSeq = events.currentSeq(t.sid);
         t.spanTurnSeq = turnSeq; // Span 落库按此与历史表对齐
+        contextManager.rememberEvicted(t.state, remainingMs(t.startNanos));
         t.state.addTurn(user, assistant, turnSeq, t.injectedContents);
         sessions.save(t.state);
     }
@@ -532,13 +590,21 @@ public final class TurnEngine {
     }
 
     private static String modelErrorCode(Throwable t) {
+        if (isContextLimit(t)) return "CONTEXT_LIMIT";
         if (t instanceof com.hiox.model.failover.NoProviderAvailableException) {
             return ErrorCode.MODEL_ALL_CIRCUITS_OPEN.code();
         }
         return ErrorCode.MODEL_MID_STREAM_INTERRUPT.code();
     }
 
+    private static boolean isContextLimit(Throwable t) {
+        return t instanceof com.hiox.agent.context.ContextLimitException
+                || t instanceof com.hiox.model.provider.ProviderFailure failure
+                && failure.kind() == com.hiox.model.provider.ProviderFailure.Kind.CONTEXT_OVERFLOW;
+    }
+
     private static String safeTip(Throwable t) {
+        if (isContextLimit(t)) return "当前内容超过模型处理范围，请缩短本次输入或新建会话后重试。";
         if (t instanceof com.hiox.model.failover.NoProviderAvailableException) {
             return "AI 服务暂时全部繁忙。您可以稍后再试。";
         }
@@ -559,10 +625,13 @@ public final class TurnEngine {
         volatile FinishReason finishReason;
         volatile ModelDescriptor usedModel;
         volatile Throwable error;
+        volatile boolean producedEvent;
         private final CompletableFuture<Void> done = new CompletableFuture<>();
 
         @Override
-        public void onEvent(ChatEvent event) {
+        public synchronized void onEvent(ChatEvent event) {
+            if (done.isDone()) return;
+            producedEvent = true;
             if (event instanceof ChatEvent.ContentDelta d) {
                 synchronized (text) {
                     text.append(d.text());
@@ -581,7 +650,8 @@ public final class TurnEngine {
         }
 
         @Override
-        public void onComplete(ModelDescriptor usedModel, Usage usage) {
+        public synchronized void onComplete(ModelDescriptor usedModel, Usage usage) {
+            if (done.isDone()) return;
             if (this.usedModel == null) {
                 this.usedModel = usedModel;
             }
@@ -592,7 +662,8 @@ public final class TurnEngine {
         }
 
         @Override
-        public void onError(Throwable t) {
+        public synchronized void onError(Throwable t) {
+            if (done.isDone()) return;
             this.error = t;
             done.complete(null);
         }
@@ -602,22 +673,16 @@ public final class TurnEngine {
             try {
                 done.get(wallMs, TimeUnit.MILLISECONDS);
             } catch (java.util.concurrent.TimeoutException te) {
-                if (error == null) {
-                    error = com.hiox.model.provider.ProviderFailure.of(
-                            com.hiox.model.provider.ProviderFailure.Kind.CONNECT,
-                            "engine-watchdog", "round deadline exceeded");
-                }
+                onError(com.hiox.model.provider.ProviderFailure.of(
+                        com.hiox.model.provider.ProviderFailure.Kind.CONNECT,
+                        "engine-watchdog", "round deadline exceeded"));
                 cancelAction.run();
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                if (error == null) {
-                    error = new RuntimeException("engine interrupted", ie);
-                }
+                onError(new RuntimeException("engine interrupted", ie));
                 cancelAction.run();
             } catch (java.util.concurrent.ExecutionException ee) {
-                if (error == null) {
-                    error = ee.getCause() == null ? ee : ee.getCause();
-                }
+                onError(ee.getCause() == null ? ee : ee.getCause());
             }
         }
 

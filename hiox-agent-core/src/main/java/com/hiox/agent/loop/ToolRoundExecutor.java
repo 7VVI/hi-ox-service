@@ -54,16 +54,19 @@ final class ToolRoundExecutor {
     private final SkillLoadHandler skillLoader;
     private final ClarifySupport clarify;
     private final EventChannel events;
+    private final com.hiox.agent.context.ContextManager contextManager;
 
     ToolRoundExecutor(ToolRegistry tools, SandboxedToolExecutor sandbox,
                       ExtensionRegistry registry, SkillLoadHandler skillLoader,
-                      ClarifySupport clarify, EventChannel events) {
+                      ClarifySupport clarify, EventChannel events,
+                      com.hiox.agent.context.ContextManager contextManager) {
         this.tools = tools;
         this.sandbox = sandbox;
         this.registry = registry;
         this.skillLoader = skillLoader;
         this.clarify = clarify;
         this.events = events;
+        this.contextManager = contextManager;
     }
 
     /** 一轮工具调用的结果：uses/observations 已按序配对；clarify/transferHuman 短路标志。 */
@@ -152,6 +155,11 @@ final class ToolRoundExecutor {
                 r.events().forEach(ev -> emit(t.sid, ev));
             }
             observations.add(AgentMessage.tool(batch.get(i).callId(), r.observation()));
+            if (r.observation().startsWith("[外置结果 reference=")) {
+                String reference = r.observation().split("\n", 2)[0];
+                t.injectedContents.add(com.hiox.agent.context.ContextText.memory(
+                        "历史工具 " + batch.get(i).tc().name() + " 的结果索引：" + reference));
+            }
         }
         return new RoundOutcome(uses, observations, clarifyPending, transferHuman);
     }
@@ -392,6 +400,11 @@ final class ToolRoundExecutor {
                 log.warn("[tools] hook '{}' afterTool failed on '{}': {}",
                         hook.name(), tc.name(), e.toString());
             }
+        }
+        int inlineChars = Math.min(contextManager.policy().toolInlineChars(),
+                tools.find(tc.name()).orElseThrow().policy().resultMaxChars());
+        if (!"read_tool_result".equals(tc.name())) {
+            observation = contextManager.externalize(t.sid, observation, inlineChars);
         }
         return new ToolRun(observation, sink.events());
     }

@@ -63,7 +63,7 @@ public final class AnthropicStreamAggregator implements SseTranslator {
     @Override
     public ProviderFailure mapError(Exception e) {
         return e instanceof ProtocolErrorException pee
-                ? ProviderFailure.of(ProviderFailure.Kind.REQUEST_INVALID, "stream", pee.getMessage())
+                ? ProviderFailure.requestError("stream", pee.getMessage())
                 : null;
     }
 
@@ -86,8 +86,7 @@ public final class AnthropicStreamAggregator implements SseTranslator {
         }
         String type = root.path("type").asText("");
         switch (type) {
-            case "error" -> throw new ProtocolErrorException(
-                    root.path("error").path("message").asText("stream error frame"));
+            case "error" -> throw new ProtocolErrorException(root.path("error").toString());
             case "content_block_start" -> {
                 JsonNode block = root.path("content_block");
                 int index = root.path("index").asInt(0);

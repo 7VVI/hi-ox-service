@@ -118,9 +118,7 @@ public final class SandboxedToolExecutor {
     /** 统一把失败翻译成回灌模型的观察文本（让模型"知道坏了并体面应对"，而非崩溃）。 */
     public static String observationFor(String toolName, Outcome outcome) {
         if (outcome.ok()) {
-            String obs = outcome.result().observation();
-            int max = 4000; // 默认截断，具体由 spec 控制——此处兜底
-            return obs.length() > max ? obs.substring(0, max) + "…[结果过长已截断]" : obs;
+            return outcome.result().observation();
         }
         return switch (outcome.status()) {
             case NOT_FOUND -> "[系统提示] 工具 " + toolName + " 不存在。请改用其他方式回答或如实告知用户暂时无法查询。";

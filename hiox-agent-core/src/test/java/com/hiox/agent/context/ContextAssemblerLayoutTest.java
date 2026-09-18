@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** 消息布局：system 纯静态、证据走原生 tool 角色（+存根配对）、注入按轮持久化原位重放。 */
 class ContextAssemblerLayoutTest {
 
-    private final ContextAssembler assembler = new ContextAssembler(24_000);
+    private final ContextAssembler assembler = new ContextAssembler();
 
     @Test
     void layout_systemFirst_historyNext_evidenceToolPairBeforeCurrentUser() {

@@ -2,6 +2,18 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.hiox.storage.mysql.mapper.ConversationHistoryMapper">
 
+    <select id="countShortTextColumns" resultType="int">
+        SELECT COUNT(*) FROM information_schema.columns
+        WHERE table_schema = DATABASE() AND table_name = 'chat_conversation_history'
+          AND column_name IN ('user_preview', 'assistant_digest') AND data_type != 'longtext'
+    </select>
+
+    <update id="expandHistoryTextColumns">
+        ALTER TABLE chat_conversation_history
+            MODIFY COLUMN user_preview LONGTEXT NOT NULL,
+            MODIFY COLUMN assistant_digest LONGTEXT NOT NULL
+    </update>
+
     <!-- 近期历史快照（新→旧），injected_messages 以 JSON 文本返回 -->
     <select id="selectHistoryDesc" resultType="com.hiox.storage.mysql.entity.ConversationHistoryEntity">
         SELECT user_preview   AS userPreview,
