@@ -30,11 +30,54 @@ public final class LlmTitleGenerator implements TitleGenerator {
 
     private static final Logger log = LoggerFactory.getLogger(LlmTitleGenerator.class);
 
-    private static final String SYSTEM_PROMPT =
-            "你是会话标题生成器。根据用户首条消息生成一个不超过12个字的简体中文标题，"
-                    + "概括用户的意图或主题；直接输出标题本身，不要引号、句尾标点或任何解释。";
+    /**
+     * 标题生成系统提示词（用户提供口径）：2~5 词概括用户意图、与用户输入同语言、
+     * 英文标题 sentence case，内嵌 few-shot 案例；输出约定为单个 {"title": "..."} JSON 对象。
+     */
+    private static final String SYSTEM_PROMPT = """
+            You are an expert conversation summarizer. Your goal is to create a concise, 2-5 word title that captures the main intent of the user's message.
+
+            # Rules
+            1. Length: 2 to 5 words maximum.
+            2. Format: One line only. No quotes, labels, bullets, colons, or explanations.
+            3. Content: Capture the core intent, goal, or task; do not merely repeat keywords.
+            4. Language: Strictly output the title in the same language as the user's input.
+            5. Case: For English titles, use sentence case: capitalize only the first word and proper nouns.
+
+            # Examples
+            User Message: "Can you help me write a python script for scraping?"
+            Title: Python scraping script
+
+            User Message: "Fix the login button on mobile"
+            Title: Fix mobile login button
+
+            User Message: "今天天气怎么样"
+            Title: 天气查询
+
+            User Message: "排查一下 CI 为什么失败"
+            Title: 排查 CI 失败
+
+            # Output
+            Return JSON with a single "title" field.
+
+            Return only a JSON object that conforms to this JSON Schema.
+            Do not wrap the JSON in Markdown.
+            {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title"
+              ],
+              "additionalProperties": false
+            }""";
+
     private static final int PROMPT_PREVIEW_CHARS = 500;
-    private static final int TITLE_MAX_CHARS = 12;
+    /** 输出保险上限：提示词约束 2~5 词（中文通常 ≤ 12 字），超长视为模型失控，截断兜底。 */
+    private static final int TITLE_MAX_CHARS = 20;
 
     private final ChatModelClient modelChain;
 
@@ -62,7 +105,7 @@ public final class LlmTitleGenerator implements TitleGenerator {
         if (run.error != null) {
             throw run.error instanceof Exception e ? e : new IllegalStateException(run.error.getMessage(), run.error);
         }
-        String title = sanitize(run.text.toString());
+        String title = sanitize(extractTitle(run.text.toString()));
         if (title.isBlank()) {
             throw new IllegalStateException("llm 返回空标题(finish=" + run.finishReason
                     + ", len=" + run.text.length() + ")");
@@ -71,7 +114,41 @@ public final class LlmTitleGenerator implements TitleGenerator {
         return title;
     }
 
-    /** 清洗模型输出：只取首行，去包裹引号与句尾标点，限长。 */
+    /**
+     * 容错提取标题：提示词约定输出 {"title": "..."} JSON——剥 Markdown 围栏、
+     * 截取首尾花括号解析；模型没按约定输出 JSON 时按纯文本回落（再走 sanitize 清洗）。
+     */
+    static String extractTitle(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String text = raw.strip();
+        if (text.startsWith("```")) {
+            int firstBreak = text.indexOf('\n');
+            text = firstBreak > 0 ? text.substring(firstBreak + 1) : text.substring(3);
+            int lastFence = text.lastIndexOf("```");
+            if (lastFence >= 0) {
+                text = text.substring(0, lastFence);
+            }
+            text = text.strip();
+        }
+        int s = text.indexOf('{');
+        int e = text.lastIndexOf('}');
+        if (s >= 0 && e > s) {
+            try {
+                String t = com.hiox.common.Json.MAPPER.readTree(text.substring(s, e + 1))
+                        .path("title").asText("").trim();
+                if (!t.isEmpty()) {
+                    return t;
+                }
+            } catch (Exception ignoreBrokenJson) {
+                // 落到纯文本回落
+            }
+        }
+        return text;
+    }
+
+    /** 清洗模型输出：只取首行，去包裹引号与句尾标点，限长（2~5 词的保险上限）。 */
     static String sanitize(String raw) {
         if (raw == null) {
             return "";
