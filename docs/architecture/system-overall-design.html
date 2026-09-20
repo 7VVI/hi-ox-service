@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>海鸥测绘 AI 客服 · 完整整体设计图</title>
+<style>
+  :root{
+    --ink:#1f2937; --muted:#64748b; --faint:#94a3b8; --bg:#f8fafc; --card:#fff; --line:#e2e8f0;
+    --blue:#2563eb; --green:#059669; --amber:#d97706; --purple:#7c3aed; --red:#dc2626;
+    --teal:#0f766e; --slate:#334155; --indigo:#4f46e5; --pink:#db2777;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);line-height:1.65;font-size:15px;
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",-apple-system,system-ui,sans-serif}
+  header.hero{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#e2e8f0;padding:40px}
+  header.hero h1{margin:0 0 6px;font-size:27px;letter-spacing:.5px}
+  header.hero p{margin:2px 0;color:#cbd5e1;font-size:14px}
+  .badges{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);padding:3px 11px;border-radius:20px;font-size:12.5px}
+  nav.toc{position:sticky;top:0;z-index:5;background:#0f172a;color:#cbd5e1;padding:9px 40px;font-size:13px;display:flex;flex-wrap:wrap;gap:16px}
+  nav.toc a{color:#e2e8f0;text-decoration:none;opacity:.85}
+  nav.toc a:hover{opacity:1;text-decoration:underline}
+  main{max-width:1120px;margin:0 auto;padding:26px 26px 80px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin:22px 0;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  h2{font-size:19px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  h2 .n{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:28px;padding:0 6px;border-radius:8px;background:var(--slate);color:#fff;font-size:13px}
+  h3{font-size:15px;margin:22px 0 6px;color:var(--slate)}
+  .lede{color:var(--muted);margin:2px 0 16px;font-size:14px}
+  .q{background:#eef2ff;border-left:4px solid var(--blue);padding:9px 14px;border-radius:0 8px 8px 0;font-size:13.5px;color:#3730a3;margin:0 0 18px}
+  svg{width:100%;height:auto;display:block;margin:6px 0}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:14px;height:14px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.12)}
+  .sw.dash{background:repeating-linear-gradient(45deg,#fff,#fff 3px,#cbd5e1 3px,#cbd5e1 6px)}
+  figure{margin:0} figcaption{font-size:12.5px;color:var(--faint);margin-top:6px;text-align:center}
+  code{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 5px;font-size:12.4px;font-family:"Cascadia Code",Consolas,monospace;color:#0f172a}
+  table{border-collapse:collapse;width:100%;margin:8px 0 2px;font-size:13.4px}
+  th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}
+  th{background:#f1f5f9;color:var(--slate);font-weight:600}
+  td code{font-size:12px}
+  ul.tight{margin:6px 0 0;padding-left:20px} ul.tight li{margin:5px 0}
+  .pill{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:12px;color:#fff;margin-right:4px}
+  .p-green{background:var(--green)}.p-amber{background:var(--amber)}.p-red{background:var(--red)}
+  .p-purple{background:var(--purple)}.p-blue{background:var(--blue)}.p-teal{background:var(--teal)}
+  .p-indigo{background:var(--indigo)}.p-pink{background:var(--pink)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .callout{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 15px;font-size:13.3px;margin-top:12px}
+  .callout.red{background:#fef2f2;border-color:#fecaca}
+  .callout.blue{background:#eff6ff;border-color:#bfdbfe}
+  .callout.gray{background:#f8fafc;border-color:#cbd5e1}
+  .conf{font-size:11px;font-weight:700;padding:1px 7px;border-radius:10px;color:#fff}
+  .c-high{background:var(--green)} .c-med{background:var(--amber)} .c-low{background:var(--red)}
+  .foot{color:var(--muted);font-size:13px;text-align:center;margin-top:26px}
+  .ev{font-size:11.6px;color:var(--faint)}
+  a.x{color:var(--blue)}
+  @media(max-width:820px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>海鸥测绘 AI 客服 · 完整整体设计图</h1>
+  <p>自研 Agent Harness 全景：接入 / 前置治理 / 路由 / 检索融合 / 上下文与工作记忆 / 模型网关 / 知识库异步构建 / 持久化与事件</p>
+  <div class="badges">
+    <span class="badge">受众：后端 · 架构 · 值班运维</span>
+    <span class="badge">视图：L1 上下文 · L2 容器 · L3 组件/流程/状态机</span>
+    <span class="badge">事实源：代码（as-built）</span>
+    <span class="badge">Spring Boot 3.3 · JDK21 虚拟线程 · 无 AI 框架</span>
+    <span class="badge">生成 2026-09-18</span>
+  </div>
+</header>
+<nav class="toc">
+  <a href="#map">①分层全景</a>
+  <a href="#flow">②端到端回合流</a>
+  <a href="#pre">③前置治理与路由</a>
+  <a href="#retr">④检索融合</a>
+  <a href="#kb">⑤知识库构建流水线</a>
+  <a href="#ctx">⑥上下文治理(链接)</a>
+  <a href="#gw">⑦模型网关高可用</a>
+  <a href="#spi">⑧扩展点与稳定性</a>
+  <a href="#gap">⑨边界与落差(重要)</a>
+</nav>
+<main>
+
+<div class="q">
+  读法：本页是「系统 <b>是什么</b>」的现状视图，均标注 <span class="conf c-high">high</span>（代码直读）。
+  <b>第 ⑨ 节集中列出与常规描述不一致或被夸大的真实边界</b>——评审与排障优先看它，别按“应该有”理解图。
+</div>
+
+<!-- ============ 1 分层全景 ============ -->
+<section id="map">
+  <h2><span class="n">1</span>分层全景 · 容器与边界（L1/L2）</h2>
+  <p class="lede">一条主线：<b>会话请求</b> 自上而下穿过「接入 → 编排(TurnEngine) → 模型网关」，横向依赖「存储栈」与「检索/知识库」。虚线=降级/可选路径。</p>
+  <figure>
+  <svg viewBox="0 0 1080 620" role="img" aria-label="分层全景容器视图">
+    <defs><marker id="ma" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker></defs>
+    <!-- band labels -->
+    <g font-size="11.5" fill="#94a3b8">
+      <text x="20" y="70">接入层</text><text x="20" y="188">编排层</text><text x="20" y="322">内核能力</text>
+      <text x="20" y="470">模型网关</text><text x="905" y="150">存储 / 外部</text>
+    </g>
+    <line x1="90" y1="40" x2="90" y2="600" stroke="#eef2f7"/>
+
+    <!-- 接入 -->
+    <rect x="110" y="46" width="176" height="46" rx="8" fill="#e2e8f0" stroke="#94a3b8"/>
+    <text x="198" y="66" text-anchor="middle" font-size="12.5">用户 / 前端</text>
+    <text x="198" y="82" text-anchor="middle" font-size="10.5" fill="#64748b">text · image · audio</text>
+    <rect x="316" y="46" width="176" height="46" rx="8" fill="#fff" stroke="#2563eb"/>
+    <text x="404" y="66" text-anchor="middle" font-size="12.5" fill="#1e40af">SSE 主链路</text>
+    <text x="404" y="82" text-anchor="middle" font-size="10.5" fill="#2563eb">/api/v1 · SseEmitter</text>
+    <rect x="522" y="46" width="164" height="46" rx="8" fill="#fff" stroke="#0f766e"/>
+    <text x="604" y="66" text-anchor="middle" font-size="12.5" fill="#134e4a">管理后台 API</text>
+    <text x="604" y="82" text-anchor="middle" font-size="10.5" fill="#0f766e">/admin/api ×11</text>
+    <rect x="706" y="46" width="150" height="46" rx="8" fill="#fff" stroke="#0f766e"/>
+    <text x="781" y="66" text-anchor="middle" font-size="12.5" fill="#134e4a">admin-ui</text>
+    <text x="781" y="82" text-anchor="middle" font-size="10.5" fill="#0f766e">Vue/React → static</text>
+
+    <!-- 编排 -->
+    <rect x="110" y="130" width="746" height="150" rx="12" fill="none" stroke="#c7d2fe" stroke-dasharray="6 5"/>
+    <text x="122" y="150" font-size="11" fill="#6366f1">TurnEngine · 回合状态机（会话互斥锁 + 墙钟看门狗）</text>
+    <rect x="128" y="162" width="150" height="52" rx="8" fill="#fff" stroke="#6366f1"/>
+    <text x="203" y="184" text-anchor="middle" font-size="12" fill="#3730a3">前置管道</text>
+    <text x="203" y="200" text-anchor="middle" font-size="10" fill="#6366f1">PreprocessPipeline ×5</text>
+    <rect x="296" y="162" width="120" height="52" rx="8" fill="#fff" stroke="#6366f1"/>
+    <text x="356" y="184" text-anchor="middle" font-size="12" fill="#3730a3">路由分流</text>
+    <text x="356" y="200" text-anchor="middle" font-size="10" fill="#6366f1">AGENT/人工/澄清</text>
+    <rect x="432" y="162" width="176" height="52" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="520" y="184" text-anchor="middle" font-size="12" fill="#065f46" font-weight="600">上下文治理关口</text>
+    <text x="520" y="200" text-anchor="middle" font-size="10" fill="#059669">ContextManager.prepare</text>
+    <rect x="624" y="162" width="214" height="52" rx="8" fill="#fff" stroke="#7c3aed"/>
+    <text x="731" y="184" text-anchor="middle" font-size="12" fill="#5b21b6">AGENT 循环</text>
+    <text x="731" y="200" text-anchor="middle" font-size="10" fill="#7c3aed">模型流式 ⇄ 工具轮（≤maxRounds）</text>
+    <rect x="128" y="226" width="710" height="42" rx="8" fill="#f0fdfa" stroke="#0f766e"/>
+    <text x="483" y="252" text-anchor="middle" font-size="12" fill="#134e4a">收尾 settleTurn：占位符→附件 · 证据→引用 · 淘汰轮→滚动摘要 · 原文落库 · 终态事件</text>
+
+    <!-- 内核能力 -->
+    <rect x="110" y="300" width="746" height="120" rx="12" fill="none" stroke="#ddd6fe" stroke-dasharray="6 5"/>
+    <text x="122" y="320" font-size="11" fill="#7c3aed">Harness 内核扩展点（@Capability / SPI，均经 ExtensionRegistry 或显式注册）</text>
+    <rect x="128" y="332" width="230" height="74" rx="8" fill="#fff" stroke="#7c3aed"/>
+    <text x="243" y="352" text-anchor="middle" font-size="11.5" fill="#5b21b6">Retriever ×5（检索）</text>
+    <text x="243" y="369" text-anchor="middle" font-size="10" fill="#6d28d9">FAQ20·Wiki23·Graph24</text>
+    <text x="243" y="384" text-anchor="middle" font-size="10" fill="#6d28d9">KB向量25·关键词30</text>
+    <rect x="374" y="332" width="230" height="74" rx="8" fill="#fff" stroke="#7c3aed"/>
+    <text x="489" y="352" text-anchor="middle" font-size="11.5" fill="#5b21b6">AgentTool（工具）</text>
+    <text x="489" y="369" text-anchor="middle" font-size="10" fill="#6d28d9">knowledge_search·web_search</text>
+    <text x="489" y="384" text-anchor="middle" font-size="10" fill="#6d28d9">ask_clarify·skill·read_tool_result</text>
+    <rect x="620" y="332" width="218" height="74" rx="8" fill="#fff" stroke="#7c3aed"/>
+    <text x="729" y="352" text-anchor="middle" font-size="11.5" fill="#5b21b6">知识库 Worker（异步）</text>
+    <text x="729" y="369" text-anchor="middle" font-size="10" fill="#6d28d9">Ingest→Graph→Wiki</text>
+    <text x="729" y="384" text-anchor="middle" font-size="10" fill="#6d28d9">@Scheduled 轮询 + 状态机</text>
+
+    <!-- 网关 -->
+    <rect x="110" y="440" width="746" height="120" rx="12" fill="none" stroke="#bfdbfe" stroke-dasharray="6 5"/>
+    <rect x="128" y="454" width="300" height="94" rx="8" fill="#eef2ff" stroke="#4f46e5"/>
+    <text x="278" y="476" text-anchor="middle" font-size="12" fill="#3730a3" font-weight="600">FailoverChain（ChatModelClient）</text>
+    <text x="278" y="494" text-anchor="middle" font-size="10.4" fill="#4f46e5">逐成员熔断 · priority 升序降级</text>
+    <text x="278" y="510" text-anchor="middle" font-size="10.4" fill="#4f46e5">committed 锁死 · 超限/非法不切换</text>
+    <text x="278" y="526" text-anchor="middle" font-size="10.4" fill="#4f46e5">Reloadable 热替换 ← 模型管理表</text>
+    <rect x="444" y="454" width="180" height="94" rx="8" fill="#fff" stroke="#4f46e5"/>
+    <text x="534" y="478" text-anchor="middle" font-size="11.5" fill="#3730a3">三协议客户端</text>
+    <text x="534" y="496" text-anchor="middle" font-size="10" fill="#4f46e5">OpenAI 兼容</text>
+    <text x="534" y="512" text-anchor="middle" font-size="10" fill="#4f46e5">Anthropic Messages</text>
+    <text x="534" y="528" text-anchor="middle" font-size="10" fill="#4f46e5">OpenAI Responses</text>
+    <rect x="640" y="454" width="198" height="94" rx="8" fill="#fff" stroke="#4f46e5"/>
+    <text x="739" y="478" text-anchor="middle" font-size="11.5" fill="#3730a3">Embedding / ASR</text>
+    <text x="739" y="496" text-anchor="middle" font-size="10" fill="#4f46e5">智谱 ASR · echo mock</text>
+    <text x="739" y="512" text-anchor="middle" font-size="10" fill="#4f46e5">向量按模型分组</text>
+    <text x="739" y="528" text-anchor="middle" font-size="10" fill="#b91c1c">Rerank：接口无实现</text>
+
+    <!-- 存储/外部 -->
+    <g font-size="11.5">
+      <rect x="896" y="160" width="168" height="58" rx="8" fill="#fff" stroke="#0f766e"/>
+      <text x="980" y="182" text-anchor="middle" fill="#134e4a" font-weight="600">MySQL 事实源</text>
+      <text x="980" y="200" text-anchor="middle" font-size="10" fill="#0f766e">会话/chunk/wiki/本体</text>
+      <rect x="896" y="230" width="168" height="52" rx="8" fill="#fff" stroke="#0f766e"/>
+      <text x="980" y="250" text-anchor="middle" fill="#134e4a" font-weight="600">Milvus 向量镜像</text>
+      <text x="980" y="266" text-anchor="middle" font-size="9.6" fill="#0f766e">kb_knowledge·faq·wiki</text>
+      <rect x="896" y="296" width="168" height="52" rx="8" fill="#fff" stroke="#0f766e"/>
+      <text x="980" y="316" text-anchor="middle" fill="#134e4a" font-weight="600">Neo4j 图谱</text>
+      <text x="980" y="332" text-anchor="middle" font-size="9.6" fill="#b45309">开关+健康双门槛</text>
+      <rect x="896" y="362" width="168" height="46" rx="8" fill="#fff" stroke="#0f766e"/>
+      <text x="980" y="382" text-anchor="middle" fill="#134e4a" font-weight="600">OSS / Redis</text>
+      <text x="980" y="398" text-anchor="middle" font-size="9.6" fill="#0f766e">归档 · 活跃统计</text>
+      <rect x="896" y="422" width="168" height="46" rx="8" fill="#fff" stroke="#4f46e5"/>
+      <text x="980" y="442" text-anchor="middle" fill="#3730a3" font-weight="600">供应商 / 搜索</text>
+      <text x="980" y="458" text-anchor="middle" font-size="9.6" fill="#4f46e5">LLM·Tavily·智谱</text>
+    </g>
+
+    <g stroke="#475569" stroke-width="1.4" fill="none">
+      <path d="M286,69 L316,69" marker-end="url(#ma)"/>
+      <path d="M492,69 L522,69" marker-end="url(#ma)" opacity="0"/>
+      <path d="M404,92 L404,130 L203,130 L203,162" marker-end="url(#ma)"/>
+      <path d="M520,214 L520,226" marker-end="url(#ma)"/>
+      <path d="M731,214 L731,226 L731,214" opacity="0"/>
+      <path d="M243,306 L243,332" marker-end="url(#ma)"/>
+      <path d="M731,214 L900,214 L980,160" opacity="0"/>
+      <path d="M838,188 L896,188" marker-end="url(#ma)"/>
+      <path d="M520,306 L520,300 L483,280" opacity="0"/>
+      <path d="M278,440 L278,414 L520,280" opacity="0"/>
+      <path d="M729,332 L868,332 L868,306 L731,214" marker-end="url(#ma)" opacity="0"/>
+    </g>
+    <path d="M731,162 L731,140 L980,140 L980,160" stroke="#0f766e" stroke-width="1.3" fill="none" marker-end="url(#ma)"/>
+    <path d="M800,454 L860,454 L860,446 L896,446" stroke="#4f46e5" stroke-width="1.3" fill="none" marker-end="url(#ma)"/>
+    <path d="M850,500 L878,500 L878,264 L896,264" stroke="#4f46e5" stroke-width="1.3" fill="none" marker-end="url(#ma)"/>
+    <path d="M735,406 L900,406 L980,248" stroke="#0f766e" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#ma)" opacity="0"/>
+    <path d="M838,352 L872,352 L872,300 L896,300" stroke="#b45309" stroke-width="1.3" fill="none" stroke-dasharray="4 3" marker-end="url(#ma)"/>
+  </svg>
+  <figcaption>绿=上下文治理关口（详见第⑥节链接页）；紫=检索/工具/知识库内核；靛=模型网关；青=存储；虚线框=层边界。</figcaption>
+  </figure>
+  <div class="legend">
+    <span><i class="sw" style="background:#ecfdf5;border-color:#059669"></i>治理关口</span>
+    <span><i class="sw" style="background:#fff;border-color:#7c3aed"></i>内核扩展</span>
+    <span><i class="sw" style="background:#eef2ff;border-color:#4f46e5"></i>模型网关</span>
+    <span><i class="sw" style="background:#fff;border-color:#0f766e"></i>存储/后台</span>
+    <span><i class="sw dash"></i>降级 / 可选 / 门槛未过即静默</span>
+  </div>
+</section>
+
+<!-- ============ 2 端到端回合流 ============ -->
+<section id="flow">
+  <h2><span class="n">2</span>端到端回合流 · 一次用户输入的生命周期（L3）</h2>
+  <p class="lede">从 SSE 到终态事件。注意每个模型请求前都要过治理关口；每次工具结果回灌前先外置。<b>无 MQ / 无事件总线</b>——回合内是同步编排 + 虚拟线程工具并发。</p>
+  <figure>
+  <svg viewBox="0 0 1080 380" role="img" aria-label="端到端回合流程">
+    <defs><marker id="mb" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker><marker id="mbg" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#059669"/></marker></defs>
+    <g font-size="11.6">
+      <!-- steps -->
+      <rect x="16" y="40" width="150" height="70" rx="9" fill="#e2e8f0" stroke="#94a3b8"/>
+      <text x="91" y="64" text-anchor="middle" font-weight="600">① 接入</text>
+      <text x="91" y="82" text-anchor="middle" font-size="10.3" fill="#475569">SSE 订阅·续号</text>
+      <text x="91" y="97" text-anchor="middle" font-size="10.3" fill="#475569">audio→ASR</text>
+
+      <rect x="188" y="40" width="150" height="70" rx="9" fill="#fff" stroke="#6366f1"/>
+      <text x="263" y="64" text-anchor="middle" font-weight="600" fill="#3730a3">② 前置管道</text>
+      <text x="263" y="82" text-anchor="middle" font-size="10.3" fill="#4f46e5">规范化→敏感→指代</text>
+      <text x="263" y="97" text-anchor="middle" font-size="10.3" fill="#4f46e5">→路由→证据预取</text>
+
+      <rect x="360" y="40" width="130" height="70" rx="9" fill="#fff" stroke="#6366f1"/>
+      <text x="425" y="64" text-anchor="middle" font-weight="600" fill="#3730a3">③ 路由</text>
+      <text x="425" y="82" text-anchor="middle" font-size="10.3" fill="#4f46e5">人工/澄清→短路</text>
+      <text x="425" y="97" text-anchor="middle" font-size="10.3" fill="#4f46e5">否则 AGENT</text>
+
+      <rect x="512" y="40" width="150" height="70" rx="9" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+      <text x="587" y="60" text-anchor="middle" font-weight="700" fill="#065f46">④ 治理关口</text>
+      <text x="587" y="77" text-anchor="middle" font-size="10.2" fill="#047857">组装前缀→prepare()</text>
+      <text x="587" y="92" text-anchor="middle" font-size="10.2" fill="#059669">分级压缩→硬预算</text>
+      <text x="587" y="105" text-anchor="middle" font-size="9.8" fill="#059669">（每个模型请求前）</text>
+
+      <rect x="684" y="40" width="140" height="70" rx="9" fill="#eef2ff" stroke="#4f46e5"/>
+      <text x="754" y="64" text-anchor="middle" font-weight="600" fill="#3730a3">⑤ 模型流式</text>
+      <text x="754" y="82" text-anchor="middle" font-size="10.3" fill="#4f46e5">FailoverChain</text>
+      <text x="754" y="97" text-anchor="middle" font-size="10.3" fill="#4f46e5">增量/思考/工具调用</text>
+
+      <rect x="846" y="40" width="140" height="70" rx="9" fill="#f5f3ff" stroke="#7c3aed"/>
+      <text x="916" y="64" text-anchor="middle" font-weight="600" fill="#5b21b6">⑥ 工具轮</text>
+      <text x="916" y="82" text-anchor="middle" font-size="10.3" fill="#6d28d9">检索/外置/沙箱</text>
+      <text x="916" y="97" text-anchor="middle" font-size="10.3" fill="#6d28d9">结果回灌</text>
+
+      <rect x="846" y="180" width="140" height="70" rx="9" fill="#f0fdfa" stroke="#0f766e"/>
+      <text x="916" y="204" text-anchor="middle" font-weight="600" fill="#134e4a">⑦ 收尾</text>
+      <text x="916" y="222" text-anchor="middle" font-size="10.3" fill="#0f766e">引用/附件/落库</text>
+      <text x="916" y="237" text-anchor="middle" font-size="10.3" fill="#0f766e">淘汰轮→摘要</text>
+
+      <rect x="620" y="180" width="180" height="70" rx="9" fill="#e2e8f0" stroke="#94a3b8"/>
+      <text x="710" y="204" text-anchor="middle" font-weight="600">⑧ 事件闭环</text>
+      <text x="710" y="222" text-anchor="middle" font-size="10.3" fill="#475569">DeltaText/ToolStatus…</text>
+      <text x="710" y="237" text-anchor="middle" font-size="10.3" fill="#475569">TurnCompleted + 释放锁</text>
+    </g>
+    <g stroke="#475569" stroke-width="1.6" fill="none">
+      <path d="M166,75 L188,75" marker-end="url(#mb)"/>
+      <path d="M338,75 L360,75" marker-end="url(#mb)"/>
+      <path d="M490,75 L512,75" marker-end="url(#mb)"/>
+      <path d="M662,75 L684,75" marker-end="url(#mbg)" stroke="#059669"/>
+      <path d="M824,75 L846,75" marker-end="url(#mb)"/>
+      <path d="M916,110 L916,180" marker-end="url(#mb)"/>
+      <path d="M846,215 L800,215" marker-end="url(#mb)"/>
+    </g>
+    <!-- tool loop back to prepare -->
+    <path d="M916,40 L916,22 L587,22 L587,40" stroke="#7c3aed" stroke-width="1.6" fill="none" marker-end="url(#mb)"/>
+    <text x="650" y="16" font-size="10.3" fill="#7c3aed">工具结果回灌 → 下一轮再治理（≤maxModelRounds）</text>
+    <!-- overflow retry -->
+    <path d="M754,110 L754,140 L587,140 L587,110" stroke="#dc2626" stroke-width="1.5" fill="none" stroke-dasharray="6 4" marker-end="url(#mb)"/>
+    <text x="770" y="136" font-size="10.2" fill="#dc2626">超限未产出 → 收紧预算重试（不切换/不重跑工具）</text>
+    <!-- route short circuit -->
+    <path d="M425,110 L425,215 L620,215" stroke="#dc2626" stroke-width="1.3" fill="none" stroke-dasharray="5 4" marker-end="url(#mb)"/>
+    <text x="432" y="160" font-size="10.2" fill="#b91c1c">转人工/规则澄清 → 直接闭环</text>
+  </svg>
+  <figcaption>④ 是唯一“每请求必经”的治理关口；红线分别是超限恢复（未产出时）与准备阶段短路。</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 3 前置管道 ============ -->
+<section id="pre">
+  <h2><span class="n">3</span>前置治理与路由 · 五步语义与短路真相（L3）</h2>
+  <p class="lede">管道<b>无整体短路</b>：五步按 <code>order()</code> 全部跑完（仅指代步在槽位空时提前返回，属正常非失败）。路由只有 <code>AGENT</code> 与 <code>HUMAN_FASTPATH</code> 两个枚举值。</p>
+  <figure>
+  <svg viewBox="0 0 1080 300" role="img" aria-label="前置管道五步">
+    <defs><marker id="mc" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker></defs>
+    <g font-size="11.4">
+      <rect x="14" y="60" width="184" height="120" rx="9" fill="#fff" stroke="#6366f1"/>
+      <text x="106" y="84" text-anchor="middle" font-weight="600" fill="#3730a3">Normalize · o10</text>
+      <text x="106" y="104" text-anchor="middle" font-size="10" fill="#475569">压缩空白 + trim</text>
+      <text x="106" y="120" text-anchor="middle" font-size="10" fill="#475569">&gt;2000 截断</text>
+      <text x="106" y="140" text-anchor="middle" font-size="10" fill="#475569">写 workingText</text>
+      <text x="106" y="166" text-anchor="middle" font-size="9.6" fill="#94a3b8">attrs.truncated（写而不读）</text>
+
+      <rect x="212" y="60" width="184" height="120" rx="9" fill="#fff" stroke="#dc2626"/>
+      <text x="304" y="84" text-anchor="middle" font-weight="600" fill="#991b1b">敏感词过滤 · o20</text>
+      <text x="304" y="104" text-anchor="middle" font-size="10" fill="#b91c1c">硬编码词表(赌博/诈骗/枪支)</text>
+      <text x="304" y="120" text-anchor="middle" font-size="10" fill="#b91c1c">仅 * 掩码，不拦截</text>
+      <text x="304" y="136" text-anchor="middle" font-size="10" fill="#b91c1c">不改路由</text>
+      <text x="304" y="166" text-anchor="middle" font-size="9.4" fill="#dc2626">⚠ 无云审核/DB词表</text>
+
+      <rect x="410" y="60" width="184" height="120" rx="9" fill="#fff" stroke="#0f766e"/>
+      <text x="502" y="84" text-anchor="middle" font-weight="600" fill="#134e4a">指代改写 · o30</text>
+      <text x="502" y="104" text-anchor="middle" font-size="10" fill="#0f766e">正则「它/这款…」</text>
+      <text x="502" y="120" text-anchor="middle" font-size="10" fill="#0f766e">回填槽位实体</text>
+      <text x="502" y="136" text-anchor="middle" font-size="10" fill="#0f766e">槽空→提前返回</text>
+      <text x="502" y="166" text-anchor="middle" font-size="9.4" fill="#94a3b8">读 slots 快照</text>
+
+      <rect x="608" y="60" width="184" height="120" rx="9" fill="#fff" stroke="#d97706"/>
+      <text x="700" y="84" text-anchor="middle" font-weight="600" fill="#92400e">规则路由 · o40</text>
+      <text x="700" y="104" text-anchor="middle" font-size="10" fill="#b45309">8 个人工关键词</text>
+      <text x="700" y="120" text-anchor="middle" font-size="10" fill="#b45309">命中→HUMAN_FASTPATH</text>
+      <text x="700" y="136" text-anchor="middle" font-size="10" fill="#b45309">+ routeReason</text>
+      <text x="700" y="166" text-anchor="middle" font-size="9.4" fill="#dc2626">澄清不经此处(见工具)</text>
+
+      <rect x="806" y="60" width="184" height="120" rx="9" fill="#fff" stroke="#0f766e"/>
+      <text x="898" y="84" text-anchor="middle" font-weight="600" fill="#134e4a">证据预取 · o50</text>
+      <text x="898" y="104" text-anchor="middle" font-size="10" fill="#0f766e">并行全部 Retriever</text>
+      <text x="898" y="120" text-anchor="middle" font-size="10" fill="#0f766e">docId|hash 去重取最高</text>
+      <text x="898" y="136" text-anchor="middle" font-size="10" fill="#0f766e">截 topN→evidence</text>
+      <text x="898" y="166" text-anchor="middle" font-size="9.4" fill="#94a3b8">单路失败/超时静默置空</text>
+    </g>
+    <g stroke="#475569" stroke-width="1.6" fill="none">
+      <path d="M198,120 L212,120" marker-end="url(#mc)"/><path d="M396,120 L410,120" marker-end="url(#mc)"/>
+      <path d="M594,120 L608,120" marker-end="url(#mc)"/><path d="M792,120 L806,120" marker-end="url(#mc)"/>
+    </g>
+    <text x="14" y="42" font-size="11" fill="#94a3b8">rawText → workingText（逐步改写）· 单步抛错：continueOnFailure=true 则跳过，false 才置 criticalStepFailed 让回合降级</text>
+    <!-- route outcomes -->
+    <rect x="240" y="220" width="170" height="46" rx="9" fill="#fef2f2" stroke="#dc2626"/><text x="325" y="242" text-anchor="middle" font-size="11.5" fill="#991b1b">HUMAN_FASTPATH</text><text x="325" y="257" text-anchor="middle" font-size="9.6" fill="#b91c1c">固定话术 + TurnCompleted</text>
+    <rect x="470" y="220" width="150" height="46" rx="9" fill="#fffbeb" stroke="#d97706"/><text x="545" y="242" text-anchor="middle" font-size="11.5" fill="#92400e">澄清（休眠旁路）</text><text x="545" y="257" text-anchor="middle" font-size="9.6" fill="#b45309">requestClarify 无生产调用</text>
+    <rect x="680" y="220" width="150" height="46" rx="9" fill="#ecfdf5" stroke="#059669"/><text x="755" y="242" text-anchor="middle" font-size="11.5" fill="#065f46">AGENT（默认）</text><text x="755" y="257" text-anchor="middle" font-size="9.6" fill="#059669">真实澄清来自 ask_clarify 工具</text>
+    <g stroke="#475569" stroke-width="1.3" fill="none"><path d="M700,180 L325,220" marker-end="url(#mc)"/><path d="M710,180 L545,220" stroke-dasharray="5 4" marker-end="url(#mc)"/><path d="M720,180 L755,220" marker-end="url(#mc)"/></g>
+  </svg>
+  <figcaption>与常见预期不符处已在第⑨节汇总：敏感词非审核闸门、规则澄清路径休眠、路由无 CLARIFY 枚举。</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 4 检索融合 ============ -->
+<section id="retr">
+  <h2><span class="n">4</span>检索融合链路 · 五路召回与两条融合路径（L2/L3）</h2>
+  <p class="lede">同一批 Retriever 被<b>两条独立路径</b>使用：① 前置的 <code>EvidencePrefetchStep</code>（自动注入证据）；② 模型主动调 <code>knowledge_search</code> 工具（自带融合 topK=4）。失败一律返回空列表、静默降级。</p>
+  <figure>
+  <svg viewBox="0 0 1080 380" role="img" aria-label="检索五路融合">
+    <defs><marker id="md" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker></defs>
+    <g font-size="11">
+      <!-- retrievers -->
+      <rect x="30" y="34"  width="210" height="52" rx="8" fill="#fff" stroke="#0f766e"/><text x="135" y="55" text-anchor="middle" font-weight="600" fill="#134e4a">FAQ 向量 · p20</text><text x="135" y="73" text-anchor="middle" font-size="9.7" fill="#0f766e">Milvus faq_knowledge · 归一(cos+1)/2</text>
+      <rect x="30" y="96"  width="210" height="52" rx="8" fill="#fff" stroke="#0f766e"/><text x="135" y="117" text-anchor="middle" font-weight="600" fill="#134e4a">Wiki 百科 · p23</text><text x="135" y="135" text-anchor="middle" font-size="9.7" fill="#0f766e">Milvus kb_wiki · 互链一跳0.9衰减</text>
+      <rect x="30" y="158" width="210" height="52" rx="8" fill="#fff" stroke="#b45309"/><text x="135" y="179" text-anchor="middle" font-weight="600" fill="#92400e">知识图谱 · p24</text><text x="135" y="197" text-anchor="middle" font-size="9.7" fill="#b45309">Neo4j 一跳邻居 · 回表 kb_chunk</text>
+      <rect x="30" y="220" width="210" height="52" rx="8" fill="#fff" stroke="#0f766e"/><text x="135" y="241" text-anchor="middle" font-weight="600" fill="#134e4a">KB 向量 · p25</text><text x="135" y="259" text-anchor="middle" font-size="9.7" fill="#0f766e">Milvus kb_knowledge · 按模型分组</text>
+      <rect x="30" y="282" width="210" height="52" rx="8" fill="#fff" stroke="#dc2626"/><text x="135" y="303" text-anchor="middle" font-weight="600" fill="#991b1b">关键词 · p30</text><text x="135" y="321" text-anchor="middle" font-size="9.7" fill="#b91c1c">MySQL FULLTEXT ngram · max归一相对分</text>
+    </g>
+    <!-- fusion 1 -->
+    <rect x="360" y="80" width="220" height="96" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+    <text x="470" y="104" text-anchor="middle" font-size="12" font-weight="600" fill="#134e4a">预取融合 (EvidencePrefetch)</text>
+    <text x="470" y="124" text-anchor="middle" font-size="10" fill="#0f766e">并行 search · budget 1500ms</text>
+    <text x="470" y="140" text-anchor="middle" font-size="10" fill="#0f766e">docId|hash 去重 · 同键取最高</text>
+    <text x="470" y="156" text-anchor="middle" font-size="10" fill="#0f766e">降序截 topN(5) → ctx.evidence</text>
+    <!-- fusion 2 -->
+    <rect x="360" y="210" width="220" height="86" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+    <text x="470" y="234" text-anchor="middle" font-size="12" font-weight="600" fill="#5b21b6">工具融合 (knowledge_search)</text>
+    <text x="470" y="254" text-anchor="middle" font-size="10" fill="#6d28d9">模型主动调用 · 独立 topK=4</text>
+    <text x="470" y="270" text-anchor="middle" font-size="10" fill="#6d28d9">自己 sort+limit · 产 [E#]+Citation</text>
+    <!-- injection -->
+    <rect x="680" y="80" width="200" height="96" rx="10" fill="#ecfdf5" stroke="#059669"/>
+    <text x="780" y="104" text-anchor="middle" font-size="12" fill="#065f46" font-weight="600">证据注入</text>
+    <text x="780" y="124" text-anchor="middle" font-size="9.8" fill="#047857">伪 assistant 存根 + tool 对</text>
+    <text x="780" y="140" text-anchor="middle" font-size="9.8" fill="#047857">&lt;tool_evidence&gt; 不可信标注</text>
+    <text x="780" y="156" text-anchor="middle" font-size="9.8" fill="#047857">→ 进 ContextManager 预算</text>
+    <rect x="680" y="210" width="200" height="86" rx="10" fill="#f5f3ff" stroke="#7c3aed"/>
+    <text x="780" y="234" text-anchor="middle" font-size="12" fill="#5b21b6" font-weight="600">工具观察回灌</text>
+    <text x="780" y="254" text-anchor="middle" font-size="9.8" fill="#6d28d9">→ 超阈值则外置</text>
+    <text x="780" y="270" text-anchor="middle" font-size="9.8" fill="#6d28d9">分页 read_tool_result 回读</text>
+
+    <rect x="920" y="140" width="150" height="80" rx="10" fill="#0f172a"/>
+    <text x="995" y="168" text-anchor="middle" font-size="11.5" fill="#e2e8f0" font-weight="600">对话上下文</text>
+    <text x="995" y="188" text-anchor="middle" font-size="9.6" fill="#94a3b8">统一交治理关口</text>
+    <text x="995" y="204" text-anchor="middle" font-size="9.6" fill="#94a3b8">预算裁剪/降级</text>
+
+    <g stroke="#475569" stroke-width="1.3" fill="none">
+      <path d="M240,60 L300,60 L300,110 L360,110" marker-end="url(#md)"/>
+      <path d="M240,122 L320,122 L320,128 L360,128" marker-end="url(#md)"/>
+      <path d="M240,184 L320,184 L320,140 L360,140" marker-end="url(#md)"/>
+      <path d="M240,246 L300,246 L300,150 L360,150" marker-end="url(#md)"/>
+      <path d="M240,308 L340,308 L340,250 L360,250" marker-end="url(#md)"/>
+      <path d="M240,60 L280,60 L280,240 L360,240" stroke-dasharray="5 4" marker-end="url(#md)" opacity=".6"/>
+      <path d="M580,128 L680,128" marker-end="url(#md)"/>
+      <path d="M580,253 L680,253" marker-end="url(#md)"/>
+      <path d="M880,128 L920,150" marker-end="url(#md)"/>
+      <path d="M880,253 L940,220" marker-end="url(#md)"/>
+    </g>
+    <text x="300" y="360" font-size="10.5" fill="#dc2626">⚠ 量纲风险(推断)：关键词 max 归一相对分与余弦绝对分不同质，跨路取最高分可能偏置；FAQ 事实源即 Milvus，无 MySQL 表</text>
+    <text x="300" y="20" font-size="10.5" fill="#b45309">Wiki/Graph 两路注册以 database!=null 为前置（非 mysql 模式不挂载）；Graph 另受 enabled+健康 双门槛，不满足静默不注册</text>
+  </svg>
+  <figcaption>青色=向量/镜像检索，棕色=图谱(可降级)，红色=关键词/量纲风险。两条融合路径互不复用对方的 evidence 结果。</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 5 知识库构建流水线 ============ -->
+<section id="kb">
+  <h2><span class="n">5</span>知识库构建 · 三段异步流水线状态机（L3）</h2>
+  <p class="lede">「上传只建 PENDING 行，<code>@Scheduled</code> Worker 轮询处理」。<b>图谱抽取必须先于 Wiki 生成</b>：Wiki Worker 读到 <code>graph_status</code> 未 READY 就自我让路。</p>
+  <figure>
+  <svg viewBox="0 0 1080 400" role="img" aria-label="知识库异步构建流水线">
+    <defs><marker id="me" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker><marker id="meg" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#059669"/></marker></defs>
+    <!-- upload -->
+    <rect x="20" y="60" width="150" height="66" rx="9" fill="#e2e8f0" stroke="#94a3b8"/>
+    <text x="95" y="86" text-anchor="middle" font-weight="600">上传 API</text>
+    <text x="95" y="104" text-anchor="middle" font-size="9.6" fill="#475569">sha256 去重·OSS</text>
+    <text x="95" y="118" text-anchor="middle" font-size="9.6" fill="#475569">upsert PENDING</text>
+
+    <!-- ingest worker -->
+    <rect x="200" y="46" width="220" height="120" rx="10" fill="#fff" stroke="#2563eb" stroke-width="2"/>
+    <text x="310" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#1e40af">KbIngestWorker · 3s</text>
+    <text x="310" y="90" text-anchor="middle" font-size="10" fill="#2563eb">AtomicBoolean 防重入 · LIMIT 5</text>
+    <text x="310" y="107" text-anchor="middle" font-size="10" fill="#2563eb">Tika 解析 / PaddleOCR 兜底</text>
+    <text x="310" y="124" text-anchor="middle" font-size="10" fill="#2563eb">切片(SliceChunker) → kb_chunk</text>
+    <text x="310" y="145" text-anchor="middle" font-size="9.6" fill="#0f766e">事务后 best-effort 镜像 Milvus</text>
+    <text x="310" y="222" text-anchor="middle" font-size="10" fill="#475569">状态：PENDING→PROCESSING→READY / (重试≤3)→FAILED</text>
+
+    <!-- gate -->
+    <polygon points="490,106 560,70 630,106 560,142" fill="#fff7ed" stroke="#d97706"/>
+    <text x="560" y="102" text-anchor="middle" font-size="10.5" fill="#92400e">按库开关</text>
+    <text x="560" y="118" text-anchor="middle" font-size="10" fill="#b45309">入队派生</text>
+
+    <!-- graph worker -->
+    <rect x="680" y="30" width="230" height="112" rx="10" fill="#fff" stroke="#b45309" stroke-width="2"/>
+    <text x="795" y="54" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">GraphExtractWorker · 5s</text>
+    <text x="795" y="74" text-anchor="middle" font-size="10" fill="#b45309">读 kb_chunk · 虚拟线程+Semaphore2</text>
+    <text x="795" y="90" text-anchor="middle" font-size="10" fill="#b45309">LLM 抽实体关系(单片失败仅跳过)</text>
+    <text x="795" y="106" text-anchor="middle" font-size="10" fill="#b45309">全片完成→Neo4j mergeGraph</text>
+    <text x="795" y="126" text-anchor="middle" font-size="9.6" fill="#0f766e">graph_status=READY · 本体:显式或detectPreset</text>
+
+    <!-- wiki worker -->
+    <rect x="680" y="214" width="230" height="128" rx="10" fill="#fff" stroke="#0f766e" stroke-width="2"/>
+    <text x="795" y="238" text-anchor="middle" font-size="12.5" font-weight="700" fill="#134e4a">WikiGenerateWorker · 7s</text>
+    <text x="795" y="258" text-anchor="middle" font-size="10" fill="#0f766e">等 graph_status=READY 才建实体页</text>
+    <text x="795" y="274" text-anchor="middle" font-size="10" fill="#0f766e">摘要页→聚类→实体页→索引</text>
+    <text x="795" y="290" text-anchor="middle" font-size="10" fill="#0f766e">WikiLinkify 互链 [[slug]]</text>
+    <text x="795" y="306" text-anchor="middle" font-size="9.6" fill="#0f766e">kb_wiki_page(MySQL 事实源)</text>
+    <text x="795" y="326" text-anchor="middle" font-size="9.6" fill="#0f766e">+ best-effort 镜像 Milvus kb_wiki</text>
+
+    <g stroke="#475569" stroke-width="1.6" fill="none">
+      <path d="M170,93 L200,93" marker-end="url(#me)"/>
+      <path d="M420,106 L490,106" marker-end="url(#me)"/>
+      <path d="M630,100 L680,80" marker-end="url(#me)"/>
+      <path d="M560,142 L560,278 L680,278" marker-end="url(#me)"/>
+      <path d="M795,142 L795,214" stroke="#059669" stroke-width="2.2" fill="none" marker-end="url(#meg)"/>
+    </g>
+    <text x="812" y="185" font-size="10.6" fill="#059669" font-weight="600">先后依赖(软)</text>
+    <!-- feedback edges to retrievers -->
+    <path d="M310,166 L310,378 L990,378 L990,360" stroke="#0f766e" stroke-width="1.3" fill="none" stroke-dasharray="5 4"/>
+    <path d="M910,86 L980,86 L980,352" stroke="#b45309" stroke-width="1.3" fill="none" stroke-dasharray="5 4"/>
+    <text x="640" y="372" font-size="10" fill="#0f766e">产出回流：chunk/faq→Milvus镜像 · 图谱→Neo4j · wiki→kb_wiki（供第④节检索消费）</text>
+    <!-- migrator note -->
+    <rect x="20" y="150" width="150" height="60" rx="9" fill="#fff" stroke="#94a3b8" stroke-dasharray="4 3"/>
+    <text x="95" y="172" text-anchor="middle" font-size="10.5" fill="#334155">@PostConstruct</text>
+    <text x="95" y="188" text-anchor="middle" font-size="10.5" fill="#334155">幂等 ALTER 迁移</text>
+    <text x="95" y="203" text-anchor="middle" font-size="9.5" fill="#64748b">遗留 PROCESSING→PENDING</text>
+  </svg>
+  <figcaption>橙=图谱(受开关/健康门)；青=Wiki 与向量镜像；绿色粗箭头=图谱先于 Wiki 的强先后约束。</figcaption>
+  </figure>
+  <div class="callout gray">
+    <b>与常见描述不同（确证）：</b>① 全部 <code>@Scheduled</code> Worker 在 <b>hiox-server</b>，hiox-storage 只做存储类；② 切片向量集合名是 <code>kb_knowledge</code>（非 kb_chunk）；③ <b>FAQ 走同步管理端导入</b>（<code>/admin/api/faq/import</code>），不入本异步链，其事实源即 Milvus。
+  </div>
+</section>
+
+<!-- ============ 6 上下文治理链接 ============ -->
+<section id="ctx">
+  <h2><span class="n">6</span>上下文与工作记忆治理 · 汇总视图（详见专页）</h2>
+  <p class="lede">第②节的「治理关口」与第④节的“证据/工具结果预算”由同一套机制承载。深度展开（分级阶梯 + 超限恢复闭环）在独立图文页，避免本页过载。</p>
+  <div class="grid2">
+    <div class="callout blue">
+      <b>一页速览</b>
+      <ul class="tight">
+        <li><b>每请求预算：</b>hardLimit = min(inputBudget, modelWindow−output−safety)，×0.6^recovery 逐次收紧。</li>
+        <li><b>阶梯：</b>微压缩→snip→折叠→全量摘要→最近轮次→应急硬关口；达标即停，只严格缩小才采纳。</li>
+        <li><b>不变量：</b>系统前缀+当前问题逐字节保护；工具调用↔结果严格配对；工具外置分页回读不截。</li>
+        <li><b>超限闭环：</b><code>CONTEXT_OVERFLOW</code> 不切换/不计熔断/已产出不重试，且<b>不重跑已成功工具</b>。</li>
+      </ul>
+    </div>
+    <div class="callout">
+      <b>深入 → </b>
+      <a class="x" href="./context-governance.html">context-governance.html</a>（同目录）：三图对应三问 —— 接入点 / 压缩阶梯（收敛与保护）/ 超限恢复（稳定性边界），含存储与外置数据拓扑、扩展点与配置。<br>
+      <span class="ev">配套：context-governance.reading-notes.md · communication-plan.md · delivery-summary.md</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 模型网关 ============ -->
+<section id="gw">
+  <h2><span class="n">7</span>模型网关与高可用 · 兜底链转移规则（L2/L3）</h2>
+  <figure>
+  <svg viewBox="0 0 1080 250" role="img" aria-label="模型网关兜底链">
+    <defs><marker id="mf" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker></defs>
+    <rect x="20" y="90" width="150" height="66" rx="9" fill="#ecfdf5" stroke="#059669" stroke-width="2"/><text x="95" y="116" text-anchor="middle" font-size="11.5" font-weight="600" fill="#065f46">ChatRequest</text><text x="95" y="134" text-anchor="middle" font-size="9.6" fill="#059669">已治理预算</text>
+    <rect x="210" y="70" width="220" height="106" rx="10" fill="#eef2ff" stroke="#4f46e5" stroke-width="2"/><text x="320" y="94" text-anchor="middle" font-size="12" font-weight="700" fill="#3730a3">FailoverChain</text><text x="320" y="114" text-anchor="middle" font-size="9.8" fill="#4f46e5">priority 升序 · 逐成员 CircuitBreaker</text><text x="320" y="130" text-anchor="middle" font-size="9.8" fill="#4f46e5">committed：有事件外发即锁死成员</text><text x="320" y="146" text-anchor="middle" font-size="9.8" fill="#4f46e5">OPEN 成员直接跳过</text>
+    <g font-size="10"><rect x="470" y="30" width="150" height="38" rx="7" fill="#fff" stroke="#4f46e5"/><text x="545" y="54" text-anchor="middle" fill="#3730a3">primary · qwen-max</text><rect x="470" y="102" width="150" height="38" rx="7" fill="#fff" stroke="#4f46e5"/><text x="545" y="126" text-anchor="middle" fill="#3730a3">secondary · deepseek</text><rect x="470" y="174" width="150" height="38" rx="7" fill="#fff" stroke="#4f46e5"/><text x="545" y="198" text-anchor="middle" fill="#3730a3">fallback · qwen-turbo</text></g>
+    <!-- decision table -->
+    <rect x="660" y="40" width="400" height="170" rx="10" fill="#fff" stroke="#cbd5e1"/>
+    <text x="680" y="64" font-size="12" font-weight="600" fill="#334155">按 ProviderFailure.Kind 决策</text>
+    <g font-size="10.4" fill="#475569">
+      <text x="680" y="88">CONNECT / IDLE_TIMEOUT → 立即换下一家</text>
+      <text x="680" y="110">OVERLOAD → 同家退避重试1次，仍败则换</text>
+      <text x="680" y="132">AUTH_QUOTA → 换下一家</text>
+      <text x="680" y="154" fill="#dc2626">REQUEST_INVALID → 不切换·不计熔断</text>
+      <text x="680" y="176" fill="#dc2626">CONTEXT_OVERFLOW → 交回引擎压缩·不切换</text>
+      <text x="680" y="198" fill="#0f172a">全链耗尽 → NoProviderAvailable（静态应答兜底）</text>
+    </g>
+    <g stroke="#475569" stroke-width="1.5" fill="none"><path d="M170,123 L210,123" marker-end="url(#mf)"/><path d="M430,100 L470,60" marker-end="url(#mf)"/><path d="M430,123 L470,121" marker-end="url(#mf)"/><path d="M430,146 L470,190" marker-end="url(#mf)"/><path d="M620,121 L660,121" marker-end="url(#mf)" opacity="0"/></g>
+  </svg>
+  <figcaption>网关不做二次裁剪：输入预算由上游 ContextManager 保证，网关只负责“可靠送达某个健康模型”并分类错误。</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 8 扩展点与稳定性 ============ -->
+<section id="spi">
+  <h2><span class="n">8</span>扩展点与稳定性机制（面向维护者）</h2>
+  <p class="lede">这套 Harness 的“可改一处不牵全身”主要靠 SPI + <code>@Capability</code> + 显式注册。下表是全部关键扩展点与注册方式。</p>
+  <table>
+    <thead><tr><th>扩展点 / SPI</th><th>注册方式</th><th>内置实现</th><th>加一个实现要动哪里</th></tr></thead>
+    <tbody>
+      <tr><td><code>ChatModelClient</code>（含网关链本身）</td><td>模型管理表驱动 + <code>ReloadableChatModelClient</code> 热替换</td><td>三协议 + Fake</td><td>加 provider 配置即可，代码零改</td></tr>
+      <tr><td><code>Retriever</code></td><td><code>registry.registerExplicit(...,priority,channel,tag)</code></td><td>FAQ/Wiki/Graph/KB/KW</td><td>实现接口(失败返空)+在 <code>turnEngine()</code> 注册优先级</td></tr>
+      <tr><td><code>AgentTool</code></td><td><code>@Capability(Tool.class)</code> + <code>safelyRegister</code></td><td>knowledge_search/web_search/ask_clarify/skill/read_tool_result</td><td>写实现类加注解；<code>read_tool_result</code> 由引擎自注册</td></tr>
+      <tr><td><code>PreprocessStep</code></td><td><code>HarnessConfig</code> 手工按 order 列表装配</td><td>5 步</td><td>实现 Step + 在 pipeline List 里加一行（注意：非 registry 解析）</td></tr>
+      <tr><td><code>ContextCompactor / Summarizer / ToolResultStore / Policy</code></td><td>Spring Bean（<code>@ConditionalOnMissingBean</code>）</td><td>5 级 / 抽取式 / File / 默认策略</td><td>加 Bean，排内置策略前生效；换存储仅换 <code>ToolResultStore</code></td></tr>
+      <tr><td><code>AsrProvider</code></td><td><code>@Capability</code> + priority 排序 <code>AsrDispatcher</code></td><td>智谱 p20 / echo p900</td><td>加实现类</td></tr>
+      <tr><td><code>ToolHook / PlaceholderResolver</code></td><td><code>@Capability</code>（ExtensionRegistry.all）</td><td>AuditToolHook 等</td><td>加实现类，工具轮/收尾自动遍历</td></tr>
+      <tr><td>知识库异步 <code>Worker</code></td><td><code>@Scheduled</code> 轮询 + 状态位软依赖</td><td>Ingest/Graph/Wiki</td><td>新增派生任务：加状态列 + Worker（幂等 ALTER 模式）</td></tr>
+    </tbody>
+  </table>
+
+  <h3>贯穿全链路的稳定性护栏</h3>
+  <div class="grid2">
+    <ul class="tight">
+      <li><b>无崩溃：</b>检索/后台/摘要/外置失败只降级或跳过，绝不抛穿聊天主链路。</li>
+      <li><b>回合必闭环：</b>最外层 catch-all → TurnDegraded+TurnCompleted 双事件；墙钟看门狗。</li>
+      <li><b>会话互斥：</b>跨副本 busy 条件更新 + 超时抢占自愈。</li>
+      <li><b>工具隔离：</b>沙箱虚拟线程 + 独立超时 + 并发闸门；失败转可读观察。</li>
+    </ul>
+    <ul class="tight">
+      <li><b>异步任务：</b>AtomicBoolean 防重入 + 重试≤3 + <code>@PostConstruct</code> 幂等 ALTER 与 PROCESSING 崩溃恢复。</li>
+      <li><b>图谱降级：</b><code>hiox.graph.enabled=false</code> 或 Neo4j 连不上 → 全链路静默不注册、不抛错。</li>
+      <li><b>镜像 best-effort：</b>Milvus 镜像写入在事务提交后，可重建，失败不断主链。</li>
+      <li><b>模型高可用：</b>逐成员熔断 + priority 降级 + 无产出才可静默切换。</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ 9 边界与落差 ============ -->
+<section id="gap">
+  <h2><span class="n">9</span>边界与落差 · 图没画出来的真相（评审必读）</h2>
+  <p class="lede">以下均为代码直读的 as-built 事实，用来纠正“按命名/常识会误以为存在”的能力。置信度标注：<span class="conf c-high">确证</span> / <span class="conf c-med">推断</span> / <span class="conf c-low">未接</span>。</p>
+  <table>
+    <thead><tr><th>容易被误解为</th><th>实际实现</th><th>置信度</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>敏感词=内容审核闸门，会拦截/转人工</td><td>硬编码词表 <code>赌博/诈骗/枪支</code>，仅 <code>*</code> 掩码，不拦截、不改路由；无云审核/DB 词表；<code>attrs.sensitiveHits</code> 写而不读</td><td><span class="conf c-high">确证</span></td><td><code>SensitiveFilterStep.java:13-46</code></td></tr>
+      <tr><td>有规则级“澄清/追问”分流</td><td><code>RouterDecision</code> 只有 AGENT/HUMAN_FASTPATH；<code>requestClarify</code> 无生产调用（休眠）；真实澄清来自 <code>ask_clarify</code> 工具在 AGENT 循环内</td><td><span class="conf c-high">确证</span></td><td><code>RouterDecision.java:7-10</code> · <code>TurnEngine.java:256-263</code></td></tr>
+      <tr><td>transfer_human 是模型可调用工具</td><td>引擎按名 <code>"transfer_human"</code> 特判短路，但 <code>TransferHumanTool</code> 未注册，模型声明列表里没有</td><td><span class="conf c-high">确证</span></td><td><code>TransferHumanTool.java</code>（无引用）· HarnessConfig 注释</td></tr>
+      <tr><td>FAQ 在 MySQL 有事实表</td><td>Milvus <code>faq_knowledge</code> 即 FAQ 唯一事实源；同步管理端导入，无 MySQL FAQ 表</td><td><span class="conf c-high">确证</span></td><td>schema.sql 无 faq · <code>ConsoleFaqServiceImpl.java:57-110</code></td></tr>
+      <tr><td>五路检索分数同量纲可直接比</td><td>关键词路是 max 归一相对分，与余弦绝对分量纲不同质；跨路“取最高”存在偏置风险（另 <code>knowledge_search</code> 用首路阈代表全局，偏严）</td><td><span class="conf c-med">推断</span></td><td><code>MySqlKeywordRetriever.java:141-146</code> · <code>KnowledgeSearchTool.java:66</code></td></tr>
+      <tr><td>Worker 支持多副本并发安全</td><td>仅单实例 <code>AtomicBoolean</code> + 启动 PROCESSING 恢复；无分布式锁 / SKIP LOCKED</td><td><span class="conf c-med">推断</span></td><td><code>KbIngestWorker.java:41,80-96</code> 等三 Worker</td></tr>
+      <tr><td>主键一律 Leaf 号段</td><td>会话主键实际是 <code>Ids.id("conv")</code> 字符串；<code>leaf_alloc</code> 预置号段但确证仅 <code>kb_chunk</code> 消费 <code>nextId</code></td><td><span class="conf c-high">确证</span></td><td><code>MySqlSessionRepository.java:57</code> · <code>MySqlChunkStore.java:107</code></td></tr>
+      <tr><td>Rerank 精排在链路中生效</td><td><code>RerankClient</code> 仅接口 + <code>noop()</code>，无实现，未参与融合</td><td><span class="conf c-high">确证</span></td><td><code>RerankClient.java:9-14</code></td></tr>
+      <tr><td>图片走 VLM 多模态理解</td><td>IMAGE 仅把资源 URL 列表拼进消息；VLM 客户端存在但未见主链路调用点</td><td><span class="conf c-low">未确认</span></td><td><code>ConversationServiceImpl.java:199-205</code></td></tr>
+      <tr><td>工具结果外置可跨副本回读</td><td>默认 <code>File/InMemory</code> 外置存储仅本地单实例；多副本需接共享 <code>ToolResultStore</code></td><td><span class="conf c-high">确证</span></td><td><code>FileToolResultStore.java</code> 类注释 · ContextConfiguration</td></tr>
+    </tbody>
+  </table>
+  <h3>建议的下一步（非阻塞）</h3>
+  <ul class="tight">
+    <li>若需“内容审核”成为真闸门：把 <code>SensitiveFilterStep</code> 接外部审核源并允许改写 <code>route</code>，同时消费 <code>attrs</code>。</li>
+    <li>若需多副本：Worker 加分布式锁/<code>SKIP LOCKED</code>；<code>ToolResultStore</code> 换共享实现（端口已就绪）。</li>
+    <li>检索分数：给关键词路补一个与余弦可比的绝对校准，或融合改为“分路配额 + 名次融合(RRF)”。</li>
+    <li>清理休眠/断链路径：规则澄清、transfer_human 工具注册、rerank/VLM 要么接上要么移除，避免图与代码长期背离。</li>
+  </ul>
+  <p class="foot">现状(as-built)整体视图 · 事实源为代码 · 上下文治理细节见同目录 context-governance.html · 由 architecture-communicator 视图配方整理</p>
+</section>
+
+</main>
+</body>
+</html>

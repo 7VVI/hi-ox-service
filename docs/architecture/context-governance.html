@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>上下文与工作记忆治理机制 · 图文说明</title>
+<style>
+  :root{
+    --ink:#1f2937; --muted:#64748b; --faint:#94a3b8; --bg:#f8fafc; --card:#ffffff; --line:#e2e8f0;
+    --blue:#2563eb; --green:#059669; --amber:#d97706; --purple:#7c3aed; --red:#dc2626; --teal:#0f766e; --slate:#334155;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:"Segoe UI","PingFang SC","Microsoft YaHei",-apple-system,system-ui,sans-serif;line-height:1.65;font-size:15px}
+  header.hero{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#e2e8f0;padding:38px 40px 30px}
+  header.hero h1{margin:0 0 6px;font-size:26px;letter-spacing:.5px}
+  header.hero p{margin:2px 0;color:#cbd5e1;font-size:14px}
+  .badges{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#e2e8f0;
+    padding:3px 11px;border-radius:20px;font-size:12.5px}
+  main{max-width:1080px;margin:0 auto;padding:30px 26px 70px}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 26px;margin:22px 0;
+    box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  h2{font-size:19px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  h2 .n{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;
+    background:var(--slate);color:#fff;font-size:14px;flex:0 0 auto}
+  h3{font-size:15.5px;margin:22px 0 6px;color:var(--slate)}
+  .lede{color:var(--muted);margin:2px 0 18px;font-size:14px}
+  .q{background:#eef2ff;border-left:4px solid var(--blue);padding:9px 14px;border-radius:0 8px 8px 0;
+    font-size:13.5px;color:#3730a3;margin:0 0 18px}
+  svg{width:100%;height:auto;display:block;margin:6px 0 4px}
+  .legend{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0 0;font-size:12.5px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:14px;height:14px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.12)}
+  .sw.dash{background:repeating-linear-gradient(45deg,#fff,#fff 3px,#cbd5e1 3px,#cbd5e1 6px)}
+  figure{margin:0}
+  figcaption{font-size:12.5px;color:var(--faint);margin-top:6px;text-align:center}
+  code{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:5px;padding:1px 5px;font-size:12.5px;
+    font-family:"Cascadia Code",Consolas,"JetBrains Mono",monospace;color:#0f172a}
+  table{border-collapse:collapse;width:100%;margin:8px 0 2px;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top}
+  th{background:#f1f5f9;color:var(--slate);font-weight:600}
+  td code{font-size:12px}
+  ul.tight{margin:6px 0 0;padding-left:20px}
+  ul.tight li{margin:4px 0}
+  .pill{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:12px;color:#fff;margin-right:4px}
+  .p-green{background:var(--green)} .p-amber{background:var(--amber)} .p-red{background:var(--red)}
+  .p-purple{background:var(--purple)} .p-blue{background:var(--blue)} .p-teal{background:var(--teal)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .callout{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 15px;font-size:13.5px;margin-top:12px}
+  .callout.red{background:#fef2f2;border-color:#fecaca}
+  .callout.blue{background:#eff6ff;border-color:#bfdbfe}
+  .foot{color:var(--muted);font-size:13px;text-align:center;margin-top:28px}
+  .ev{font-size:12px;color:var(--faint)}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>客服 Agent · 上下文与工作记忆分级治理</h1>
+  <p>企业级上下文治理机制图文说明：微压缩 · 工具结果外置 · snip · 折叠 · 全量摘要 · 最近轮次兜底 · 超限恢复</p>
+  <div class="badges">
+    <span class="badge">受众：后端/架构（设计走查 · 运维 · 扩展）</span>
+    <span class="badge">事实源：代码 + commit e7c96e6</span>
+    <span class="badge">视图层级：L1 上下文 + L3 组件/流程</span>
+    <span class="badge">Spring Boot 3.3 · JDK21 虚拟线程</span>
+  </div>
+</header>
+<main>
+
+<div class="q">
+  本页回答一个核心问题：<b>上下文治理在哪介入、如何保证收敛且不丢关键事实、超限后如何稳定恢复、以及如何在不动多处的情况下扩展。</b>
+  三张主图 = 三问：①治理接入点（生命周期）　②压缩阶梯（收敛与保护）　③超限恢复闭环（稳定性边界）。
+</div>
+
+<!-- ============================ VIEW 1 ============================ -->
+<section>
+  <h2><span class="n">1</span>治理接入点 · 回合生命周期视图（L1）</h2>
+  <p class="lede">治理不是「组装一次就完事」，而是<b>每一次模型请求前</b>都过一遍 <code>ContextManager.prepare()</code>；工具结果在回灌模型前先外置。红色虚线是超限恢复的回到入口。</p>
+
+  <figure>
+  <svg viewBox="0 0 1000 470" role="img" aria-label="回合生命周期中的上下文治理接入点">
+    <defs>
+      <marker id="a" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+        <path d="M0,0 L8,4.5 L0,9 z" fill="#334155"/></marker>
+      <marker id="ar" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+        <path d="M0,0 L8,4.5 L0,9 z" fill="#dc2626"/></marker>
+    </defs>
+    <!-- column headers -->
+    <text x="150" y="26" text-anchor="middle" font-size="12" fill="#94a3b8">准备阶段</text>
+    <text x="500" y="26" text-anchor="middle" font-size="12" fill="#94a3b8">AGENT 循环（≤ maxModelRounds）</text>
+    <text x="855" y="26" text-anchor="middle" font-size="12" fill="#94a3b8">收尾阶段</text>
+    <line x1="330" y1="14" x2="330" y2="452" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+    <line x1="690" y1="14" x2="690" y2="452" stroke="#e2e8f0" stroke-dasharray="4 4"/>
+
+    <!-- node: user input -->
+    <rect x="40" y="42" width="220" height="46" rx="9" fill="#e2e8f0" stroke="#94a3b8"/>
+    <text x="150" y="63" text-anchor="middle" font-size="13" fill="#1f2937">用户输入 / 澄清应答</text>
+    <text x="150" y="79" text-anchor="middle" font-size="11" fill="#64748b">SessionState 载入 + 会话互斥锁</text>
+
+    <!-- node: prepare pipeline -->
+    <rect x="40" y="118" width="220" height="52" rx="9" fill="#fff" stroke="#94a3b8"/>
+    <text x="150" y="140" text-anchor="middle" font-size="13">前置管道 + 组装稳定前缀</text>
+    <text x="150" y="157" text-anchor="middle" font-size="11" fill="#64748b">ContextAssembler.assemble()</text>
+
+    <!-- open window -->
+    <rect x="40" y="200" width="220" height="46" rx="9" fill="#dbeafe" stroke="#2563eb"/>
+    <text x="150" y="221" text-anchor="middle" font-size="12.5" fill="#1e3a8a">打开治理窗口</text>
+    <text x="150" y="237" text-anchor="middle" font-size="11" fill="#1e40af">contextManager.open(assembled)</text>
+
+    <!-- AGENT loop box -->
+    <rect x="352" y="42" width="316" height="410" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="6 5"/>
+    <text x="510" y="62" text-anchor="middle" font-size="11.5" fill="#94a3b8">MODEL_STREAMING ⇄ TOOL_EXECUTING</text>
+
+    <!-- prepare gate (highlight) -->
+    <rect x="374" y="76" width="272" height="70" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="510" y="99" text-anchor="middle" font-size="13" font-weight="600" fill="#065f46">★ 预算关口</text>
+    <text x="510" y="117" text-anchor="middle" font-size="11.5" fill="#047857">ContextManager.prepare()</text>
+    <text x="510" y="133" text-anchor="middle" font-size="10.5" fill="#059669">分级压缩 · 配对校验 · 硬预算裁剪</text>
+
+    <!-- model call -->
+    <rect x="374" y="168" width="272" height="46" rx="9" fill="#eef2ff" stroke="#6366f1"/>
+    <text x="510" y="188" text-anchor="middle" font-size="12.5" fill="#3730a3">streamModel · FailoverChain</text>
+    <text x="510" y="204" text-anchor="middle" font-size="10.5" fill="#6366f1">流式聚合 ContentDelta/ToolCallReady</text>
+
+    <!-- decision -->
+    <polygon points="510,234 606,278 510,322 414,278" fill="#fff7ed" stroke="#d97706"/>
+    <text x="510" y="274" text-anchor="middle" font-size="12" fill="#92400e">有 tool_calls?</text>
+    <text x="510" y="290" text-anchor="middle" font-size="10.5" fill="#b45309">失败?→降级闭环</text>
+
+    <!-- tool execute + externalize -->
+    <rect x="374" y="342" width="272" height="70" rx="10" fill="#f5f3ff" stroke="#7c3aed"/>
+    <text x="510" y="364" text-anchor="middle" font-size="12.5" fill="#5b21b6">工具沙箱执行</text>
+    <text x="510" y="381" text-anchor="middle" font-size="11" fill="#6d28d9">observation → externalize 外置</text>
+    <text x="510" y="397" text-anchor="middle" font-size="10.5" fill="#7c3aed">append 回 convo（协议配对）</text>
+
+    <!-- settle -->
+    <rect x="720" y="118" width="240" height="66" rx="9" fill="#f0fdfa" stroke="#0f766e"/>
+    <text x="840" y="141" text-anchor="middle" font-size="12.5" fill="#134e4a">收尾 settleTurn</text>
+    <text x="840" y="158" text-anchor="middle" font-size="10.8" fill="#0f766e">rememberEvicted() 淘汰旧轮→滚动摘要</text>
+    <text x="840" y="173" text-anchor="middle" font-size="10.5" fill="#0f766e">原文完整落库（LONGTEXT）</text>
+
+    <rect x="720" y="212" width="240" height="46" rx="9" fill="#e2e8f0" stroke="#94a3b8"/>
+    <text x="840" y="233" text-anchor="middle" font-size="12.5">终态事件 + 释放会话锁</text>
+    <text x="840" y="249" text-anchor="middle" font-size="10.5" fill="#64748b">TurnCompleted（每回合仅一次）</text>
+
+    <!-- edges -->
+    <g stroke="#334155" stroke-width="1.6" fill="none">
+      <path d="M150,88 L150,118" marker-end="url(#a)"/>
+      <path d="M150,170 L150,200" marker-end="url(#a)"/>
+      <path d="M260,223 L510,223 L510,146" transform="translate(0,-82)" marker-end="url(#a)"/>
+      <path d="M510,146 L510,168" marker-end="url(#a)"/>
+      <path d="M510,214 L510,234" marker-end="url(#a)"/>
+      <path d="M510,322 L510,342" marker-end="url(#a)"/>
+      <path d="M646,278 L690,278 L840,278 L840,212" marker-end="url(#a)"/>
+      <path d="M606,278 L690,278 L720,151 L720,151" marker-end="url(#a)"/>
+      <path d="M840,184 L840,212" marker-end="url(#a)"/>
+    </g>
+    <!-- loop back: tool -> prepare -->
+    <path d="M374,377 L356,377 L356,111 L374,111" stroke="#7c3aed" stroke-width="1.6" fill="none" marker-end="url(#a)"/>
+    <text x="360" y="245" font-size="10.5" fill="#7c3aed" transform="rotate(-90 360,245)">下一轮再治理</text>
+    <!-- overflow retry back edge (red dashed) -->
+    <path d="M510,168 L640,168 L640,111 L646,111" stroke="#dc2626" stroke-width="1.6" fill="none"
+          stroke-dasharray="6 4" marker-end="url(#ar)"/>
+    <text x="648" y="140" font-size="10.5" fill="#dc2626">超限未产出→回关口</text>
+    <!-- no-tool path to settle -->
+    <path d="M414,278 L360,278 L360,440 L700,440 L700,151 L720,151" stroke="#334155" stroke-width="1.4" fill="none" opacity="0" />
+    <path d="M414,278 L368,278 L368,151 L368,151" stroke="#334155" stroke-width="1.4" fill="none" opacity="0"/>
+    <text x="405" y="270" font-size="10" fill="#059669">否→终答</text>
+    <path d="M414,278 L340,278 L340,151 L720,151" stroke="#059669" stroke-width="1.5" fill="none" marker-end="url(#a)" opacity="0.85"/>
+  </svg>
+  <figcaption>绿色 ★ = 每次模型调用必经的统一治理关口；紫色 = 工具结果外置；红色虚线 = 超限恢复回环。</figcaption>
+  </figure>
+
+  <div class="legend">
+    <span><i class="sw" style="background:#ecfdf5;border-color:#059669"></i>治理关口</span>
+    <span><i class="sw" style="background:#f5f3ff;border-color:#7c3aed"></i>工具/外置</span>
+    <span><i class="sw" style="background:#eef2ff;border-color:#6366f1"></i>模型调用</span>
+    <span><i class="sw" style="background:#f0fdfa;border-color:#0f766e"></i>收尾/记忆</span>
+    <span><i class="sw dash"></i>恢复回环（仅未产出时）</span>
+  </div>
+
+  <div class="callout blue">
+    <b>关键不变量：</b>治理只在「发给模型前」改写请求快照，绝不回写已持久化的历史；工具一旦成功执行，恢复重试只重发模型请求、<b>不重跑工具</b>。
+    <div class="ev">证据：TurnEngine.java callModel/streamModel:348-366 · ToolRoundExecutor.executePrepared:349-397 · prepare gate ContextManager.java:65-128</div>
+  </div>
+</section>
+
+<!-- ============================ VIEW 2 ============================ -->
+<section>
+  <h2><span class="n">2</span>分级压缩阶梯 · 收敛与保护（L3 流程）</h2>
+  <p class="lede">预算超目标线时，阶梯<b>从最轻的手段开始逐级施压</b>，任一级已让请求达标就停止。每一步都被同一道「保护 + 配对」闸门夹住：系统前缀与当前问题不可变、工具调用与结果必须成对。</p>
+
+  <figure>
+  <svg viewBox="0 0 1000 560" role="img" aria-label="分级压缩流水线">
+    <defs>
+      <marker id="a2" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+        <path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker>
+    </defs>
+
+    <!-- budget model top -->
+    <rect x="60" y="24" width="880" height="70" rx="10" fill="#f8fafc" stroke="#cbd5e1"/>
+    <text x="80" y="48" font-size="12.5" fill="#334155" font-weight="600">预算计算（每次 prepare 重算）</text>
+    <text x="80" y="70" font-size="12" fill="#475569">hardLimit = min(inputTokenBudget, modelWindow − outputTokens − safetyTokens)</text>
+    <text x="80" y="87" font-size="11" fill="#64748b">target = hardLimit × targetRatio(0.8)　·　估算含 工具schema / 图片 / 工具入参 / 历史 + 校准倍率</text>
+
+    <!-- funnel stages -->
+    <g font-size="12.5">
+      <!-- Stage cards row -->
+      <rect x="46" y="140" width="172" height="96" rx="10" fill="#fff" stroke="#94a3b8"/>
+      <text x="132" y="163" text-anchor="middle" font-weight="600" fill="#334155">① 微压缩 Micro</text>
+      <text x="132" y="184" text-anchor="middle" fill="#475569">重放去冗：丢弃历史里</text>
+      <text x="132" y="200" text-anchor="middle" fill="#475569">重复的 &lt;session_context&gt;</text>
+      <text x="132" y="216" text-anchor="middle" fill="#475569">工具 JSON 紧凑化</text>
+
+      <rect x="230" y="140" width="172" height="96" rx="10" fill="#fff" stroke="#d97706"/>
+      <text x="316" y="163" text-anchor="middle" font-weight="600" fill="#92400e">② snip 截断</text>
+      <text x="316" y="184" text-anchor="middle" fill="#475569">工具观察留头尾、</text>
+      <text x="316" y="200" text-anchor="middle" fill="#475569">中间省略标记</text>
+      <text x="316" y="216" text-anchor="middle" fill="#b45309">read 回读页不截</text>
+
+      <rect x="414" y="140" width="172" height="96" rx="10" fill="#fff" stroke="#7c3aed"/>
+      <text x="500" y="163" text-anchor="middle" font-weight="600" fill="#5b21b6">③ 折叠 Fold</text>
+      <text x="500" y="184" text-anchor="middle" fill="#475569">旧工具轮压成</text>
+      <text x="500" y="200" text-anchor="middle" fill="#475569">「已执行」记忆条目</text>
+      <text x="500" y="216" text-anchor="middle" fill="#475569">（保留最近 keepLast）</text>
+
+      <rect x="598" y="140" width="172" height="96" rx="10" fill="#fff" stroke="#0f766e"/>
+      <text x="684" y="163" text-anchor="middle" font-weight="600" fill="#134e4a">④ 全量摘要</text>
+      <text x="684" y="184" text-anchor="middle" fill="#475569">旧轮交给 LLM/抽取</text>
+      <text x="684" y="200" text-anchor="middle" fill="#475569">式摘要，移出历史</text>
+      <text x="684" y="216" text-anchor="middle" fill="#475569">分段无遗漏</text>
+
+      <rect x="782" y="140" width="172" height="96" rx="10" fill="#fff" stroke="#dc2626"/>
+      <text x="868" y="163" text-anchor="middle" font-weight="600" fill="#991b1b">⑤ 最近轮次</text>
+      <text x="868" y="184" text-anchor="middle" fill="#475569">激进：仅留最近</text>
+      <text x="868" y="200" text-anchor="middle" fill="#475569">几轮 turn，从最老</text>
+      <text x="868" y="216" text-anchor="middle" fill="#475569">继续整轮丢弃</text>
+    </g>
+
+    <!-- arrows through stages -->
+    <g stroke="#475569" stroke-width="1.5" fill="none">
+      <path d="M218,188 L230,188" marker-end="url(#a2)"/>
+      <path d="M402,188 L414,188" marker-end="url(#a2)"/>
+      <path d="M586,188 L598,188" marker-end="url(#a2)"/>
+      <path d="M770,188 L782,188" marker-end="url(#a2)"/>
+    </g>
+    <!-- fits? early exit -->
+    <g stroke="#059669" stroke-width="1.5" fill="none">
+      <path d="M316,236 L316,300 L500,300" marker-end="url(#a2)"/>
+      <path d="M684,236 L684,300 L540,300" marker-end="url(#a2)"/>
+    </g>
+    <text x="330" y="272" font-size="11" fill="#059669">达标即停（fits → break）</text>
+
+    <!-- gate: protect + pairing -->
+    <rect x="150" y="312" width="700" height="70" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="500" y="338" text-anchor="middle" font-size="13" font-weight="600" fill="#065f46">每级候选都过同一道闸门（任一策略不得绕过）</text>
+    <text x="500" y="358" text-anchor="middle" font-size="11.5" fill="#047857">保护：prefix(系统/技能) 与 query(当前问题) 必须逐字节相等　·　validate：工具调用/结果严格成对，孤立/缺果即拒绝</text>
+    <text x="500" y="374" text-anchor="middle" font-size="11" fill="#059669">且候选估算必须严格小于当前才采纳（幂等、不会反而增大）</text>
+
+    <!-- emergency hard gate -->
+    <rect x="250" y="402" width="500" height="60" rx="10" fill="#fef2f2" stroke="#dc2626"/>
+    <text x="500" y="427" text-anchor="middle" font-size="12.5" font-weight="600" fill="#991b1b">应急硬关口 emergency</text>
+    <text x="500" y="446" text-anchor="middle" font-size="11" fill="#b91c1c">阶梯全失败/仍超预算时强制最近轮次兜底；只有进一步缩小才采纳</text>
+    <path d="M500,382 L500,402" stroke="#dc2626" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+
+    <!-- final -->
+    <rect x="330" y="486" width="340" height="52" rx="10" fill="#0f172a"/>
+    <text x="500" y="509" text-anchor="middle" font-size="12.5" fill="#e2e8f0" font-weight="600">发出 ChatRequest / 或抛 ContextLimit</text>
+    <text x="500" y="526" text-anchor="middle" font-size="10.5" fill="#94a3b8">仍超 hardLimit 或恢复期无缩小 → 本地终止降级</text>
+    <path d="M500,462 L500,486" stroke="#475569" stroke-width="1.5" fill="none" marker-end="url(#a2)"/>
+    <path d="M868,236 L868,470 L670,470" stroke="#475569" stroke-width="1.3" fill="none" marker-end="url(#a2)" opacity=".7"/>
+  </svg>
+  <figcaption>阶梯顺序 = 破坏性从小到大；绿框「保护 + 配对」是任何可插拔策略都绕不过的公共约束。</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>阶梯</th><th>做什么 / 为什么先做它</th><th>破坏性</th><th>代码位置</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill p-blue">Micro</span></td><td>去重注入、JSON 紧凑化——纯无损瘦身，优先消耗</td><td>最低</td><td><code>ContextCompactors.Micro:18</code></td></tr>
+      <tr><td><span class="pill p-amber">Snip</span></td><td>工具观察头尾保留、中间省略；<b>外置回读页原样不截</b></td><td>低</td><td><code>ContextCompactors.Snip</code> · <code>ContextText.snip</code></td></tr>
+      <tr><td><span class="pill p-purple">Fold</span></td><td>旧工具轮折成「已执行记录」记忆条目，避免模型重跑</td><td>中</td><td><code>ContextCompactors.Fold</code></td></tr>
+      <tr><td><span class="pill p-teal">Summarize</span></td><td>保留区外的旧轮交给摘要器（LLM 优先，超时降级抽取式）</td><td>中高</td><td><code>ContextCompactors.Summarize</code> · <code>ContextManager.summarizeBounded:180</code></td></tr>
+      <tr><td><span class="pill p-red">RecentTurns</span></td><td>仅保留最近 <code>retainedTurns</code> 轮，仍超则继续整轮丢</td><td>最高</td><td><code>ContextCompactors.RecentTurns</code></td></tr>
+      <tr><td><span class="pill p-red">emergency</span></td><td>策略链外的兜底：不依赖可插拔策略是否存在/成功</td><td>兜底</td><td><code>ContextManager.prepare:109-115</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================ VIEW 3 ============================ -->
+<section>
+  <h2><span class="n">3</span>超限恢复闭环 · 稳定性边界（L3 决策流）</h2>
+  <p class="lede">压缩后仍被供应商判为上下文超限时，进入一个<b>限次、逐次收紧、且绝不重复副作用</b>的恢复环。核心三原则：不切换供应商、不计入熔断、已产出内容不重试。</p>
+
+  <figure>
+  <svg viewBox="0 0 1000 470" role="img" aria-label="上下文超限恢复闭环">
+    <defs>
+      <marker id="a3" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker>
+      <marker id="ag" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#059669"/></marker>
+      <marker id="ax" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#dc2626"/></marker>
+    </defs>
+
+    <rect x="380" y="24" width="240" height="44" rx="9" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+    <text x="500" y="51" text-anchor="middle" font-size="12.5" fill="#065f46" font-weight="600">prepare() 预算请求</text>
+
+    <rect x="380" y="98" width="240" height="44" rx="9" fill="#eef2ff" stroke="#6366f1"/>
+    <text x="500" y="125" text-anchor="middle" font-size="12.5" fill="#3730a3">streamModel 调模型</text>
+
+    <polygon points="500,164 610,214 500,264 390,214" fill="#fff7ed" stroke="#d97706"/>
+    <text x="500" y="208" text-anchor="middle" font-size="12" fill="#92400e">结果?</text>
+    <text x="500" y="226" text-anchor="middle" font-size="10.5" fill="#b45309">usage 回采校准</text>
+
+    <!-- success -->
+    <rect x="720" y="192" width="230" height="46" rx="9" fill="#059669"/>
+    <text x="835" y="213" text-anchor="middle" font-size="12.5" fill="#fff" font-weight="600">成功 → 继续回合 / 收尾</text>
+    <text x="835" y="229" text-anchor="middle" font-size="10.5" fill="#d1fae5">observeUsage 校准倍率</text>
+
+    <!-- local reject -->
+    <rect x="50" y="192" width="270" height="66" rx="9" fill="#fef2f2" stroke="#dc2626"/>
+    <text x="185" y="214" text-anchor="middle" font-size="12" fill="#991b1b" font-weight="600">本地 ContextLimit</text>
+    <text x="185" y="231" text-anchor="middle" font-size="10.6" fill="#b91c1c">窗口/当前问题本身超预算</text>
+    <text x="185" y="247" text-anchor="middle" font-size="10.6" fill="#b91c1c">→ 不调模型直接降级</text>
+
+    <!-- classify -->
+    <rect x="360" y="300" width="280" height="44" rx="9" fill="#fff" stroke="#dc2626"/>
+    <text x="500" y="320" text-anchor="middle" font-size="12" fill="#991b1b" font-weight="600">失败 = ProviderFailure?</text>
+    <text x="500" y="336" text-anchor="middle" font-size="10.5" fill="#b91c1c">kind == CONTEXT_OVERFLOW ?</text>
+
+    <!-- guardrails -->
+    <rect x="360" y="372" width="280" height="58" rx="9" fill="#fff" stroke="#dc2626" stroke-dasharray="5 4"/>
+    <text x="500" y="392" text-anchor="middle" font-size="11.5" fill="#991b1b" font-weight="600">三护栏同时成立才重试</text>
+    <text x="500" y="408" text-anchor="middle" font-size="10.6" fill="#b91c1c">未产出事件(producedEvent=false)</text>
+    <text x="500" y="423" text-anchor="middle" font-size="10.6" fill="#b91c1c">且 recovery &lt; maxRecoveryAttempts</text>
+
+    <rect x="70" y="372" width="250" height="58" rx="9" fill="#0f172a"/>
+    <text x="195" y="394" text-anchor="middle" font-size="11.5" fill="#fca5a5" font-weight="600">否则 → 降级闭环</text>
+    <text x="195" y="410" text-anchor="middle" font-size="10" fill="#cbd5e1">CONTEXT_LIMIT 友好文案</text>
+    <text x="195" y="424" text-anchor="middle" font-size="10" fill="#cbd5e1">仅一个 TurnCompleted · 释放锁</text>
+
+    <!-- tighten box -->
+    <rect x="700" y="372" width="250" height="58" rx="9" fill="#fffbeb" stroke="#d97706"/>
+    <text x="825" y="392" text-anchor="middle" font-size="11.5" fill="#92400e" font-weight="600">收紧预算 recovery++</text>
+    <text x="825" y="408" text-anchor="middle" font-size="10.4" fill="#b45309">hardLimit ×0.6^r 且</text>
+    <text x="825" y="423" text-anchor="middle" font-size="10.4" fill="#b45309">×(上次估算 0.65) 严格缩小</text>
+
+    <g stroke="#475569" stroke-width="1.5" fill="none">
+      <path d="M500,68 L500,98" marker-end="url(#a3)"/>
+      <path d="M500,142 L500,164" marker-end="url(#a3)"/>
+      <path d="M390,214 L320,214" marker-end="url(#ax)" stroke="#dc2626" opacity="0"/>
+      <path d="M390,214 L320,214" marker-end="url(#ax)" stroke="#dc2626"/>
+      <path d="M610,214 L720,214" marker-end="url(#ag)" stroke="#059669"/>
+      <path d="M500,264 L500,300" marker-end="url(#a3)"/>
+      <path d="M500,344 L500,372" marker-end="url(#ax)" stroke="#dc2626"/>
+      <path d="M360,401 L320,401" marker-end="url(#ax)" stroke="#dc2626"/>
+      <path d="M640,401 L700,401" marker-end="url(#a3)"/>
+    </g>
+    <!-- loop back to prepare -->
+    <path d="M825,372 L825,110 L620,110" stroke="#d97706" stroke-width="1.7" fill="none" stroke-dasharray="6 4" marker-end="url(#a3)"/>
+    <text x="835" y="250" font-size="10.8" fill="#d97706" transform="rotate(-90 835,250)">回 prepare 重新治理后再请求</text>
+    <!-- failover non-switch note -->
+    <rect x="360" y="300" width="0" height="0"/>
+  </svg>
+  <figcaption>FailoverChain 对 <code>CONTEXT_OVERFLOW</code> / <code>REQUEST_INVALID</code>：原样交回引擎、不切换成员、不计熔断（半开态释放试探）。</figcaption>
+  </figure>
+
+  <div class="grid2">
+    <div class="callout">
+      <b>为什么「不切换、不计熔断」？</b>
+      上下文超限是<b>请求侧问题</b>，换一家同样会超；把它计入供应商失败会误伤熔断，把好模型判死。
+      <div class="ev">证据：FailoverChain.onError:126-152 · requestRejected（HALF_OPEN 复位不计样本）· ProviderFailure.isContextOverflow</div>
+    </div>
+    <div class="callout red">
+      <b>为什么「已产出不重试」？</b>
+      一旦 <code>onEvent</code> 下发过增量/工具调用，重试会造成重复输出与副作用重放。此时改走「保留部分文本 + 安抚收尾」。
+      <div class="ev">证据：TurnEngine.RoundRun.producedEvent 门控 callModel:367 · handleRoundFailure:391</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ SUPPORTING: storage & memory ============================ -->
+<section>
+  <h2><span class="n">4</span>数据落位 · 工具外置与工作记忆（L2 数据拓扑）</h2>
+  <p class="lede">「压缩 ≠ 丢弃」：外置正文与会话原文各自归位，且<b>不依赖会过期的外置引用去保命</b>。</p>
+
+  <figure>
+  <svg viewBox="0 0 1000 360" role="img" aria-label="工具结果外置与会话记忆数据拓扑">
+    <defs>
+      <marker id="a4" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 z" fill="#475569"/></marker>
+    </defs>
+    <!-- boundary -->
+    <rect x="300" y="60" width="400" height="270" rx="14" fill="none" stroke="#cbd5e1" stroke-dasharray="7 5"/>
+    <text x="500" y="52" text-anchor="middle" font-size="11.5" fill="#94a3b8">会话运行时 · 单会话作用域</text>
+
+    <rect x="60" y="120" width="200" height="80" rx="10" fill="#f5f3ff" stroke="#7c3aed"/>
+    <text x="160" y="146" text-anchor="middle" font-size="12.5" fill="#5b21b6" font-weight="600">工具结果</text>
+    <text x="160" y="164" text-anchor="middle" font-size="10.8" fill="#6d28d9">超 inline 阈值</text>
+    <text x="160" y="181" text-anchor="middle" font-size="10.8" fill="#6d28d9">externalize()</text>
+
+    <rect x="340" y="90" width="320" height="86" rx="10" fill="#fff" stroke="#7c3aed" stroke-width="2"/>
+    <text x="500" y="112" text-anchor="middle" font-size="12.5" fill="#5b21b6" font-weight="600">ToolResultStore（端口）</text>
+    <text x="500" y="130" text-anchor="middle" font-size="10.8" fill="#475569">引用 id = 正文 SHA-256 · 会话隔离 · TTL · 配额</text>
+    <text x="500" y="147" text-anchor="middle" font-size="10.6" fill="#64748b">File(单机) / InMemory(测试) 可替换</text>
+    <text x="500" y="164" text-anchor="middle" font-size="10.4" fill="#7c3aed">read_tool_result 分页回读（≤4096/页）</text>
+
+    <rect x="720" y="90" width="220" height="86" rx="10" fill="#f0fdfa" stroke="#0f766e"/>
+    <text x="830" y="118" text-anchor="middle" font-size="12.5" fill="#134e4a" font-weight="600">MySQL 事实源</text>
+    <text x="830" y="137" text-anchor="middle" font-size="10.4" fill="#0f766e">user/assistant 原文</text>
+    <text x="830" y="153" text-anchor="middle" font-size="10.4" fill="#0f766e">LONGTEXT 完整保留</text>
+    <text x="830" y="169" text-anchor="middle" font-size="10.4" fill="#0f766e">+ injected_messages</text>
+
+    <rect x="720" y="212" width="220" height="86" rx="10" fill="#fff" stroke="#0f766e" stroke-width="2"/>
+    <text x="830" y="238" text-anchor="middle" font-size="12.5" fill="#134e4a" font-weight="600">rollingSummary</text>
+    <text x="830" y="256" text-anchor="middle" font-size="10.4" fill="#0f766e">被 MAX_HISTORY 淘汰的</text>
+    <text x="830" y="272" text-anchor="middle" font-size="10.4" fill="#0f766e">最老轮 → 摘要记忆</text>
+    <text x="830" y="288" text-anchor="middle" font-size="10.2" fill="#64748b">重启后随会话恢复</text>
+
+    <rect x="340" y="212" width="320" height="86" rx="10" fill="#fff" stroke="#94a3b8"/>
+    <text x="500" y="236" text-anchor="middle" font-size="12" fill="#334155" font-weight="600">context_memory 注入</text>
+    <text x="500" y="254" text-anchor="middle" font-size="10.6" fill="#475569">压缩/摘要/外置索引 → user 消息</text>
+    <text x="500" y="270" text-anchor="middle" font-size="10.6" fill="#475569">XML 包裹 + 不可信声明，绝不提权为 system</text>
+    <text x="500" y="286" text-anchor="middle" font-size="10.2" fill="#64748b">当前问题恒保留且唯一</text>
+
+    <g stroke="#475569" stroke-width="1.5" fill="none">
+      <path d="M260,150 L340,140" marker-end="url(#a4)"/>
+      <path d="M660,140 L720,133" marker-end="url(#a4)"/>
+      <path d="M660,132 L720,240" marker-end="url(#a4)" stroke-dasharray="5 4" opacity=".7"/>
+      <path d="M500,176 L500,212" marker-end="url(#a4)"/>
+      <path d="M720,255 L660,255" marker-end="url(#a4)" stroke-dasharray="5 4" opacity=".7"/>
+    </g>
+  </svg>
+  <figcaption>紫色=外置链路，青色=持久事实与记忆。外置正文与「原文落库」是两条独立通道：外置过期也不影响会话原文与滚动摘要。</figcaption>
+  </figure>
+
+  <div class="callout">
+    <b>多副本注意（真实约束）：</b><code>FileToolResultStore</code> 与 <code>InMemoryToolResultStore</code> 仅保障<b>本地单实例</b>。
+    生产多副本需注入共享实现（Redis/OSS/DB）——只需替换 <code>ToolResultStore</code> 这一个 Bean，引擎与网关代码<b>不动</b>。
+    <div class="ev">证据：ContextConfiguration.toolResultStore（@ConditionalOnMissingBean）· ToolResultStore.java:5 端口注释</div>
+  </div>
+</section>
+
+<!-- ============================ EXTENSION & STABILITY ============================ -->
+<section>
+  <h2><span class="n">5</span>扩展点与稳定性机制（面向维护者）</h2>
+  <p class="lede">设计目标：未来加/改策略不牵一发动全身。四个可替换端口 + 一份类型化配置即可覆盖绝大多数演进。</p>
+
+  <h3>四个可替换端口（实现即生效，无需改引擎）</h3>
+  <table>
+    <thead><tr><th>端口</th><th>职责</th><th>默认实现 / 装配</th><th>扩展方式</th></tr></thead>
+    <tbody>
+      <tr><td><code>ContextCompactor</code></td><td>一档压缩策略（输入帧→更小的帧）</td><td><code>ContextCompactors.defaults()</code> 五级</td><td>注册 Spring <code>ContextCompactor</code> Bean，排在内置策略前生效</td></tr>
+      <tr><td><code>ContextSummarizer</code></td><td>把旧轮压成记忆文本</td><td>抽取式兜底；生产用 <code>LlmOnce</code> 小模型</td><td>换 Bean；超时/失败自动回落抽取式，<b>永不抛到主链路</b></td></tr>
+      <tr><td><code>ToolResultStore</code></td><td>工具正文外置 + 分页回读</td><td>File / InMemory</td><td>接 Redis/OSS/DB 共享实现，仅换此 Bean</td></tr>
+      <tr><td><code>ContextPolicy</code></td><td>预算/阈值/恢复次数等参数</td><td><code>ContextPolicy.defaults()</code></td><td>改 <code>hiox.context.*</code> 配置，构造期校验非法值</td></tr>
+    </tbody>
+  </table>
+
+  <h3>稳定性机制（内建护栏）</h3>
+  <div class="grid2">
+    <ul class="tight">
+      <li><b>收敛性：</b>阶梯 + 应急关口都要求「严格缩小才采纳」，杜绝来回抖动 / 反而增大。</li>
+      <li><b>关键不变量：</b>系统前缀与当前问题逐字节保护；任何策略破坏它即被拒绝并跳过。</li>
+      <li><b>协议安全：</b><code>validate()</code> 保证工具调用↔结果严格成对，绝不把孤立结果发给供应商。</li>
+      <li><b>不重放副作用：</b>恢复只重发模型请求；已成功的工具不重跑（Fold/外置索引佐证）。</li>
+    </ul>
+    <ul class="tight">
+      <li><b>熔断保护：</b>超限/非法请求不计供应商失败、不切换，避免误判把好模型打死。</li>
+      <li><b>有界重试：</b><code>maxRecoveryAttempts</code> + 墙钟 deadline，恢复环有限收敛，超时降级。</li>
+      <li><b>用量校准：</b><code>observeUsage</code> 用真实 promptTokens 修正估算倍率，越用越准。</li>
+      <li><b>摘要背压：</b><code>summarySlots</code> 信号量限并发，虚拟线程 + 硬超时，卡不垮主链路。</li>
+      <li><b>一次终态：</b>任何路径都收敛到「仅一个 TurnCompleted + 释放会话锁」。</li>
+    </ul>
+  </div>
+
+  <h3>配置项（<code>hiox.context.*</code>）</h3>
+  <table>
+    <thead><tr><th>键</th><th>默认</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td><code>retained-turns</code></td><td>3</td><td>激进兜底时至少保留的最近轮数</td></tr>
+      <tr><td><code>target-ratio</code></td><td>0.8</td><td>达标线（相对 hardLimit），留突发余量</td></tr>
+      <tr><td><code>output-tokens</code> / <code>safety-tokens</code></td><td>2048 / 1024</td><td>输出与安全预留，从窗口里先扣</td></tr>
+      <tr><td><code>tool-inline-chars</code> / <code>snip-chars</code></td><td>4000 / 800</td><td>外置阈值 / snip 保留长度</td></tr>
+      <tr><td><code>max-recovery-attempts</code></td><td>3</td><td>超限恢复最大重试次数</td></tr>
+      <tr><td><code>summary-timeout</code></td><td>5s</td><td>单次摘要硬超时</td></tr>
+    </tbody>
+  </table>
+  <div class="ev">证据：ContextProperties.java · ContextPolicy.java（构造校验）· ContextConfiguration.java（装配 + 定时 cleanup）</div>
+</section>
+
+<section>
+  <h2><span class="n">✓</span>阅读顺序 · 假设 · 已知边界</h2>
+  <h3>建议阅读顺序</h3>
+  <ul class="tight">
+    <li>新维护者：图①（接入点）→ 第 5 节（扩展点）→ 图②（阶梯）。</li>
+    <li>排障/值班：图③（超限闭环）→ 第 5 节稳定性清单 → 配置表。</li>
+    <li>评审：图②保护闸门 + 图③三护栏 + 第 4 节多副本注意。</li>
+  </ul>
+  <h3>视图状态与假设</h3>
+  <ul class="tight">
+    <li>本图均为<b>现状（as-built）</b>视图，来自 commit <code>e7c96e6</code>，置信度 <b>high</b>（代码直读）。</li>
+    <li>估算 token 为 CJK≈1/字、拉丁≈1/3.8 的粗估，误差由 <code>estimateMultiplier</code> 用真实 usage 收敛。</li>
+    <li>「全量摘要无遗漏」依赖分段续跑；单次总时长仍受回合墙钟约束（超时降级抽取式，非失败）。</li>
+  </ul>
+  <h3>待验证 / 下一步（非阻塞）</h3>
+  <ul class="tight">
+    <li>真实供应商 <code>context_length_exceeded</code> 文案与 413/422 体需线上小流量回归确认分类。</li>
+    <li>多副本环境接入共享 <code>ToolResultStore</code> 适配器（端口已就绪，只缺实现）。</li>
+    <li>MySQL 原文列 <code>TEXT→LONGTEXT</code> 幂等迁移需在目标库以 DDL 权限实例上验证一次。</li>
+  </ul>
+  <p class="foot">派生沟通产物 · 事实源为代码与提交 · 生成于 2026-09-18 · 由 architecture-communicator 视图配方整理</p>
+</section>
+
+</main>
+</body>
+</html>
