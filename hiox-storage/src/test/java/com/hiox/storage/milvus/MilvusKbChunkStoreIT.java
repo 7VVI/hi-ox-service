@@ -1,6 +1,7 @@
 package com.hiox.storage.milvus;
 
 import com.hiox.model.embed.EmbeddingClient;
+import com.hiox.storage.vector.VectorKbChunkStore;
 import com.hiox.rag.Chunk;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -76,7 +77,7 @@ class MilvusKbChunkStoreIT {
                 new Chunk("D55", "HT-2000 操作手册", 2, "安装步骤：先安装机臂并锁紧，再接入云台与镜头，最后校准指南针。")));
 
         // 数据可见性可能有延迟（后台自动 flush）：轮询检索最多 3 次
-        List<MilvusKbChunkStore.KbHit> hits = List.of();
+        List<VectorKbChunkStore.KbHit> hits = List.of();
         for (int attempt = 1; attempt <= 3; attempt++) {
             hits = store.search("HT-2000 电池续航多久", 2, 5000);
             if (!hits.isEmpty()) {

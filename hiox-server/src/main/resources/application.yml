@@ -41,6 +41,11 @@ hiox:
   rag:
     prefetch-top-n: 5
     prefetch-budget-ms: 1500
+    # 混合检索融合：RRF 倒数排名融合 + 可选 Rerank 精排（重排模型在「模型管理」配置 Rerank 类型）
+    fusion-k: 60              # RRF 常数 k：名次贡献 1/(k+rank)，越大越平滑
+    rerank-candidates: 24     # 送重排的候选池大小（RRF 融合后取前 N）
+    rerank-threshold: 0.30    # 重排相关分低于该值的候选不作为证据（bge-reranker 系量纲）
+    bm25-refresh-seconds: 60  # BM25 内存索引惰性重建周期（知识库增删后最迟一个周期生效）
   ocr:
     # 扫描件识别：留空则未配置；亦可由环境变量 PADDLE_OCR_URL 提供
     url: ""
@@ -69,6 +74,16 @@ hiox:
     uploads-dir: ./data/uploads
     rollouts-dir: ./data/rollouts
     sessions-dir: ./data/sessions
+  vector:
+    # 向量存储实现：milvus（默认）| pgvector。切换后 KB/Wiki 镜像可重建回填；
+    # FAQ 事实源只在向量存储里，切换需重新导入 FAQ
+    type: milvus
+    pg:
+      # pgvector 连接（vector.type=pgvector 时生效；PG 需预装 vector 扩展）
+      url: jdbc:postgresql://localhost:5432/hiox
+      username: hiox
+      password: ""
+      max-pool: 5
   milvus:
     host: 172.16.36.45      # Milvus gRPC 地址
     port: 19530
@@ -105,3 +120,7 @@ logging:
 
 management:
   endpoints.web.exposure.include: health,info
+  health:
+    # Neo4j 连接由自研 Neo4jGraphStore 管理（懒连接+探活缓存），Spring 自动配置的
+    # 健康指示器走未配置的 spring.neo4j.* 驱动恒报 DOWN，关闭以免误导监控
+    neo4j.enabled: false

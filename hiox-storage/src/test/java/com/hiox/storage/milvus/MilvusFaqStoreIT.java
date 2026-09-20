@@ -1,6 +1,7 @@
 package com.hiox.storage.milvus;
 
 import com.hiox.model.embed.EmbeddingClient;
+import com.hiox.storage.vector.VectorFaqStore;
 import com.hiox.rag.faq.FaqEntry;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -85,7 +86,7 @@ class MilvusFaqStoreIT {
         assertEquals(2, n);
 
         // 数据可见性可能有延迟（后台自动 flush）：轮询检索最多 3 次
-        List<MilvusFaqStore.FaqHit> hits = List.of();
+        List<VectorFaqStore.FaqHit> hits = List.of();
         for (int attempt = 1; attempt <= 3; attempt++) {
             hits = store.search("注册码过期了怎么处理", 2, 5000);
             if (!hits.isEmpty()) {

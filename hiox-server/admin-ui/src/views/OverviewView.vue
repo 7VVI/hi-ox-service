@@ -66,10 +66,11 @@ async function load(): Promise<void> {
     statConversations.value = ok ? d.conversations : '—'
     pgOk.value = ok
     statusPg.value = ok ? 'MySQL · 已连接' : '未接入（文件模式）'
+    const vt = (d.vectorType || 'milvus') === 'pgvector' ? 'PGVector' : 'Milvus'
     milvusOk.value = !!d.faqAvailable
     statusMilvus.value = d.faqAvailable
-      ? `Milvus · 已连接（${d.faqCount} 条）`
-      : 'Milvus / 嵌入服务未配置'
+      ? `${vt} · 已连接（${d.faqCount} 条）`
+      : `${vt} / 嵌入服务未配置`
     statKbDocs.value = d.kbDocuments
     statKbChunks.value = d.kbChunks
     kbWarn.value = !(d.kbChunks > 0)

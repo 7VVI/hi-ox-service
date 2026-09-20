@@ -2,7 +2,7 @@ package com.hiox.storage.mysql;
 
 import com.hiox.rag.Chunk;
 import com.hiox.rag.ChunkStore;
-import com.hiox.storage.milvus.MilvusKbChunkStore;
+import com.hiox.storage.vector.VectorKbChunkStore;
 import com.hiox.storage.mysql.entity.KbDocumentEntity;
 import com.hiox.storage.mysql.leaf.LeafIdGenerator;
 import com.hiox.storage.mysql.mapper.KbChunkMapper;
@@ -19,7 +19,7 @@ import java.util.Optional;
  *
  * <p>主键：chunk_id 由 Leaf 号段发号器生成（biz_tag=kb_chunk），不用自增。</p>
  *
- * <p>向量镜像：配置了 {@link MilvusKbChunkStore} 时，事务提交后 best-effort 同步
+ * <p>向量镜像：配置了 {@link VectorKbChunkStore} 时，事务提交后 best-effort 同步
  * 分块向量到 Milvus（失败仅告警降级，不影响 MySQL 侧数据一致性）。</p>
  */
 public final class MySqlChunkStore implements ChunkStore {
@@ -27,8 +27,8 @@ public final class MySqlChunkStore implements ChunkStore {
     private final KbChunkMapper chunks;
     private final KbDocumentMapper documents;
     private final TransactionTemplate tx;
-    /** 可选向量镜像（null = 未配置 Milvus/Embedding，仅 MySQL 关键词召回）。 */
-    private final MilvusKbChunkStore vectorMirror;
+    /** 可选向量镜像（null = 未配置向量存储/Embedding，仅 MySQL 关键词召回）。 */
+    private final VectorKbChunkStore vectorMirror;
     /** Leaf 号段发号器（chunk_id 发号；null = 旧装配，chunk_id 退化为自增列）。 */
     private final LeafIdGenerator leaf;
 
@@ -37,7 +37,7 @@ public final class MySqlChunkStore implements ChunkStore {
     }
 
     public MySqlChunkStore(KbChunkMapper chunks, KbDocumentMapper documents, TransactionTemplate tx,
-                           MilvusKbChunkStore vectorMirror, LeafIdGenerator leaf) {
+                           VectorKbChunkStore vectorMirror, LeafIdGenerator leaf) {
         this.chunks = chunks;
         this.documents = documents;
         this.tx = tx;

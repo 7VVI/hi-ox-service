@@ -1,4 +1,4 @@
-package com.hiox.storage.milvus;
+package com.hiox.storage.vector;
 
 import com.hiox.agent.retrieve.RetrievedChunk;
 
@@ -7,20 +7,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Milvus FAQ 检索器（一期主力检索路）：
+ * FAQ 检索器（向量存储 SPI 通用实现，Milvus/pgvector 共用）：
  * query 向量化 → faq_knowledge 全分区向量检索 → 相似度阈值过滤。
  *
  * <p>命中的问答对以 {@link RetrievedChunk} 形式进入证据预取通道
  * （title=问题，snippet=答案，docId=来源文档），模型据此回答售后/故障类问题。</p>
  */
-public class MilvusFaqRetriever implements com.hiox.agent.retrieve.Retriever {
+public class VectorFaqRetriever implements com.hiox.agent.retrieve.Retriever {
 
     /** 原始 COSINE 相似度命中阈值（设计文档 §2.2：≥0.55 视为命中）。 */
     public static final double COSINE_HIT_THRESHOLD = 0.55d;
 
-    private final MilvusFaqStore store;
+    private final VectorFaqStore store;
 
-    public MilvusFaqRetriever(MilvusFaqStore store) {
+    public VectorFaqRetriever(VectorFaqStore store) {
         this.store = store;
     }
 
@@ -33,10 +33,10 @@ public class MilvusFaqRetriever implements com.hiox.agent.retrieve.Retriever {
     @Override
     public List<RetrievedChunk> search(String query, int topK, Duration budget) {
         try {
-            List<MilvusFaqStore.FaqHit> hits = store.search(query, topK,
+            List<VectorFaqStore.FaqHit> hits = store.search(query, topK,
                     Math.max(100, budget.toMillis()));
             var out = new ArrayList<RetrievedChunk>(hits.size());
-            for (MilvusFaqStore.FaqHit h : hits) {
+            for (VectorFaqStore.FaqHit h : hits) {
                 if (h.score() < lowScoreThreshold()) {
                     continue;
                 }

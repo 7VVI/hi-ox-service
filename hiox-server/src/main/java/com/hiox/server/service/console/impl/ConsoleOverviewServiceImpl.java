@@ -5,7 +5,7 @@ import com.hiox.storage.mysql.vo.ConsoleOverviewVO;
 import com.hiox.storage.mysql.vo.SessionTrendVO;
 import com.hiox.server.service.console.ConsoleOverviewService;
 import com.hiox.server.service.stats.ActiveSessionStatsService;
-import com.hiox.storage.milvus.MilvusFaqStore;
+import com.hiox.storage.vector.VectorFaqStore;
 import com.hiox.storage.mysql.mapper.ConsoleQueryMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,11 +29,11 @@ public class ConsoleOverviewServiceImpl implements ConsoleOverviewService {
     private static final Logger log = LoggerFactory.getLogger(ConsoleOverviewServiceImpl.class);
 
     private final ConsoleQueryMapper consoleQuery;
-    private final MilvusFaqStore faqStore;
+    private final VectorFaqStore faqStore;
     private final ChunkStore kbChunks;
     private final ActiveSessionStatsService activeStats;
 
-    public ConsoleOverviewServiceImpl(ConsoleQueryMapper consoleQuery, MilvusFaqStore faqStore,
+    public ConsoleOverviewServiceImpl(ConsoleQueryMapper consoleQuery, VectorFaqStore faqStore,
                                       ChunkStore kbChunks, ActiveSessionStatsService activeStats) {
         this.consoleQuery = consoleQuery;
         this.faqStore = faqStore;
@@ -54,7 +54,8 @@ public class ConsoleOverviewServiceImpl implements ConsoleOverviewService {
         Set<String> docs = new LinkedHashSet<>();
         kbChunks.all().forEach(c -> docs.add(c.docId()));
         return new ConsoleOverviewVO(
-                conversations, faqStore.available(), faqCount, kbChunks.count(), docs.size());
+                conversations, faqStore.available(), faqCount, kbChunks.count(), docs.size(),
+                faqStore.type());
     }
 
     @Override

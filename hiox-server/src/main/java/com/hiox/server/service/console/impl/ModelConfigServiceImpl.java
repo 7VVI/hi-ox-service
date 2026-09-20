@@ -8,11 +8,13 @@ import com.hiox.model.embed.OpenAiCompatEmbeddingClient;
 import com.hiox.model.factory.OpenAiProviderProps;
 import com.hiox.model.factory.ProviderFactory;
 import com.hiox.model.chat.ChatModelClient;
+import com.hiox.model.rerank.HttpRerankClient;
 import com.hiox.storage.mysql.vo.ModelConfigSaveReqVO;
 import com.hiox.storage.mysql.vo.ModelConfigVO;
 import com.hiox.storage.mysql.vo.ModelReloadVO;
 import com.hiox.server.model.FakeStreamingChatClient;
 import com.hiox.server.model.ReloadableChatModelClient;
+import com.hiox.server.model.ReloadableRerankClient;
 import com.hiox.server.api.common.ConsoleException;
 import com.hiox.server.model.ReloadableEmbeddingClient;
 import com.hiox.server.service.console.ModelConfigService;
@@ -30,6 +32,7 @@ import java.util.Map;
 /**
  * 模型管理服务实现：DB 配置为事实源（启用状态），保存/删除/启停后热重建并原子替换客户端。
  * 对话模型仅来自 DB（大语言模型，按优先级链异常自动降级）；无启用配置时回退 fake 演示模型。
+ * 重排模型（Rerank）驱动检索融合精排，未配置时融合退化为 RRF 排序。
  */
 @Service
 public class ModelConfigServiceImpl implements ModelConfigService {
@@ -37,21 +40,25 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     private static final Logger log = LoggerFactory.getLogger(ModelConfigServiceImpl.class);
     private static final String TYPE_CHAT = "CHAT";
     private static final String TYPE_EMBED = "EMBED";
+    private static final String TYPE_RERANK = "Rerank";
 
     private final ModelConfigMapper mapper;
     private final ReloadableChatModelClient reloadableChat;
     private final ReloadableEmbeddingClient reloadableEmbedding;
+    private final ReloadableRerankClient reloadableRerank;
     private final com.hiox.server.model.EmbeddingManager embeddingManager;
     private final boolean fakeEnabled;
 
     public ModelConfigServiceImpl(ModelConfigMapper mapper,
                                   ReloadableChatModelClient reloadableChat,
                                   ReloadableEmbeddingClient reloadableEmbedding,
+                                  ReloadableRerankClient reloadableRerank,
                                   com.hiox.server.model.EmbeddingManager embeddingManager,
                                   @Value("${hiox.dev.fake-model:true}") boolean fakeEnabled) {
         this.mapper = mapper;
         this.reloadableChat = reloadableChat;
         this.reloadableEmbedding = reloadableEmbedding;
+        this.reloadableRerank = reloadableRerank;
         this.embeddingManager = embeddingManager;
         this.fakeEnabled = fakeEnabled;
     }
@@ -62,6 +69,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         try {
             reloadChat();
             reloadEmbedding();
+            reloadRerank();
         } catch (Exception e) {
             log.warn("[model] 启动时 DB 配置加载失败，保持初始链: {}", e.toString());
         }
@@ -77,6 +85,11 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     @Override
     public List<ModelConfigVO> listEmbed() {
         return toVos(mapper.selectByType(TYPE_EMBED));
+    }
+
+    @Override
+    public List<ModelConfigVO> listRerank() {
+        return toVos(mapper.selectByType(TYPE_RERANK));
     }
 
     // ------------------------------------------------------------- 保存 / 删除 / 启停
@@ -96,6 +109,13 @@ public class ModelConfigServiceImpl implements ModelConfigService {
     }
 
     @Override
+    public ModelReloadVO saveRerank(ModelConfigSaveReqVO req) {
+        validate(req, false);
+        persist(req, TYPE_RERANK);
+        return reloadRerank();
+    }
+
+    @Override
     public ModelReloadVO delete(String id) {
         ModelConfigEntity cfg = mapper.selectById(id);
         if (cfg == null) {
@@ -104,6 +124,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         mapper.delete(id);
         return switch (cfg.getConfigType()) {
             case TYPE_EMBED -> reloadEmbedding();
+            case TYPE_RERANK -> reloadRerank();
             default -> reloadChat();
         };
     }
@@ -117,6 +138,7 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         mapper.updateEnabled(id, enabled);
         return switch (cfg.getConfigType()) {
             case TYPE_EMBED -> reloadEmbedding();
+            case TYPE_RERANK -> reloadRerank();
             default -> reloadChat();
         };
     }
@@ -141,6 +163,12 @@ public class ModelConfigServiceImpl implements ModelConfigService {
                 long ms = System.currentTimeMillis() - t0;
                 return new com.hiox.storage.mysql.vo.ModelTestVO(true, ms, model,
                         "连接正常（向量维度 " + dims + "）");
+            }
+            if (TYPE_RERANK.equals(cfg.getConfigType())) {
+                testRerank(cfg);
+                long ms = System.currentTimeMillis() - t0;
+                return new com.hiox.storage.mysql.vo.ModelTestVO(true, ms, model,
+                        "连接正常，重排服务已响应");
             }
             testChat(cfg);
             long ms = System.currentTimeMillis() - t0;
@@ -215,6 +243,19 @@ public class ModelConfigServiceImpl implements ModelConfigService {
         return v.length;
     }
 
+    /** 重排模型：对两条短文档做一次重排，要求返回等长分数数组。 */
+    private void testRerank(ModelConfigEntity cfg) {
+        if (nz(cfg.getApiKey()).isEmpty()) {
+            throw new IllegalStateException("未配置 API Key");
+        }
+        var client = new HttpRerankClient(nz(cfg.getBaseUrl()), nz(cfg.getApiKey()), nz(cfg.getName()));
+        double[] scores = client.rerank("如何校准无人机指南针",
+                List.of("作业前需校准指南针以获得准确航向", "设备自购买之日起享受一年质保"));
+        if (scores.length != 2) {
+            throw new IllegalStateException("重排服务返回分数数量不符（期望 2，实际 " + scores.length + "）");
+        }
+    }
+
     // ------------------------------------------------------------- 热重载
 
     /** 从 DB 启用配置重建兜底链并原子替换；无启用配置回退 fake；失败保持旧链不替换。 */
@@ -270,6 +311,30 @@ public class ModelConfigServiceImpl implements ModelConfigService {
             return new ModelReloadVO(true, "向量模型已热更新（" + cfg.getName() + "）");
         } catch (Exception e) {
             log.warn("[model] 向量模型热更新失败，保持旧客户端: {}", e.toString());
+            return new ModelReloadVO(false, "热更新失败，已保持旧客户端：" + e.getMessage());
+        }
+    }
+
+    /** 取启用的 Rerank 配置（优先级最小者）重建重排客户端并原子替换；无启用配置置空（融合退化为 RRF）。 */
+    private synchronized ModelReloadVO reloadRerank() {
+        List<ModelConfigEntity> enabled = mapper.selectByType(TYPE_RERANK).stream()
+                .filter(c -> c.getEnabled() != null && c.getEnabled()).toList();
+        if (enabled.isEmpty()) {
+            reloadableRerank.swap(null);
+            log.info("[model] 无启用的重排模型配置，检索融合退化为 RRF 排序");
+            return new ModelReloadVO(true, "未配置重排模型，检索融合使用 RRF 排序");
+        }
+        try {
+            ModelConfigEntity cfg = enabled.stream()
+                    .min(Comparator.comparingInt(c ->
+                            c.getPriority() == null ? Integer.MAX_VALUE : c.getPriority()))
+                    .orElseThrow();
+            var client = new HttpRerankClient(nz(cfg.getBaseUrl()), resolveKey(cfg), nz(cfg.getName()));
+            reloadableRerank.swap(client);
+            log.info("[model] 重排模型已热更新: {}", cfg.getName());
+            return new ModelReloadVO(true, "重排模型已热更新（" + cfg.getName() + "）");
+        } catch (Exception e) {
+            log.warn("[model] 重排模型热更新失败，保持旧客户端: {}", e.toString());
             return new ModelReloadVO(false, "热更新失败，已保持旧客户端：" + e.getMessage());
         }
     }

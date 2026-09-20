@@ -2,6 +2,8 @@ package com.hiox.storage.milvus;
 
 import com.hiox.rag.faq.FaqEntry;
 import com.hiox.model.embed.EmbeddingClient;
+import com.hiox.storage.vector.FaqFilter;
+import com.hiox.storage.vector.VectorFaqStore;
 import io.milvus.client.MilvusServiceClient;
 import io.milvus.param.ConnectParam;
 import io.milvus.param.IndexType;
@@ -32,7 +34,7 @@ import java.util.stream.Collectors;
  *   <li>连接懒加载；未开启鉴权时 username/password 留空即可。</li>
  * </ul>
  */
-public final class MilvusFaqStore {
+public final class MilvusFaqStore implements VectorFaqStore {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusFaqStore.class);
 
@@ -68,7 +70,12 @@ public final class MilvusFaqStore {
         this.collection = collection;
     }
 
+    /** 实现类型标识。 */
+    @Override
+    public String type() { return "milvus"; }
+
     /** host 与嵌入服务均已配置才可用。 */
+    @Override
     public boolean available() {
         return host != null && !host.isBlank() && embedding != null;
     }
@@ -91,6 +98,7 @@ public final class MilvusFaqStore {
      * 幂等初始化：建集合（缺字段时按 dim 建全量 schema）→ 4 个产品线分区 →
      * 向量/标量双索引 → 加载进内存。已存在时只补索引缺失的容错由 SDK 幂等覆盖。
      */
+    @Override
     public synchronized void ensureCollection() {
         if (ready) {
             return; // 进程内只初始化一次，避免重复 DDL/描述请求撞服务端限流
@@ -221,6 +229,7 @@ public final class MilvusFaqStore {
 
     /** 幂等灌入一个来源文档：按 source 删旧 → 分区批量插入 → flush（受控重试）。
      *  该共享网关只读已落盘数据且对 flush 限流（rate=0.1/s），不 flush 数据不可见。 */
+    @Override
     public int ingest(String source, List<FaqEntry> entries) {
         if (!available()) {
             throw new IllegalStateException("Milvus/Embedding 未配置，无法灌入 FAQ");
@@ -322,6 +331,7 @@ public final class MilvusFaqStore {
 
     /** 尽力而为的手动 flush：服务端限流极严（0.1/s），失败只告警不抛——
      *  Milvus 后台会自动 flush，数据照常可检索。整个灌库流程最多调用一次。 */
+    @Override
     public void flushBestEffort() {
         try {
             var r = client().flush(io.milvus.param.collection.FlushParam.newBuilder()
@@ -339,7 +349,8 @@ public final class MilvusFaqStore {
      *
      * @return 命中的问答对（score 为 0~1 归一后的相似度），失败返回空列表
      */
-    public List<FaqHit> search(String query, int topK, long budgetMs) {
+    @Override
+    public List<VectorFaqStore.FaqHit> search(String query, int topK, long budgetMs) {
         if (!available()) {
             return List.of();
         }
@@ -358,13 +369,13 @@ public final class MilvusFaqStore {
         var resp = client().search(searchParam);
         check(resp, "search");
         var wrapper = new io.milvus.response.SearchResultsWrapper(resp.getData().getResults());
-        List<FaqHit> out = new ArrayList<>();
+        List<VectorFaqStore.FaqHit> out = new ArrayList<>();
         for (var row : wrapper.getRowRecords()) {
             float cosine = row.get("distance") instanceof Number n ? n.floatValue() : 0f;
             String question = String.valueOf(row.get("question"));
             String answer = row.get("answer") == null ? "" : String.valueOf(row.get("answer"));
             String source = row.get("source") == null ? "" : String.valueOf(row.get("source"));
-            out.add(new FaqHit(question, answer, source, category(row), normalized(cosine)));
+            out.add(new VectorFaqStore.FaqHit(question, answer, source, category(row), normalized(cosine)));
         }
         log.info("[milvus] search '{}' → {} rows (raw keys={})", query, out.size(),
                 wrapper.getRowRecords().isEmpty() ? "无" : "有");
@@ -372,6 +383,7 @@ public final class MilvusFaqStore {
     }
 
     /** 集合字段描述（诊断用，含维度参数）；集合不存在返回提示文本。 */
+    @Override
     public String describe() {
         var r = client().describeCollection(DescribeCollectionParam.newBuilder()
                 .withCollectionName(collection).build());
@@ -408,6 +420,7 @@ public final class MilvusFaqStore {
     }
 
     /** 问答对数量（运维/对账用）；失败返回 -1。 */
+    @Override
     public long count() {
         try {
             var resp = client().query(io.milvus.param.dml.QueryParam.newBuilder()
@@ -427,21 +440,48 @@ public final class MilvusFaqStore {
 
     // ------------------------------------------------------------- 后台管理
 
+    /** FaqFilter → Milvus 过滤表达式（textLike 的 or 组合加括号避免与其他条件粘连）。 */
+    private static String toExpr(FaqFilter f) {
+        if (f == null) {
+            return "";
+        }
+        var parts = new ArrayList<String>();
+        if (f.id() != null) {
+            parts.add("id == " + f.id());
+        }
+        if (f.ids() != null && !f.ids().isEmpty()) {
+            parts.add("id in [" + f.ids().stream().map(String::valueOf)
+                    .collect(Collectors.joining(", ")) + "]");
+        }
+        if (f.sourceEquals() != null && !f.sourceEquals().isBlank()) {
+            parts.add("source == '" + escape(f.sourceEquals()) + "'");
+        }
+        if (f.questionEquals() != null && !f.questionEquals().isBlank()) {
+            parts.add("question == '" + escape(f.questionEquals()) + "'");
+        }
+        if (f.textLike() != null && !f.textLike().isBlank()) {
+            String like = "%" + escape(f.textLike()) + "%";
+            parts.add("(question like \"" + like + "\" or answer like \"" + like + "\")");
+        }
+        return String.join(" and ", parts);
+    }
+
     /**
-     * 后台管理：按表达式列出问答条目。expr 为空 = 全量扫描（与 {@link #count()} 同语义）。
-     * 支持标量过滤，如 {@code question like "%退货%"}。
+     * 后台管理：按类型化过滤列出问答条目。空过滤 = 全量扫描（与 {@link #count()} 同语义）。
      *
-     * @return 条目列表（按集合内顺序，最多 limit 条）；失败返回空列表
+     * @return 条目列表（id 倒序 = 最新在前，最多 limit 条）；失败返回空列表
      */
-    public List<FaqRow> listEntries(String expr, int limit) {
+    @Override
+    public List<VectorFaqStore.FaqRow> listEntries(FaqFilter filter, int limit) {
         if (!available()) {
             return List.of();
         }
+        String expr = toExpr(filter);
         try {
             ensureCollection();
             var resp = client().query(io.milvus.param.dml.QueryParam.newBuilder()
                     .withCollectionName(collection)
-                    .withExpr(expr == null || expr.isBlank() ? "" : expr)
+                    .withExpr(expr)
                     .withOutFields(List.of("id", "question", "answer", "source",
                             "category", "product_line", "problem_type", "enabled"))
                     .withLimit((long) Math.max(1, limit))
@@ -449,7 +489,7 @@ public final class MilvusFaqStore {
             check(resp, "query");
             var rows = new io.milvus.response.QueryResultsWrapper(resp.getData()).getRowRecords();
             return rows.stream()
-                    .map(r -> new FaqRow(
+                    .map(r -> new VectorFaqStore.FaqRow(
                             r.get("id") instanceof Number n ? n.longValue() : -1L,
                             String.valueOf(r.get("question")),
                             r.get("answer") == null ? "" : String.valueOf(r.get("answer")),
@@ -459,7 +499,7 @@ public final class MilvusFaqStore {
                             r.get("problem_type") == null ? "" : String.valueOf(r.get("problem_type")),
                             r.get("enabled") instanceof Number en ? en.longValue() != 0 : true))
                     // 自增 id 单调递增 = 创建时间序；倒序 = 最新问答在前
-                    .sorted(java.util.Comparator.comparingLong(FaqRow::id).reversed())
+                    .sorted(java.util.Comparator.comparingLong(VectorFaqStore.FaqRow::id).reversed())
                     .toList();
         } catch (Exception e) {
             log.warn("[milvus] listEntries failed (expr={}): {}", expr, e.toString());
@@ -468,11 +508,13 @@ public final class MilvusFaqStore {
     }
 
     /**
-     * 后台管理：按标量表达式删除条目（转义由调用方使用 {@link #escape} 保证）。
+     * 后台管理：按类型化过滤删除。
      * 删除后以 STRONG 一致性复查残留数量，未生效则重试一次，再失败抛异常——
      * 避免 Milvus 删除静默失效造成"提示成功但数据还在"。
      */
-    public long deleteByExpr(String expr) {
+    @Override
+    public long delete(FaqFilter filter) {
+        String expr = toExpr(filter);
         try {
             ensureCollection();
             var r = client().delete(io.milvus.param.dml.DeleteParam.newBuilder()
@@ -480,7 +522,7 @@ public final class MilvusFaqStore {
                     .withExpr(expr).build());
             check(r, "deleteByExpr");
             if (countMatching(expr) > 0) {
-                log.warn("[milvus] deleteByExpr 后仍有残留 (expr={})，重试一次", expr);
+                log.warn("[milvus] delete 后仍有残留 (expr={})，重试一次", expr);
                 client().delete(io.milvus.param.dml.DeleteParam.newBuilder()
                         .withCollectionName(collection)
                         .withExpr(expr).build());
@@ -494,7 +536,7 @@ public final class MilvusFaqStore {
             Thread.currentThread().interrupt();
             return -1;
         } catch (Exception e) {
-            log.warn("[milvus] deleteByExpr failed (expr={}): {}", expr, e.toString());
+            log.warn("[milvus] delete failed (expr={}): {}", expr, e.toString());
             return -1;
         }
     }
@@ -524,6 +566,7 @@ public final class MilvusFaqStore {
     }
 
     /** 带启停状态的单条插入（enabled=false = 检索与列表可见但被过滤）。 */
+    @Override
     public long insertEntry(FaqEntry entry, boolean enabled) {
         if (!available()) {
             throw new IllegalStateException("Milvus/Embedding 未配置，无法写入 FAQ");
@@ -588,14 +631,9 @@ public final class MilvusFaqStore {
         return s == null ? "" : s;
     }
 
-    /** source/question 的 Milvus 表达式字面量转义。 */
+    /** source/question 的 Milvus 表达式字面量转义（Console 层拼接表达式已废弃，测试兼容保留）。 */
     public static String escapeExpr(String s) {
         return escape(s);
-    }
-
-    /** 后台管理条目（列表视图）；id 为 Milvus 自增主键，enabled 为启停状态。 */
-    public record FaqRow(long id, String question, String answer, String source,
-                         String category, String productLine, String problemType, boolean enabled) {
     }
 
     /** COSINE 相似度(-1~1) → 0~1 归一，供统一阈值判定。 */
@@ -629,9 +667,5 @@ public final class MilvusFaqStore {
 
     private static String escape(String s) {
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
-    }
-
-    /** FAQ 命中：问/答/来源 + 归一相似度。 */
-    public record FaqHit(String question, String answer, String source, String category, float score) {
     }
 }

@@ -35,8 +35,9 @@ npm run dev          # dev 5175，代理 /admin/api 到 8088
 ## 架构边界（改代码前必读）
 
 - **总装配在 `hiox-server/config/HarnessConfig`**：数据源、模型链（模型管理表驱动 FailoverChain）、Retriever/工具注册（`registry.registerExplicit`）、`store.mode`/`oss.mode` 分支都在这里。
-- **存储分工**：MySQL 是业务事实源；Milvus 只有向量镜像（kb_knowledge/faq_knowledge/kb_wiki，可随时重建）；Neo4j 只存图谱实体关系（`hiox.graph.enabled=false` 或连不上时全链路静默降级，绝不抛错到主链路）。
-- **检索扩展点**：新检索路实现 `Retriever` SPI（失败必须返回空列表），在 `HarnessConfig.turnEngine()` 注册并给优先级（FAQ 20 / Wiki 23 / 图谱 24 / KB 向量 25 / 关键词 30）；score 统一 0~1。
+- **存储分工**：MySQL 是业务事实源；向量存储可切 milvus（默认）/pgvector（hiox.vector.type），三者集合/表（kb_knowledge/faq_knowledge/kb_wiki）可随时重建，FAQ 事实源只在向量存储里（切换后需重新导入）；Neo4j 只存图谱实体关系（`hiox.graph.enabled=false` 或连不上时全链路静默降级，绝不抛错到主链路）。
+- **检索扩展点**：新检索路实现 `Retriever` SPI（失败必须返回空列表），在 `HarnessConfig.turnEngine()` 注册并给优先级（FAQ 20 / Wiki 23 / 图谱 24 / KB 向量 25 / BM25 30）；score 统一 0~1。
+- **检索融合**：五路召回经 `HybridFusion`（hiox-agent-core，`@Bean` 共享给 EvidencePrefetch 与 knowledge_search 工具）做 RRF 融合 + Rerank 精排后才成为证据——重排模型在「模型管理」配置 Rerank 类型（未配置时退化为 RRF 排序 + ≥2 路共识/单路强分规则）；不要在各路 Retriever 内部私加跨路合并逻辑。
 - **异步任务模式**：上传只建 PENDING 行，`@Scheduled` Worker 轮询处理（AtomicBoolean 防重入 + 重试≤3 + `@PostConstruct` 幂等 ALTER 迁移和 PROCESSING 恢复）。图谱抽取在 Wiki 生成之前完成（WikiGenerateWorker 会等 graph_status）。
 - **表结构**：`hiox-storage/src/main/resources/db/schema.sql` 是全量 DDL；存量库升级用各 Worker/Migrator 里的幂等 ALTER（不要只改 schema.sql）。
 - **主键**：一律 Leaf 号段发号（`LeafIdGenerator.nextId(bizTag)`），不用数据库自增。

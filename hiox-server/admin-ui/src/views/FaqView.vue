@@ -215,7 +215,7 @@ onMounted(() => {
   <div class="flex-1 flex flex-col gap-4 overflow-hidden p-6">
     <div id="faqUnavailable" v-show="unavailable"
          class="bg-[#fffbe6] border border-[#ffe58f] text-[#8c6c00] text-[13px] rounded-xl px-4 py-2.5 flex items-center gap-2 shrink-0">
-      <AlertTriangle class="w-4 h-4" /> Milvus 或嵌入服务未配置，FAQ 功能不可用
+      <AlertTriangle class="w-4 h-4" /> 向量存储或嵌入服务未配置，FAQ 功能不可用
     </div>
 
     <!-- 搜索条件卡片 -->

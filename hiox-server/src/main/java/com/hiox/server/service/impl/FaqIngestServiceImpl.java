@@ -5,7 +5,7 @@ import com.hiox.rag.faq.FaqFieldExtractor;
 import com.hiox.rag.faq.FaqParsers;
 import com.hiox.rag.parse.TikaDocumentParser;
 import com.hiox.server.service.FaqIngestService;
-import com.hiox.storage.milvus.MilvusFaqStore;
+import com.hiox.storage.vector.VectorFaqStore;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -17,10 +17,10 @@ import java.util.List;
 @Service
 public class FaqIngestServiceImpl implements FaqIngestService {
 
-    private final MilvusFaqStore store;
+    private final VectorFaqStore store;
     private final TikaDocumentParser tika = new TikaDocumentParser();
 
-    public FaqIngestServiceImpl(MilvusFaqStore store) {
+    public FaqIngestServiceImpl(VectorFaqStore store) {
         this.store = store;
     }
 
@@ -28,7 +28,7 @@ public class FaqIngestServiceImpl implements FaqIngestService {
     public int ingestFile(String fileName, byte[] data) throws Exception {
         String name = fileName == null || fileName.isBlank() ? "import.txt" : fileName;
         if (!store.available()) {
-            throw new IllegalStateException("Milvus 或 Embedding 未配置，FAQ 功能不可用");
+            throw new IllegalStateException("向量存储或 Embedding 未配置，FAQ 功能不可用");
         }
         store.ensureCollection();
         String text = tika.parse(data, name, null);

@@ -50,8 +50,10 @@ class MySqlDatabaseSplitterTest {
 
     @Test
     void md5HelperProduces32HexChars_stableAcrossCalls() {
-        String h = com.hiox.storage.mysql.MySqlKeywordRetriever.md5Hex("HT-2000 续航45分钟");
+        String h = com.hiox.common.util.Digests.md5Hex(
+                "HT-2000 续航45分钟".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertEquals(32, h.length());
-        assertEquals(h, com.hiox.storage.mysql.MySqlKeywordRetriever.md5Hex("HT-2000 续航45分钟"));
+        assertEquals(h, com.hiox.common.util.Digests.md5Hex(
+                "HT-2000 续航45分钟".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 }

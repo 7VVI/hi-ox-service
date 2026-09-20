@@ -8,7 +8,7 @@ import com.hiox.server.service.support.LlmOnce;
 import com.hiox.server.service.wiki.WikiGenerateService;
 import com.hiox.server.service.wiki.WikiLinkify;
 import com.hiox.storage.graph.Neo4jGraphStore;
-import com.hiox.storage.milvus.KbWikiMilvusStore;
+import com.hiox.storage.vector.VectorWikiStore;
 import com.hiox.storage.mysql.entity.KbChunkEntity;
 import com.hiox.storage.mysql.entity.KbWikiPageEntity;
 import com.hiox.storage.mysql.leaf.LeafIdGenerator;
@@ -77,7 +77,7 @@ public class WikiGenerateServiceImpl implements WikiGenerateService {
     private final KbWikiPageMapper wikiPages;
     private final KbChunkMapper kbChunks;
     private final Neo4jGraphStore graphStore;
-    private final KbWikiMilvusStore wikiVectors;
+    private final VectorWikiStore wikiVectors;
     private final LeafIdGenerator leaf;
     private final int maxEntityPages;
     private final Duration llmTimeout;
@@ -86,7 +86,7 @@ public class WikiGenerateServiceImpl implements WikiGenerateService {
                                    KbWikiPageMapper wikiPages,
                                    KbChunkMapper kbChunks,
                                    Neo4jGraphStore graphStore,
-                                   KbWikiMilvusStore wikiVectors,
+                                   VectorWikiStore wikiVectors,
                                    LeafIdGenerator leaf,
                                    @Value("${hiox.graph.wiki.max-entity-pages-per-doc:10}") int maxEntityPages,
                                    @Value("${hiox.graph.wiki.llm-timeout-seconds:90}") long llmTimeoutSeconds) {

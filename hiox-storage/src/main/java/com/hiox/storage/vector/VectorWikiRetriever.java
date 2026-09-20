@@ -1,4 +1,4 @@
-package com.hiox.storage.milvus;
+package com.hiox.storage.vector;
 
 import com.hiox.agent.retrieve.RetrievedChunk;
 import com.hiox.common.Json;
@@ -18,7 +18,7 @@ import java.util.function.Supplier;
  * 以衰减分（0.9×）一并带入，解决「相关知识散落在多页」的知识离散问题。
  * Wiki 未启用/Milvus 不可用/无命中一律返回空列表；扩展失败只影响扩展部分（无崩溃原则）。
  */
-public class KbWikiRetriever implements com.hiox.agent.retrieve.Retriever {
+public class VectorWikiRetriever implements com.hiox.agent.retrieve.Retriever {
 
     private static final int SNIPPET_CHARS = 400;
     /** 互链扩展：只取前 2 个命中页作出链源（避免 INDEX 页把全库链进来）。 */
@@ -28,13 +28,13 @@ public class KbWikiRetriever implements com.hiox.agent.retrieve.Retriever {
     /** 扩展词条的分数衰减（略低于直接命中，仍参与归并竞争）。 */
     private static final double EXPAND_DECAY = 0.9d;
 
-    private final KbWikiMilvusStore store;
+    private final VectorWikiStore store;
     /** 开启 Wiki 且启用的库 ID（实时读取，开关变更即时生效）。 */
     private final Supplier<List<String>> wikiLibraries;
     /** wiki 页事实源（读取出链与扩展词条正文）。 */
     private final KbWikiPageMapper wikiPages;
 
-    public KbWikiRetriever(KbWikiMilvusStore store, Supplier<List<String>> wikiLibraries,
+    public VectorWikiRetriever(VectorWikiStore store, Supplier<List<String>> wikiLibraries,
                            KbWikiPageMapper wikiPages) {
         this.store = store;
         this.wikiLibraries = wikiLibraries;
@@ -48,12 +48,12 @@ public class KbWikiRetriever implements com.hiox.agent.retrieve.Retriever {
             if (libs.isEmpty() || !store.available()) {
                 return List.of();
             }
-            List<KbWikiMilvusStore.WikiHit> hits =
+            List<VectorWikiStore.WikiHit> hits =
                     store.search(query, libs, topK, Math.max(100, budget.toMillis()));
             var out = new ArrayList<RetrievedChunk>(hits.size());
             Set<Long> seenPages = new HashSet<>();
-            List<KbWikiMilvusStore.WikiHit> qualified = new ArrayList<>();
-            for (KbWikiMilvusStore.WikiHit h : hits) {
+            List<VectorWikiStore.WikiHit> qualified = new ArrayList<>();
+            for (VectorWikiStore.WikiHit h : hits) {
                 if (h.score() < lowScoreThreshold()) {
                     continue;
                 }
@@ -78,7 +78,7 @@ public class KbWikiRetriever implements com.hiox.agent.retrieve.Retriever {
      * 互链扩展（知识离散治理）：命中词条的出链词条以衰减分带入。
      * 例：命中「system.query_log」→ 自动带出其互链的「ClickHouse」「query_id」等词条。
      */
-    private void expandLinkedPages(List<KbWikiMilvusStore.WikiHit> qualified,
+    private void expandLinkedPages(List<VectorWikiStore.WikiHit> qualified,
                                    Set<Long> seenPages, List<RetrievedChunk> out) {
         if (wikiPages == null || qualified.isEmpty() || out.size() >= EXPAND_MAX + qualified.size()) {
             return;
@@ -86,7 +86,7 @@ public class KbWikiRetriever implements com.hiox.agent.retrieve.Retriever {
         try {
             int expanded = 0;
             for (int i = 0; i < Math.min(EXPAND_FROM_TOP, qualified.size()) && expanded < EXPAND_MAX; i++) {
-                KbWikiMilvusStore.WikiHit h = qualified.get(i);
+                VectorWikiStore.WikiHit h = qualified.get(i);
                 if ("INDEX".equals(h.pageType())) {
                     continue; // 索引页链向全库，不做扩展源
                 }

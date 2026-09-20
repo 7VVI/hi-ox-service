@@ -2,7 +2,7 @@ package com.hiox.server.service.graph.impl;
 
 import com.hiox.server.service.graph.GraphWikiPurgeService;
 import com.hiox.storage.graph.Neo4jGraphStore;
-import com.hiox.storage.milvus.KbWikiMilvusStore;
+import com.hiox.storage.vector.VectorWikiStore;
 import com.hiox.storage.mysql.mapper.KbChunkMapper;
 import com.hiox.storage.mysql.mapper.KbWikiPageMapper;
 import com.hiox.storage.mysql.vo.KbChunkItemVO;
@@ -23,10 +23,10 @@ public class GraphWikiPurgeServiceImpl implements GraphWikiPurgeService {
     private final Neo4jGraphStore graphStore;
     private final KbChunkMapper kbChunks;
     private final KbWikiPageMapper wikiPages;
-    private final KbWikiMilvusStore wikiVectors;
+    private final VectorWikiStore wikiVectors;
 
     public GraphWikiPurgeServiceImpl(Neo4jGraphStore graphStore, KbChunkMapper kbChunks,
-                                     KbWikiPageMapper wikiPages, KbWikiMilvusStore wikiVectors) {
+                                     KbWikiPageMapper wikiPages, VectorWikiStore wikiVectors) {
         this.graphStore = graphStore;
         this.kbChunks = kbChunks;
         this.wikiPages = wikiPages;

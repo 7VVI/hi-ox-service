@@ -3,6 +3,7 @@ package com.hiox.tools.kb;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.hiox.agent.dto.Citation;
 import com.hiox.agent.kernel.ExtensionRegistry;
+import com.hiox.agent.retrieve.HybridFusion;
 import com.hiox.agent.retrieve.Retriever;
 import com.hiox.agent.tool.JsonSchemaBuilder;
 import com.hiox.agent.tool.AgentTool;
@@ -17,15 +18,22 @@ import java.util.List;
 
 /**
  * knowledge_search（R3）：跨全部注册检索器查知识库（RAG）。
+ * 各路召回经 {@link HybridFusion}（RRF 融合 + Rerank 精排）后取 topN，
  * 证据块以 [E#] 编号喂给模型，同时产出 CitationListed 引用数据。
  */
 @Capability(com.hiox.agent.tool.Tool.class)
 public final class KnowledgeSearchTool implements AgentTool {
 
     private final ExtensionRegistry registry;
+    private final HybridFusion fusion;
 
     public KnowledgeSearchTool(ExtensionRegistry registry) {
+        this(registry, new HybridFusion(com.hiox.model.rerank.RerankClient.noop(), 60, 24, 0.30d));
+    }
+
+    public KnowledgeSearchTool(ExtensionRegistry registry, HybridFusion fusion) {
         this.registry = registry;
+        this.fusion = fusion;
     }
 
     @Override
@@ -51,19 +59,18 @@ public final class KnowledgeSearchTool implements AgentTool {
         if (retrievers.isEmpty()) {
             return ToolResult.text("[knowledge_search] 知识检索服务未配置。请基于常识谨慎作答并说明资料有限。");
         }
-        var merged = new ArrayList<com.hiox.agent.retrieve.RetrievedChunk>();
+        var lanes = new ArrayList<List<com.hiox.agent.retrieve.RetrievedChunk>>(retrievers.size());
         for (Retriever r : retrievers) {
             try {
-                merged.addAll(r.search(query, 4, Duration.ofMillis(1200)));
-            } catch (RuntimeException ignored) {
-                // 单个检索器失败不阻断
+                lanes.add(r.search(query, 5, Duration.ofMillis(1200)));
+            } catch (RuntimeException e) {
+                lanes.add(List.of()); // 单个检索器失败不阻断
             }
         }
-        merged.sort((a, b) -> Double.compare(b.score(), a.score()));
-        var top = merged.stream().limit(4).toList();
+        var top = fusion.fuse(query, lanes, 4);
 
         double best = top.isEmpty() ? 0 : top.get(0).score();
-        if (top.isEmpty() || best < retrievers.get(0).lowScoreThreshold()) {
+        if (top.isEmpty() || best < fusion.minEvidenceScore()) {
             return ToolResult.text("[knowledge_search] 未找到有效证据（最高相关度 "
                     + String.format("%.2f", best) + "）。如无把握请如实告知用户并建议转人工。");
         }

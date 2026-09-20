@@ -36,11 +36,11 @@ public class ConsoleWikiServiceImpl implements ConsoleWikiService {
     private final KbDocumentMapper kbDocuments;
     private final WikiGenerateService generateService;
     /** wiki 向量镜像（全库重建前清空残留）。 */
-    private final com.hiox.storage.milvus.KbWikiMilvusStore wikiVectors;
+    private final com.hiox.storage.vector.VectorWikiStore wikiVectors;
 
     public ConsoleWikiServiceImpl(ConsoleQueryMapper consoleQuery, KbWikiPageMapper wikiPages,
                                   KbDocumentMapper kbDocuments, WikiGenerateService generateService,
-                                  com.hiox.storage.milvus.KbWikiMilvusStore wikiVectors) {
+                                  com.hiox.storage.vector.VectorWikiStore wikiVectors) {
         this.consoleQuery = consoleQuery;
         this.wikiPages = wikiPages;
         this.kbDocuments = kbDocuments;

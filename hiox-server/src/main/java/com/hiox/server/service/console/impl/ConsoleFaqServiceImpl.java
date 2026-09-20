@@ -8,7 +8,8 @@ import com.hiox.storage.mysql.vo.FaqListVO;
 import com.hiox.storage.mysql.vo.FaqRowVO;
 import com.hiox.storage.mysql.vo.FaqSaveReqVO;
 import com.hiox.server.service.console.ConsoleFaqService;
-import com.hiox.storage.milvus.MilvusFaqStore;
+import com.hiox.storage.vector.FaqFilter;
+import com.hiox.storage.vector.VectorFaqStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -16,16 +17,16 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * FAQ 管理服务实现：Milvus 标量过滤检索 + manual 条目幂等写删。
+ * FAQ 管理服务实现：向量存储（milvus/pgvector）类型化过滤检索 + manual 条目幂等写删。
  */
 @Service
 public class ConsoleFaqServiceImpl implements ConsoleFaqService {
 
     private static final Logger log = LoggerFactory.getLogger(ConsoleFaqServiceImpl.class);
 
-    private final MilvusFaqStore faqStore;
+    private final VectorFaqStore faqStore;
 
-    public ConsoleFaqServiceImpl(MilvusFaqStore faqStore) {
+    public ConsoleFaqServiceImpl(VectorFaqStore faqStore) {
         this.faqStore = faqStore;
     }
 
@@ -35,12 +36,8 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
             return new FaqListVO(false, -1, List.of());
         }
         String q = query == null ? "" : query.trim();
-        String expr = "";
-        if (!q.isEmpty()) {
-            String like = "%" + MilvusFaqStore.escapeExpr(q) + "%";
-            expr = "question like \"" + like + "\" or answer like \"" + like + "\"";
-        }
-        List<FaqRowVO> rows = faqStore.listEntries(expr, Math.min(Math.max(limit, 1), 500)).stream()
+        FaqFilter filter = q.isEmpty() ? FaqFilter.all() : FaqFilter.textLike(q);
+        List<FaqRowVO> rows = faqStore.listEntries(filter, Math.min(Math.max(limit, 1), 500)).stream()
                 .map(r -> new FaqRowVO(String.valueOf(r.id()), r.question(), r.answer(), r.source(),
                         r.category(), r.productLine(), r.problemType(), r.enabled()))
                 .toList();
@@ -53,15 +50,15 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         if (numericId == null) {
             throw new ConsoleException("id 无效", 400);
         }
-        // Milvus 无 UPDATE：删旧 + 按新状态重插（题目/答案/分类原样保留）
-        List<MilvusFaqStore.FaqRow> rows = faqStore.listEntries("id == " + numericId, 5);
+        // 向量库无 UPDATE 语义时由实现删旧重插：先取条目原样保留题目/答案/分类
+        List<VectorFaqStore.FaqRow> rows = faqStore.listEntries(FaqFilter.byId(numericId), 5);
         if (rows.isEmpty()) {
             throw new ConsoleException("问答不存在：" + id, 404);
         }
-        MilvusFaqStore.FaqRow row = rows.get(0);
+        VectorFaqStore.FaqRow row = rows.get(0);
         try {
-            if (faqStore.deleteByExpr("id == " + numericId) < 0) {
-                throw new ConsoleException("启停失败：Milvus 删除旧条目未生效", 500);
+            if (faqStore.delete(FaqFilter.byId(numericId)) < 0) {
+                throw new ConsoleException("启停失败：删除旧条目未生效", 500);
             }
             FaqEntry entry = new FaqEntry(row.question(), row.answer(),
                     row.productLine() == null || row.productLine().isBlank() ? "RTK" : row.productLine(),
@@ -85,7 +82,7 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
             throw new ConsoleException("question/answer 必填");
         }
         if (!faqStore.available()) {
-            throw new ConsoleException("Milvus 或嵌入服务未配置，无法保存 FAQ", 503);
+            throw new ConsoleException("向量存储或嵌入服务未配置，无法保存 FAQ", 503);
         }
         String productLine = req.productLine() == null || req.productLine().isBlank()
                 ? "RTK" : req.productLine().trim();
@@ -95,19 +92,17 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
             // 与 ingestFile 路径一致：补齐 models/keywords/problemType 等非空字段
             com.hiox.rag.faq.FaqFieldExtractor.enrich(entry);
             // 编辑：按旧自增 id 删旧条目；新增：按 source+question 兜底去重
-            // Milvus 过滤表达式字符串字面量须用单引号（双引号会空匹配且不报错），单引号转义为两个
             Long editId = parseId(req.id());
             if (editId != null) {
-                if (faqStore.deleteByExpr("id == " + editId) < 0) {
-                    throw new ConsoleException("编辑失败：Milvus 删除旧条目未生效", 500);
+                if (faqStore.delete(FaqFilter.byId(editId)) < 0) {
+                    throw new ConsoleException("编辑失败：删除旧条目未生效", 500);
                 }
             } else {
-                if (faqStore.deleteByExpr("source == 'manual' and question == '"
-                        + escSingle(question) + "'") < 0) {
-                    throw new ConsoleException("保存失败：Milvus 去重删除未生效", 500);
+                if (faqStore.delete(FaqFilter.sourceQuestion("manual", question)) < 0) {
+                    throw new ConsoleException("保存失败：去重删除未生效", 500);
                 }
             }
-            faqStore.insertEntry(entry);
+            faqStore.insertEntry(entry, true);
         } catch (ConsoleException e) {
             throw e;
         } catch (Exception e) {
@@ -127,13 +122,13 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         if (ids.size() > 500) {
             throw new ConsoleException("单次最多删除 500 条", 400);
         }
-        String expr = ids.size() == 1
-                ? "id == " + parseId(ids.get(0))
-                : "id in [" + ids.stream().map(this::parseId).map(String::valueOf)
-                        .collect(java.util.stream.Collectors.joining(", ")) + "]";
-        // 返回 -1 = Milvus 删除未生效（已含复查重试），必须显式报错防止"假成功"
-        if (faqStore.deleteByExpr(expr) < 0) {
-            throw new ConsoleException("FAQ 删除失败：Milvus 未删除对应记录", 500);
+        List<Long> numericIds = ids.stream().map(this::parseId).filter(java.util.Objects::nonNull).toList();
+        if (numericIds.isEmpty()) {
+            throw new ConsoleException("ids 无效", 400);
+        }
+        // 返回 -1 = 删除未生效（Milvus 实现已含复查重试），必须显式报错防止"假成功"
+        if (faqStore.delete(FaqFilter.byIds(numericIds)) < 0) {
+            throw new ConsoleException("FAQ 删除失败：向量存储未删除对应记录", 500);
         }
     }
 
@@ -148,11 +143,6 @@ public class ConsoleFaqServiceImpl implements ConsoleFaqService {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    /** Milvus 过滤表达式字符串字面量用单引号包裹，值内单引号双写转义。 */
-    private static String escSingle(String s) {
-        return s.replace("'", "''");
     }
 
     private static String nz(String s) {

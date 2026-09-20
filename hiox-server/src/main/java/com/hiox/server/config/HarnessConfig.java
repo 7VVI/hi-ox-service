@@ -45,14 +45,11 @@ import com.hiox.storage.mysql.MySqlChunkStore;
 import com.hiox.storage.mysql.MySqlDatabase;
 import com.hiox.storage.mysql.MySqlRolloutStore;
 import com.hiox.storage.mysql.MySqlSessionRepository;
-import com.hiox.storage.mysql.MySqlKeywordRetriever;
 import com.hiox.agent.title.LlmTitleGenerator;
 import com.hiox.agent.title.TruncateTitleGenerator;
 import com.hiox.server.service.TitleService;
 import com.hiox.storage.milvus.MilvusFaqStore;
-import com.hiox.storage.milvus.MilvusFaqRetriever;
 import com.hiox.storage.milvus.MilvusKbChunkStore;
-import com.hiox.storage.milvus.MilvusKbChunkRetriever;
 import com.hiox.tools.catalog.InMemoryProductRepository;
 import com.hiox.tools.catalog.ProductCatalogTool;
 import com.hiox.tools.catalog.ProductRepository;
@@ -163,8 +160,10 @@ public class HarnessConfig {
 
     // ---------- MySQL（仅 mysql 模式装配） ----------
 
-    /** MySQL 连接池（HikariCP 统一托管；内存模式惰性建连，不阻塞启动）。 */
+    /** MySQL 连接池（HikariCP 统一托管；内存模式惰性建连，不阻塞启动）。
+     *  @Primary 容器内可能有第二个 DataSource（pgvector），MyBatis/@MapperScan 固定用本数据源。 */
     @Bean(destroyMethod = "close")
+    @org.springframework.context.annotation.Primary
     public HikariDataSource hioxMysqlDataSource(
             @Value("${hiox.store.mysql.url}") String url,
             @Value("${hiox.store.mysql.username}") String user,
@@ -378,6 +377,12 @@ public class HarnessConfig {
         return new com.hiox.server.model.ReloadableEmbeddingClient(null);
     }
 
+    /** 重排模型仅来自「模型管理」：可热替换客户端初始为 null（未配置时融合退化为 RRF 排序）。 */
+    @Bean
+    public com.hiox.server.model.ReloadableRerankClient reloadableRerankClient() {
+        return new com.hiox.server.model.ReloadableRerankClient();
+    }
+
     /** 向量模型管理器：知识库按模型名路由到模型管理配置的 EMBED 客户端。 */
     @Bean
     public com.hiox.server.model.EmbeddingManager embeddingManager(
@@ -399,35 +404,110 @@ public class HarnessConfig {
         }
     }
 
-    /** FAQ 知识库：Milvus 集合初始化 + 问答对写入/检索（向量客户端由「模型管理」配置驱动）。 */
+    /** 向量存储配置：type 决定装配实现（milvus 默认 / pgvector）；pg 为 pgvector 连接参数。 */
+    public static class VectorSettings {
+        /** 实现类型：milvus | pgvector。 */
+        private String type = "milvus";
+        private Pg pg = new Pg();
+
+        public String getType() { return type == null || type.isBlank() ? "milvus" : type.trim().toLowerCase(); }
+        public void setType(String t) { this.type = t; }
+        public Pg getPg() { return pg; }
+        public void setPg(Pg pg) { this.pg = pg; }
+
+        public boolean isPgvector() { return "pgvector".equals(getType()); }
+
+        public static class Pg {
+            private String url = "jdbc:postgresql://localhost:5432/hiox";
+            private String username = "hiox";
+            private String password = "";
+            private int maxPool = 5;
+
+            public String getUrl() { return url; }
+            public void setUrl(String url) { this.url = url; }
+            public String getUsername() { return username; }
+            public void setUsername(String username) { this.username = username; }
+            public String getPassword() { return password; }
+            public void setPassword(String password) { this.password = password; }
+            public int getMaxPool() { return maxPool; }
+            public void setMaxPool(int maxPool) { this.maxPool = maxPool; }
+        }
+    }
+
     @Bean
-    public MilvusFaqStore milvusFaqStore(MilvusSettings milvus,
-                                         com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
-                                         com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+    @ConfigurationProperties(prefix = "hiox.vector")
+    public VectorSettings vectorSettings() { return new VectorSettings(); }
+
+    /**
+     * pgvector 独立数据源（仅 vector.type=pgvector 时创建）：与 MySQL 主库完全隔离；
+     * 惰性首连（initializationFailTimeout=-1），PG 未就绪不阻塞启动。
+     * 注意：MySQL 数据源已标 @Primary，MyBatis/@MapperScan 不会歧义。
+     */
+    @Bean(destroyMethod = "close")
+    @ConditionalOnProperty(name = "hiox.vector.type", havingValue = "pgvector")
+    public HikariDataSource hioxPgDataSource(VectorSettings vector) {
+        HikariConfig cfg = new HikariConfig();
+        cfg.setJdbcUrl(vector.getPg().getUrl());
+        cfg.setUsername(vector.getPg().getUsername());
+        cfg.setPassword(vector.getPg().getPassword());
+        cfg.setMaximumPoolSize(Math.max(2, vector.getPg().getMaxPool()));
+        cfg.setMinimumIdle(1);
+        cfg.setConnectionTimeout(5_000);
+        cfg.setInitializationFailTimeout(-1);
+        cfg.setPoolName("hiox-pgvector");
+        return new HikariDataSource(cfg);
+    }
+
+    /** FAQ 知识库向量存储：milvus/pgvector 按 hiox.vector.type 装配（向量客户端由「模型管理」配置驱动）。 */
+    @Bean
+    public com.hiox.storage.vector.VectorFaqStore vectorFaqStore(
+            VectorSettings vector, MilvusSettings milvus,
+            ObjectProvider<HikariDataSource> pgDataSource,
+            com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
+            com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        int dims = embeddingDims(modelConfigMapper);
+        if (vector.isPgvector()) {
+            log.info("[vector] FAQ 向量存储 = pgvector (dims={})", dims);
+            return new com.hiox.storage.vector.pg.PgVectorStore(
+                    pgDataSource.getObject(), dims, embedding);
+        }
         if (milvus.configured()) {
-            log.info("[milvus] FAQ 向量检索就绪（向量客户端由「模型管理」配置驱动）");
+            log.info("[vector] FAQ 向量存储 = milvus（向量客户端由「模型管理」配置驱动）");
         }
         return new MilvusFaqStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
-                milvus.getPassword(), embeddingDims(modelConfigMapper), embedding);
+                milvus.getPassword(), dims, embedding);
     }
 
     /** KB 知识块向量镜像：MySQL 摄取事务提交后同步分块向量（向量客户端可后台热替换）。 */
     @Bean
-    public MilvusKbChunkStore milvusKbChunkStore(MilvusSettings milvus,
-                                                 com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
-                                                 com.hiox.server.model.ReloadableEmbeddingClient embedding) {
-        return new MilvusKbChunkStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
-                milvus.getPassword(), embeddingDims(modelConfigMapper), embedding, milvus.getKbCollection());
-    }
-
-    /** Wiki 百科向量镜像（kb_wiki 集合）：页面生成/编辑后同步，供 Wiki 语义检索路。 */
-    @Bean
-    public com.hiox.storage.milvus.KbWikiMilvusStore milvusWikiStore(
-            MilvusSettings milvus,
+    public com.hiox.storage.vector.VectorKbChunkStore vectorKbChunkStore(
+            VectorSettings vector, MilvusSettings milvus,
+            ObjectProvider<HikariDataSource> pgDataSource,
             com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
             com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        int dims = embeddingDims(modelConfigMapper);
+        if (vector.isPgvector()) {
+            return new com.hiox.storage.vector.pg.PgVectorStore(
+                    pgDataSource.getObject(), dims, embedding);
+        }
+        return new MilvusKbChunkStore(milvus.getHost(), milvus.getPort(), milvus.getUsername(),
+                milvus.getPassword(), dims, embedding, milvus.getKbCollection());
+    }
+
+    /** Wiki 百科向量镜像：页面生成/编辑后同步，供 Wiki 语义检索路。 */
+    @Bean
+    public com.hiox.storage.vector.VectorWikiStore vectorWikiStore(
+            VectorSettings vector, MilvusSettings milvus,
+            ObjectProvider<HikariDataSource> pgDataSource,
+            com.hiox.storage.mysql.mapper.ModelConfigMapper modelConfigMapper,
+            com.hiox.server.model.ReloadableEmbeddingClient embedding) {
+        int dims = embeddingDims(modelConfigMapper);
+        if (vector.isPgvector()) {
+            return new com.hiox.storage.vector.pg.PgVectorStore(
+                    pgDataSource.getObject(), dims, embedding);
+        }
         return new com.hiox.storage.milvus.KbWikiMilvusStore(milvus.getHost(), milvus.getPort(),
-                milvus.getUsername(), milvus.getPassword(), embeddingDims(modelConfigMapper), embedding);
+                milvus.getUsername(), milvus.getPassword(), dims, embedding);
     }
 
     @Bean
@@ -443,7 +523,7 @@ public class HarnessConfig {
                                  com.hiox.storage.mysql.mapper.KbChunkMapper kbChunkMapper,
                                  com.hiox.storage.mysql.mapper.KbDocumentMapper kbDocumentMapper,
                                  org.springframework.transaction.support.TransactionTemplate tx,
-                                 ObjectProvider<MilvusKbChunkStore> kbVectorStore,
+                                 ObjectProvider<com.hiox.storage.vector.VectorKbChunkStore> kbVectorStore,
                                  com.hiox.storage.mysql.leaf.LeafIdGenerator leafIdGenerator,
                                  @Value("${hiox.store.mysql.seed-demo-data:true}") boolean seedDemo) {
         MySqlDatabase mysql = db.getIfAvailable();
@@ -547,14 +627,26 @@ public class HarnessConfig {
 
     // ---------- 工具 ----------
 
+    /** 检索融合器（EvidencePrefetch 与 knowledge_search 工具共用）：RRF + 可选 Rerank 精排。 */
+    @Bean
+    public com.hiox.agent.retrieve.HybridFusion hybridFusion(
+            com.hiox.server.model.ReloadableRerankClient rerankClient,
+            @Value("${hiox.rag.fusion-k:60}") int fusionK,
+            @Value("${hiox.rag.rerank-candidates:24}") int rerankCandidates,
+            @Value("${hiox.rag.rerank-threshold:0.30}") double rerankThreshold) {
+        return new com.hiox.agent.retrieve.HybridFusion(rerankClient, fusionK,
+                rerankCandidates, rerankThreshold);
+    }
+
     @Bean
     public ToolRegistry toolRegistry(ExtensionRegistry registry,
                                      ProductRepository productRepo,
-                                     com.hiox.agent.skill.SkillRegistry skills) {
+                                     com.hiox.agent.skill.SkillRegistry skills,
+                                     com.hiox.agent.retrieve.HybridFusion hybridFusion) {
         SearchEngineProvider tavily = new TavilySearchEngine();
         SearchEngineProvider zhiPu = new ZhiPuWebSearchEngine();
 
-        safelyRegister(registry, new KnowledgeSearchTool(registry));
+        safelyRegister(registry, new KnowledgeSearchTool(registry, hybridFusion));
 //        safelyRegister(registry, new ProductCatalogTool(productRepo));
         safelyRegister(registry, tavily);
         safelyRegister(registry, zhiPu);
@@ -639,9 +731,9 @@ public class HarnessConfig {
     public TurnEngine turnEngine(SessionRepository sessions, EventChannel channel,
                                  ChatModelClient modelChain, ToolRegistry tools,
                                  ExtensionRegistry registry,
-                                 MilvusFaqStore milvusFaqStore,
-                                 MilvusKbChunkStore milvusKbChunkStore,
-                                 com.hiox.storage.milvus.KbWikiMilvusStore milvusWikiStore,
+                                 com.hiox.storage.vector.VectorFaqStore faqStore,
+                                 com.hiox.storage.vector.VectorKbChunkStore kbChunkVectorStore,
+                                 com.hiox.storage.vector.VectorWikiStore wikiVectorStore,
                                  com.hiox.storage.graph.Neo4jGraphStore neo4jGraphStore,
                                  GraphSettings graphSettings,
                                  ObjectProvider<MySqlDatabase> mysql,
@@ -652,47 +744,52 @@ public class HarnessConfig {
                                  com.hiox.agent.trace.SpanSink spanSink,
                                  com.hiox.agent.context.ContextManager contextManager,
                                  com.hiox.server.model.EmbeddingManager embeddingManager,
+                                 com.hiox.agent.retrieve.HybridFusion hybridFusion,
                                  @Value("${hiox.turn.max-model-rounds:8}") int maxRounds,
                                  @Value("${hiox.turn.wall-clock-seconds:180}") long wallClockSec,
                                  @Value("${hiox.turn.first-token-timeout-seconds:8}") long firstTokSec,
                                  @Value("${hiox.turn.input-token-budget:24000}") int inputBudget,
                                  @Value("${hiox.rag.prefetch-top-n:5}") int ragTopN,
-                                 @Value("${hiox.rag.prefetch-budget-ms:1500}") long ragBudgetMs) {
+                                 @Value("${hiox.rag.prefetch-budget-ms:1500}") long ragBudgetMs,
+                                 @Value("${hiox.rag.bm25-refresh-seconds:60}") long bm25RefreshSeconds) {
 
         // 一期检索主力：Milvus FAQ 向量检索（Retriever 扩展点，优先级 20）
-        if (milvusFaqStore.available()) {
-            registry.registerExplicit(new MilvusFaqRetriever(milvusFaqStore),
-                    Retriever.class, 20, "*", "rag.milvus-faq");
-            log.info("[harness] Milvus FAQ 检索器已注册（一期主力）");
+        if (faqStore.available()) {
+            registry.registerExplicit(new com.hiox.storage.vector.VectorFaqRetriever(faqStore),
+                    Retriever.class, 20, "*", "rag.vector-faq");
+            log.info("[harness] FAQ 向量检索器已注册（{}）", faqStore.type());
         }
 
         // KB 分块语义检索：Milvus kb_knowledge（优先级 25，介于 FAQ 问答与关键词之间）
-        if (milvusKbChunkStore.available()) {
+        if (kbChunkVectorStore.available()) {
             // 启用库过滤 + 按库向量模型分组：禁用库文档不召回，分模型各搜一次再合并
             MySqlDatabase kbDb = mysql.getIfAvailable();
             registry.registerExplicit(
-                    new MilvusKbChunkRetriever(milvusKbChunkStore,
+                    new com.hiox.storage.vector.VectorKbChunkRetriever(kbChunkVectorStore,
                             kbDb == null ? null : () -> kbDb.enabledLibraryDocIdsByEmbedModel(),
                             name -> embeddingManager.forName(name)),
-                    Retriever.class, 25, "*", "rag.milvus-kb");
-            log.info("[harness] Milvus KB 分块检索器已注册");
+                    Retriever.class, 25, "*", "rag.vector-kb");
+            log.info("[harness] KB 分块向量检索器已注册");
         }
 
-        // MySQL 关键词检索（FULLTEXT ngram）：MySQL 为纯文本召回，向量统一在 Milvus
+        // BM25 词法检索（内存倒排索引，优先级 30）：idf 加权绝对分替代 FULLTEXT 归一分，
+        // 索引后台构建 + TTL 惰性重建，库开关走查询期过滤
         MySqlDatabase database = mysql.getIfAvailable();
         if (database != null) {
-            registry.registerExplicit(new MySqlKeywordRetriever(database),
-                    Retriever.class, 30, "*", "rag.mysql-keyword");
+            registry.registerExplicit(
+                    new com.hiox.storage.mysql.Bm25ChunkRetriever(database, bm25RefreshSeconds, 0.35d),
+                    Retriever.class, 30, "*", "rag.bm25");
+            log.info("[harness] BM25 词法检索器已注册（刷新周期 {}s）", bm25RefreshSeconds);
 
             // Wiki 百科语义检索（kb_wiki 集合，优先级 23）：库开关实时过滤；
             // 命中词条沿互链一跳扩展（衰减分），聚合散落在相关词条中的知识
-            if (milvusWikiStore.available()) {
+            if (wikiVectorStore.available()) {
                 registry.registerExplicit(
-                        new com.hiox.storage.milvus.KbWikiRetriever(milvusWikiStore,
+                        new com.hiox.storage.vector.VectorWikiRetriever(wikiVectorStore,
                                 consoleQueryMapper::selectWikiEnabledLibraries,
                                 kbWikiPageMapper),
-                        Retriever.class, 23, "*", "rag.milvus-wiki");
-                log.info("[harness] Milvus Wiki 检索器已注册（含互链扩展）");
+                        Retriever.class, 23, "*", "rag.vector-wiki");
+                log.info("[harness] Wiki 向量检索器已注册（含互链扩展）");
             }
 
             // 知识图谱检索（实体一跳邻居补充召回，优先级 24）：总开关 + Neo4j 健康双门槛
@@ -712,7 +809,8 @@ public class HarnessConfig {
                 new SensitiveFilterStep(),
                 new SlotCoreferenceRewriteStep(),
                 new RuleRouteStep(),
-                new EvidencePrefetchStep(registry, ragTopN, Duration.ofMillis(ragBudgetMs))));
+                new EvidencePrefetchStep(registry, ragTopN, Duration.ofMillis(ragBudgetMs),
+                        hybridFusion)));
 
         var policies = new TurnEngine.Policies(maxRounds,
                 Duration.ofSeconds(wallClockSec), Duration.ofSeconds(firstTokSec), inputBudget);

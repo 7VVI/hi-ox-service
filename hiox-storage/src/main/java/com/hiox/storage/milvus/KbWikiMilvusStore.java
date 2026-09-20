@@ -1,6 +1,7 @@
 package com.hiox.storage.milvus;
 
 import com.hiox.model.embed.EmbeddingClient;
+import com.hiox.storage.vector.VectorWikiStore;
 import io.milvus.param.R;
 import io.milvus.param.collection.FieldType;
 import org.slf4j.Logger;
@@ -14,7 +15,7 @@ import java.util.List;
  * MySQL kb_wiki_page 是文本事实源，本集合是可随时重建的镜像；
  * 字段比 kb_knowledge 多 library_id（检索按启用库过滤）与 page_id（按页删旧插新）。
  */
-public final class KbWikiMilvusStore {
+public final class KbWikiMilvusStore implements VectorWikiStore {
 
     private static final Logger log = LoggerFactory.getLogger(KbWikiMilvusStore.class);
 
@@ -48,6 +49,7 @@ public final class KbWikiMilvusStore {
         this.collection = collection;
     }
 
+    @Override
     public boolean available() {
         return host != null && !host.isBlank() && embedding != null;
     }
@@ -134,6 +136,7 @@ public final class KbWikiMilvusStore {
     }
 
     /** 单页镜像：按 page_id 删旧 → 向量化插入 → flush（best-effort，失败仅告警）。 */
+    @Override
     public void replacePage(long pageId, String libraryId, String docId, String title,
                             String pageType, String content) {
         if (!available()) {
@@ -151,6 +154,7 @@ public final class KbWikiMilvusStore {
     }
 
     /** 整库重嵌（重建/批量生成后调用）。 */
+    @Override
     public void replaceLibrary(String libraryId, List<WikiRow> pages) {
         if (!available() || pages == null || pages.isEmpty()) {
             return;
@@ -166,6 +170,7 @@ public final class KbWikiMilvusStore {
         }
     }
 
+    @Override
     public void removeByPage(long pageId) {
         if (!available()) {
             return;
@@ -178,6 +183,7 @@ public final class KbWikiMilvusStore {
         }
     }
 
+    @Override
     public void removeByLibrary(String libraryId) {
         if (!available()) {
             return;
@@ -191,6 +197,7 @@ public final class KbWikiMilvusStore {
     }
 
     /** 库范围语义检索（score 为 0~1 归一 COSINE）；失败返回空列表。 */
+    @Override
     public List<WikiHit> search(String query, List<String> libraryIds, int topK, long budgetMs) {
         if (!available() || libraryIds.isEmpty()) {
             return List.of();
@@ -230,15 +237,6 @@ public final class KbWikiMilvusStore {
             log.warn("[milvus-wiki] search failed: {}", e.toString());
             return List.of();
         }
-    }
-
-    /** 向量镜像行（服务层组装后写入）。 */
-    public record WikiRow(long pageId, String libraryId, String docId, String title,
-                          String pageType, String content) {
-    }
-
-    public record WikiHit(long pageId, String libraryId, String docId, String title,
-                          String pageType, String content, float score) {
     }
 
     // ------------------------------------------------------------- internals

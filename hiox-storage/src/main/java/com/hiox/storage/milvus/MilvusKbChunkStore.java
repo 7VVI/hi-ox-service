@@ -2,6 +2,7 @@ package com.hiox.storage.milvus;
 
 import com.hiox.model.embed.EmbeddingClient;
 import com.hiox.rag.Chunk;
+import com.hiox.storage.vector.VectorKbChunkStore;
 import io.milvus.client.MilvusServiceClient;
 import io.milvus.param.ConnectParam;
 import io.milvus.param.IndexType;
@@ -32,7 +33,7 @@ import java.util.List;
  *   <li>HNSW + COSINE 向量索引；连接懒加载，未开启鉴权时 username/password 留空。</li>
  * </ul>
  */
-public final class MilvusKbChunkStore {
+public final class MilvusKbChunkStore implements VectorKbChunkStore {
 
     private static final Logger log = LoggerFactory.getLogger(MilvusKbChunkStore.class);
 
@@ -69,6 +70,7 @@ public final class MilvusKbChunkStore {
     }
 
     /** host 与嵌入服务均已配置才可用。 */
+    @Override
     public boolean available() {
         return host != null && !host.isBlank() && embedding != null;
     }
@@ -160,6 +162,7 @@ public final class MilvusKbChunkStore {
     }
 
     /** 带向量模型的重摄取写入（embedding 为 null 时用默认向量模型）。 */
+    @Override
     public void replaceDocument(String docId, List<Chunk> chunkList, EmbeddingClient embed) {
         if (!available()) {
             if (chunkList != null && !chunkList.isEmpty()) {
@@ -181,6 +184,7 @@ public final class MilvusKbChunkStore {
     }
 
     /** 按文档删除向量镜像；失败仅告警。 */
+    @Override
     public void remove(String docId) {
         if (!available()) {
             return;
@@ -265,12 +269,13 @@ public final class MilvusKbChunkStore {
      *
      * @return 命中的分块（score 为 0~1 归一后的相似度），失败返回空列表
      */
-    public List<KbHit> search(String query, int topK, long budgetMs) {
+    public List<VectorKbChunkStore.KbHit> search(String query, int topK, long budgetMs) {
         return search(query, topK, budgetMs, null);
     }
 
     /** 带向量模型的检索（embedding 为 null 用默认模型；README：查询向量须与入库向量同模型）。 */
-    public List<KbHit> search(String query, int topK, long budgetMs, EmbeddingClient embed) {
+    @Override
+    public List<VectorKbChunkStore.KbHit> search(String query, int topK, long budgetMs, EmbeddingClient embed) {
         if (!available()) {
             return List.of();
         }
@@ -290,10 +295,10 @@ public final class MilvusKbChunkStore {
         var resp = client().search(searchParam);
         check(resp, "search");
         var wrapper = new io.milvus.response.SearchResultsWrapper(resp.getData().getResults());
-        List<KbHit> out = new ArrayList<>();
+        List<VectorKbChunkStore.KbHit> out = new ArrayList<>();
         for (var row : wrapper.getRowRecords()) {
             float cosine = row.get("distance") instanceof Number n ? n.floatValue() : 0f;
-            out.add(new KbHit(
+            out.add(new VectorKbChunkStore.KbHit(
                     String.valueOf(row.get("doc_id")),
                     row.get("title") == null ? "" : String.valueOf(row.get("title")),
                     row.get("content") == null ? "" : String.valueOf(row.get("content")),
@@ -304,6 +309,7 @@ public final class MilvusKbChunkStore {
     }
 
     /** 集合内分块数量（运维/对账用）；失败返回 -1。 */
+    @Override
     public long count() {
         try {
             var resp = client().query(QueryParam.newBuilder()

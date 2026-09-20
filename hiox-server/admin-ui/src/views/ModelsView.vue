@@ -11,7 +11,7 @@ import { store } from '@/store'
 
 interface ModelRow {
   id: string
-  configType: 'CHAT' | 'EMBED'
+  configType: 'CHAT' | 'EMBED' | 'Rerank'
   name: string
   baseUrl: string
   apiKeyMasked?: string
@@ -63,7 +63,7 @@ const loading = ref(false)
 const modalVisible = ref(false)
 const modalTitle = ref('接入模型')
 const editingId = ref<string | null>(null)
-const editingType = ref<'CHAT' | 'EMBED'>('CHAT')
+const editingType = ref<'CHAT' | 'EMBED' | 'Rerank'>('CHAT')
 const saving = ref(false)
 const form = ref({
   name: '', baseUrl: '', apiKey: '', apiFormat: 'OPENAI_CHAT_COMPLETIONS', priority: 100,
@@ -74,7 +74,7 @@ const form = ref({
 
 // ===== 搜索/筛选 =====
 const search = ref('')
-const typeFilter = ref<'ALL' | 'CHAT' | 'EMBED'>('ALL')
+const typeFilter = ref<'ALL' | 'CHAT' | 'EMBED' | 'Rerank'>('ALL')
 const enabledFilter = ref<'ALL' | 'ON' | 'OFF'>('ALL')
 
 const filteredRows = computed(() => rows.value.filter(m => {
@@ -95,22 +95,24 @@ function resetSearch(): void {
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const [chat, embed] = await Promise.all([
+    const [chat, embed, rerank] = await Promise.all([
       api('/admin/api/models/chat'),
       api('/admin/api/models/embed'),
+      api('/admin/api/models/rerank'),
     ])
     rows.value = [
       ...((chat || []) as ModelRow[]).map(m => ({ ...m, configType: 'CHAT' as const })),
       ...((embed || []) as ModelRow[]).map(m => ({ ...m, configType: 'EMBED' as const })),
+      ...((rerank || []) as ModelRow[]).map(m => ({ ...m, configType: 'Rerank' as const })),
     ]
   } catch (e) { showToast(`模型配置加载失败：${(e as Error).message}`, 'error') }
   finally { loading.value = false }
 }
 
-function openModal(type: 'CHAT' | 'EMBED'): void {
+function openModal(type: 'CHAT' | 'EMBED' | 'Rerank'): void {
   editingId.value = null
   editingType.value = type
-  modalTitle.value = type === 'CHAT' ? '新增对话模型' : '新增向量模型'
+  modalTitle.value = type === 'CHAT' ? '新增对话模型' : type === 'EMBED' ? '新增向量模型' : '新增重排模型'
   form.value = {
     name: '', baseUrl: '', apiKey: '', apiFormat: 'OPENAI_CHAT_COMPLETIONS', priority: 100,
     contextWindow: 32768, maxOutputTokens: null,
@@ -123,7 +125,8 @@ function openModal(type: 'CHAT' | 'EMBED'): void {
 function editModal(m: ModelRow): void {
   editingId.value = m.id
   editingType.value = m.configType
-  modalTitle.value = m.configType === 'CHAT' ? '编辑对话模型' : '编辑向量模型'
+  modalTitle.value = m.configType === 'CHAT' ? '编辑对话模型'
+    : m.configType === 'EMBED' ? '编辑向量模型' : '编辑重排模型'
   let thinking = ''
   try {
     const cfg = typeof m.thinkingConfig === 'string' && m.thinkingConfig
@@ -167,7 +170,8 @@ async function save(): Promise<void> {
   }
   saving.value = true
   try {
-    const path = editingType.value === 'CHAT' ? '/admin/api/models/chat' : '/admin/api/models/embed'
+    const path = editingType.value === 'CHAT' ? '/admin/api/models/chat'
+      : editingType.value === 'EMBED' ? '/admin/api/models/embed' : '/admin/api/models/rerank'
     const d = await api(path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -230,6 +234,7 @@ onMounted(load)
           <option value="ALL">全部</option>
           <option value="CHAT">大语言模型</option>
           <option value="EMBED">向量模型</option>
+          <option value="Rerank">重排模型</option>
         </select>
       </div>
       <div class="flex items-center gap-2">
@@ -249,6 +254,7 @@ onMounted(load)
         <div class="ml-auto flex items-center gap-2">
           <button class="btn-primary inline-flex items-center gap-1.5" @click="openModal('CHAT')"><Plus class="w-4 h-4" /> 新增对话模型</button>
           <button class="btn-primary inline-flex items-center gap-1.5" @click="openModal('EMBED')"><Plus class="w-4 h-4" /> 新增向量模型</button>
+          <button class="btn-primary inline-flex items-center gap-1.5" @click="openModal('Rerank')"><Plus class="w-4 h-4" /> 新增重排模型</button>
         </div>
       </div>
       <div class="flex-1 overflow-y-auto">
@@ -296,7 +302,8 @@ onMounted(load)
       </div>
       <div class="px-5 py-3 text-[12px] text-slate-400 border-t border-slate-100 flex items-center gap-1.5">
         <Info class="w-3.5 h-3.5" />
-        提示：向量模型仅一条生效（优先级最小者，dims 修改后需重启）；对话模型按优先级升序构成兜底链（FALLBACK 角色排链尾）。
+        提示：向量模型仅一条生效（优先级最小者，dims 修改后需重启）；对话模型按优先级升序构成兜底链（FALLBACK 角色排链尾）；
+        重排模型仅一条生效（优先级最小者），驱动知识库检索的融合精排，未配置时融合退化为 RRF 排序。
       </div>
     </div>
 
@@ -312,7 +319,7 @@ onMounted(load)
             <div class="grid grid-cols-2 gap-4">
               <div><label class="form-label">模型名称 <span class="text-red-500">*</span></label>
                 <input v-model="form.name" type="text" class="text-input w-full" placeholder="例如：qwen-max"></div>
-              <div><label class="form-label">角色</label>
+              <div v-if="editingType !== 'Rerank'"><label class="form-label">角色</label>
                 <select v-model="form.role" class="text-input w-full">
                   <option value="NORMAL">NORMAL（常规）</option>
                   <option value="FALLBACK">FALLBACK（链尾兜底）</option>
@@ -330,7 +337,7 @@ onMounted(load)
                   <option v-for="[val, label] in API_FORMATS" :key="val" :value="val">{{ label }}</option>
                 </select></div>
             </div>
-            <div class="grid grid-cols-2 gap-4">
+            <div v-if="editingType !== 'Rerank'" class="grid grid-cols-2 gap-4">
               <div :class="editingType === 'CHAT' ? '' : 'col-span-2'">
                 <label class="form-label">上下文窗口</label>
                 <input v-model.number="form.contextWindow" type="number" class="text-input w-full" min="1024">

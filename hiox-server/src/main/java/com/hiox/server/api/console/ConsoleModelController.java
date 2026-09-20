@@ -50,6 +50,16 @@ public class ConsoleModelController {
         return ResponseHelper.ok(modelConfigService.saveEmbed(req));
     }
 
+    @GetMapping("/rerank")
+    public Result<List<ModelConfigVO>> listRerank() {
+        return ResponseHelper.ok(modelConfigService.listRerank());
+    }
+
+    @PostMapping("/rerank")
+    public Result<ModelReloadVO> saveRerank(@RequestBody ModelConfigSaveReqVO req) {
+        return ResponseHelper.ok(modelConfigService.saveRerank(req));
+    }
+
     @DeleteMapping("/{id}")
     public Result<ModelReloadVO> delete(@PathVariable String id) {
         return ResponseHelper.ok(modelConfigService.delete(id));
