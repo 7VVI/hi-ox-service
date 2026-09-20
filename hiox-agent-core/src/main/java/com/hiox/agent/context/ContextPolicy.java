@@ -17,8 +17,16 @@ public record ContextPolicy(int inputTokenBudget, int outputTokens, int safetyTo
         }
     }
 
+    public int maintenanceTurns() {
+        return Math.max(12, retainedTurns * 2);
+    }
+
+    public int keepRecentTokens() {
+        return Math.max(256, (int) (inputTokenBudget * targetRatio * 0.5));
+    }
+
     public static ContextPolicy defaults(int inputTokenBudget) {
-        return new ContextPolicy(inputTokenBudget, 2048, 1024, 0.8, 3,
-                4000, 800, 2400, 3, Duration.ofSeconds(5), 2048);
+        return new ContextPolicy(inputTokenBudget, 2048, 1024, 0.8, 6,
+                4000, 800, 6000, 3, Duration.ofSeconds(15), 2048);
     }
 }

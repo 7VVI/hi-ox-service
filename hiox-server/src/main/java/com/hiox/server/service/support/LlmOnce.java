@@ -45,10 +45,12 @@ public final class LlmOnce {
                 Map.of("thinking", Map.of("type", "disabled")));
         Accumulator run = new Accumulator();
         ChatCallHandle handle = chat.stream(req, firstTokenTimeout, run);
+        // 只在超时/中断路径由 await 触发取消；正常完成由客户端自行收尾，不重复 close。
         run.await(wallTimeout.toMillis(), handle::close);
         if (run.error != null) {
             throw run.error instanceof Exception e ? e : new IllegalStateException(run.error.getMessage(), run.error);
         }
+        if (run.finishReason == FinishReason.LENGTH) throw new IllegalStateException("llm 输出被长度上限截断");
         String text = run.text.toString();
         if (text.isBlank()) {
             throw new IllegalStateException("llm 空输出(finish=" + run.finishReason + ")");
@@ -65,7 +67,8 @@ public final class LlmOnce {
         private final CompletableFuture<Void> done = new CompletableFuture<>();
 
         @Override
-        public void onEvent(ChatEvent event) {
+        public synchronized void onEvent(ChatEvent event) {
+            if (done.isDone()) return;
             if (event instanceof ChatEvent.ContentDelta d) {
                 text.append(d.text());
             } else if (event instanceof ChatEvent.Finish f) {
@@ -74,12 +77,13 @@ public final class LlmOnce {
         }
 
         @Override
-        public void onComplete(ModelDescriptor usedModel, Usage usage) {
+        public synchronized void onComplete(ModelDescriptor usedModel, Usage usage) {
             done.complete(null);
         }
 
         @Override
-        public void onError(Throwable t) {
+        public synchronized void onError(Throwable t) {
+            if (done.isDone()) return;
             this.error = t;
             done.complete(null);
         }
@@ -88,20 +92,14 @@ public final class LlmOnce {
             try {
                 done.get(wallMs, TimeUnit.MILLISECONDS);
             } catch (TimeoutException te) {
-                if (error == null) {
-                    error = new IllegalStateException("llm 调用超时");
-                }
+                onError(new IllegalStateException("llm 调用超时"));
                 cancelAction.run();
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
-                if (error == null) {
-                    error = new IllegalStateException("interrupted", ie);
-                }
+                onError(new IllegalStateException("interrupted", ie));
                 cancelAction.run();
             } catch (ExecutionException ee) {
-                if (error == null) {
-                    error = ee.getCause() != null ? ee.getCause() : ee;
-                }
+                onError(ee.getCause() != null ? ee.getCause() : ee);
             }
         }
     }

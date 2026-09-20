@@ -17,7 +17,7 @@ public record ContextFrame(List<AgentMessage> prefix, List<List<AgentMessage>> h
 
     public List<AgentMessage> messages() {
         var result = new ArrayList<>(prefix);
-        if (!summary.isBlank()) result.add(ContextText.memory(summary));
+        if (!summary.isBlank()) result.add(ContextText.compactedMemory(summary));
         history.forEach(result::addAll);
         result.addAll(prelude);
         result.add(query);

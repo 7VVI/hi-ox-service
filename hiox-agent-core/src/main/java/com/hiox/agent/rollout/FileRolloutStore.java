@@ -89,10 +89,23 @@ public final class FileRolloutStore implements RolloutStore {
 
     @Override
     public long tailSeq(String sessionId) {
-        return replayAfter(sessionId, Long.MAX_VALUE >> 1).stream()
-                .mapToLong(SequencedEvent::seq)
-                .max()
-                .orElse(0);
+        Path file = fileOf(sessionId);
+        if (!Files.exists(file)) return 0;
+        long maximum = 0;
+        try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank()) continue;
+                try {
+                    maximum = Math.max(maximum, Json.MAPPER.readValue(line, SequencedEvent.class).seq());
+                } catch (Exception corrupt) {
+                    log.warn("[rollout] 恢复事件序号时跳过损坏记录");
+                }
+            }
+        } catch (IOException failure) {
+            throw new IllegalStateException("rollout 序号恢复失败", failure);
+        }
+        return maximum;
     }
 
     /** 仅用于避免未使用告警的说明性字段：未来按天分片时的文件名模板。 */

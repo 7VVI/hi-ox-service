@@ -17,6 +17,7 @@ public final class ContextCompactors {
 
     public static final class Micro implements ContextCompactor {
         public String name() { return "micro"; }
+        public double triggerRatio() { return 0.7; }
 
         public ContextFrame compact(ContextFrame frame, Support support) {
             List<List<AgentMessage>> history = frame.history().stream().map(turn -> turn.stream()
@@ -41,10 +42,11 @@ public final class ContextCompactors {
 
     public static final class Snip implements ContextCompactor {
         public String name() { return "snip"; }
+        public double triggerRatio() { return 0.7; }
 
         public ContextFrame compact(ContextFrame frame, Support support) {
             var pageReads = frame.messages().stream().flatMap(m -> m.toolUses().stream())
-                    .filter(use -> "read_tool_result".equals(use.name())).map(AgentMessage.ToolUse::id)
+                    .filter(use -> "read_tool_result".equals(use.name()) || "recall_raw".equals(use.name())).map(AgentMessage.ToolUse::id)
                     .collect(java.util.stream.Collectors.toSet());
             UnaryOperator<AgentMessage> snip = m -> m.role() == AgentMessage.Role.TOOL
                     && !pageReads.contains(m.toolCallId())
@@ -67,9 +69,18 @@ public final class ContextCompactors {
 
     public static final class Summarize implements ContextCompactor {
         public String name() { return "full-summary"; }
+        public double triggerRatio() { return 0.88; }
 
         public ContextFrame compact(ContextFrame frame, Support support) {
-            int remove = frame.history().size() - support.policy().retainedTurns();
+            int keepFrom = frame.history().size();
+            int tokens = 0;
+            while (keepFrom > 0 && frame.history().size() - keepFrom < support.policy().retainedTurns()) {
+                int next = support.tokens(frame.history().get(keepFrom - 1));
+                if (keepFrom < frame.history().size() && tokens + next > support.policy().keepRecentTokens()) break;
+                tokens += next;
+                keepFrom--;
+            }
+            int remove = keepFrom;
             if (remove <= 0) return frame;
             var old = frame.history().subList(0, remove).stream().flatMap(List::stream).toList();
             return new ContextFrame(frame.prefix(), frame.history().subList(remove, frame.history().size()),
@@ -79,23 +90,24 @@ public final class ContextCompactors {
 
     public static final class RecentTurns implements ContextCompactor {
         public String name() { return "recent-turns"; }
+        public double triggerRatio() { return 0.95; }
 
         public ContextFrame compact(ContextFrame frame, Support support) {
             int from = Math.max(0, frame.history().size() - support.policy().retainedTurns());
             ContextFrame result = new ContextFrame(frame.prefix(), frame.history().subList(from, frame.history().size()),
-                    "", frame.prelude(), frame.query(), frame.exchanges());
+                    frame.summary(), frame.prelude(), frame.query(), frame.exchanges());
             while (!support.fits(result) && !result.history().isEmpty()) {
                 result = new ContextFrame(result.prefix(), result.history().subList(1, result.history().size()),
-                        "", result.prelude(), result.query(), result.exchanges());
+                        result.summary(), result.prelude(), result.query(), result.exchanges());
             }
             if (support.fits(result)) return result;
-            result = new ContextFrame(result.prefix(), result.history(), "", List.of(), result.query(), result.exchanges());
+            result = new ContextFrame(result.prefix(), result.history(), result.summary(), List.of(), result.query(), result.exchanges());
             if (support.fits(result)) return result;
             var folded = fold(result.exchanges(), 0, 256);
             if (!folded.isEmpty()) {
                 folded = List.of(ContextText.memory(extract(folded, support.policy().snipChars())));
             }
-            return new ContextFrame(result.prefix(), result.history(), "", List.of(), result.query(), folded);
+            return new ContextFrame(result.prefix(), result.history(), result.summary(), List.of(), result.query(), folded);
         }
     }
 
@@ -125,10 +137,16 @@ public final class ContextCompactors {
     }
 
     private static String extract(List<AgentMessage> messages, int chars) {
-        try {
-            return ContextSummarizer.extractive().summarize("", messages, chars, Duration.ZERO);
-        } catch (Exception impossible) {
-            throw new IllegalStateException(impossible);
+        var text = new StringBuilder();
+        for (var message : messages) {
+            for (var tool : message.toolUses()) {
+                text.append("已调用 ").append(tool.name()).append(" id=").append(tool.id()).append('\n');
+            }
+            if (!message.safeText().isBlank()) {
+                text.append(message.role()).append(": ")
+                        .append(ContextText.snip(message.safeText(), Math.max(80, chars / messages.size()))).append('\n');
+            }
         }
+        return ContextText.snip(text.toString(), chars);
     }
 }

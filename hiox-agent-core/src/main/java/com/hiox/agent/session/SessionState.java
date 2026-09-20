@@ -102,9 +102,6 @@ public final class SessionState {
                         java.util.List<com.hiox.model.chat.AgentMessage> injectedMessages) {
         history.addLast(new TurnSnapshot(userText == null ? "" : userText,
                 assistantText == null ? "" : assistantText, turnSeq, injectedMessages));
-        while (history.size() > MAX_HISTORY) {
-            history.removeFirst();
-        }
     }
 
     /**

@@ -21,6 +21,8 @@ final class TurnContext {
     final String turnId;
     final long startNanos = System.nanoTime();
     final StringBuilder answer = new StringBuilder();
+    final List<AgentMessage> rawExchanges = new ArrayList<>();
+    final java.util.Map<String, String> rawToolResults = new java.util.concurrent.ConcurrentHashMap<>();
 
     PreprocessContext pc;
     String effectiveQuery;

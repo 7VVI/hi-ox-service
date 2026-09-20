@@ -401,9 +401,10 @@ final class ToolRoundExecutor {
                         hook.name(), tc.name(), e.toString());
             }
         }
+        t.rawToolResults.put(p.callId(), observation == null ? "" : observation);
         int inlineChars = Math.min(contextManager.policy().toolInlineChars(),
                 tools.find(tc.name()).orElseThrow().policy().resultMaxChars());
-        if (!"read_tool_result".equals(tc.name())) {
+        if (!"read_tool_result".equals(tc.name()) && !"recall_raw".equals(tc.name())) {
             observation = contextManager.externalize(t.sid, observation, inlineChars);
         }
         return new ToolRun(observation, sink.events());

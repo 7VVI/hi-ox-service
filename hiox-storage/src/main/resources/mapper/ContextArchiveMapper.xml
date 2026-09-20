@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.hiox.storage.mysql.mapper.ContextArchiveMapper">
+  <resultMap id="turnRow" type="com.hiox.storage.mysql.mapper.ContextArchiveMapper$TurnRow">
+    <constructor>
+      <arg column="turn_seq" javaType="_long"/>
+      <arg column="user_text" javaType="java.lang.String"/>
+      <arg column="assistant_text" javaType="java.lang.String"/>
+      <arg column="messages_json" javaType="java.lang.String"/>
+      <arg column="active" javaType="_boolean"/>
+    </constructor>
+  </resultMap>
+  <resultMap id="checkpoint" type="com.hiox.agent.context.archive.ContextArchive$Checkpoint">
+    <constructor>
+      <arg column="version" javaType="_long"/>
+      <arg column="covered_through_turn_seq" javaType="_long"/>
+      <arg column="summary" javaType="java.lang.String"/>
+      <arg column="source_digest" javaType="java.lang.String"/>
+      <arg column="checksum" javaType="java.lang.String"/>
+    </constructor>
+  </resultMap>
+
+  <!-- utf8mb4_0900_bin 是 NO PAD、大小写敏感排序规则，避免跨会话尾空格/大小写混同。
+       独立表不设置级联外键：会话/工作上下文删除不得删除原文。 -->
+  <update id="createHeadTable">
+    CREATE TABLE IF NOT EXISTS chat_context_head (
+      session_id VARCHAR(255) NOT NULL PRIMARY KEY
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+  </update>
+  <update id="createTurnTable">
+    CREATE TABLE IF NOT EXISTS chat_context_turn (
+      session_id VARCHAR(255) NOT NULL,
+      turn_seq BIGINT NOT NULL,
+      user_text LONGTEXT,
+      assistant_text LONGTEXT,
+      messages_json LONGTEXT NOT NULL,
+      active BOOLEAN NOT NULL DEFAULT TRUE,
+      PRIMARY KEY (session_id, turn_seq),
+      KEY idx_context_turn_active (session_id, active, turn_seq)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+  </update>
+  <update id="createCheckpointTable">
+    CREATE TABLE IF NOT EXISTS chat_context_checkpoint (
+      session_id VARCHAR(255) NOT NULL,
+      version BIGINT NOT NULL,
+      covered_through_turn_seq BIGINT NOT NULL,
+      summary LONGTEXT NOT NULL,
+      source_digest CHAR(64) NOT NULL,
+      checksum CHAR(64) NOT NULL,
+      PRIMARY KEY (session_id, version)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin
+  </update>
+
+  <insert id="ensureHead">
+    INSERT INTO chat_context_head (session_id) VALUES (#{sessionId})
+    ON DUPLICATE KEY UPDATE session_id = session_id
+  </insert>
+  <select id="lockHead" resultType="java.lang.String" useCache="false" flushCache="true">
+    SELECT session_id FROM chat_context_head WHERE session_id = #{sessionId} FOR UPDATE
+  </select>
+  <select id="selectTurn" resultMap="turnRow" useCache="false" flushCache="true">
+    SELECT turn_seq, user_text, assistant_text, messages_json, active
+    FROM chat_context_turn WHERE session_id = #{sessionId} AND turn_seq = #{turnSeq} FOR UPDATE
+  </select>
+  <select id="readTurns" resultMap="turnRow" useCache="false" flushCache="true">
+    SELECT turn_seq, user_text, assistant_text, messages_json, active FROM chat_context_turn
+    WHERE session_id = #{sessionId} AND active = TRUE AND turn_seq &gt; #{afterTurnSeq}
+    ORDER BY turn_seq ASC LIMIT #{limit}
+  </select>
+  <insert id="insertTurn">
+    INSERT INTO chat_context_turn (session_id, turn_seq, user_text, assistant_text, messages_json, active)
+    VALUES (#{sessionId}, #{turn.turnSeq}, #{turn.user,jdbcType=LONGVARCHAR},
+            #{turn.assistant,jdbcType=LONGVARCHAR}, #{turn.messagesJson}, TRUE)
+  </insert>
+  <update id="supersedeTurn">
+    UPDATE chat_context_turn SET active = FALSE
+    WHERE session_id = #{sessionId} AND turn_seq = #{turnSeq} AND active = TRUE
+  </update>
+  <sql id="recent">
+    SELECT version, covered_through_turn_seq, summary, source_digest, checksum
+    FROM chat_context_checkpoint WHERE session_id = #{sessionId} ORDER BY version DESC LIMIT 3
+  </sql>
+  <select id="recentCheckpoints" resultMap="checkpoint" useCache="false" flushCache="true">
+    <include refid="recent"/>
+  </select>
+  <select id="lockCheckpoints" resultMap="checkpoint" useCache="false" flushCache="true">
+    <include refid="recent"/> FOR UPDATE
+  </select>
+  <insert id="insertCheckpoint">
+    INSERT INTO chat_context_checkpoint (session_id, version, covered_through_turn_seq, summary, source_digest, checksum)
+    VALUES (#{sessionId}, #{checkpoint.version}, #{checkpoint.coveredThroughTurnSeq},
+            #{checkpoint.summary}, #{checkpoint.sourceDigest}, #{checkpoint.checksum})
+  </insert>
+  <delete id="pruneCheckpoints">
+    DELETE FROM chat_context_checkpoint WHERE session_id = #{sessionId} AND version &lt; #{oldestVersion}
+  </delete>
+</mapper>

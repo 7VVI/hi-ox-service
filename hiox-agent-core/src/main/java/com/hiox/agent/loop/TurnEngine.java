@@ -121,6 +121,9 @@ public final class TurnEngine {
         if (tools.find("read_tool_result").isEmpty()) {
             tools.register(new com.hiox.agent.tool.ReadToolResultTool(contextManager.results()));
         }
+        if (tools.find("recall_raw").isEmpty()) {
+            tools.register(new com.hiox.agent.tool.RecallRawTool(contextManager.memory().archive()));
+        }
         this.sessions = sessions;
         this.events = events;
         this.modelChain = modelChain;
@@ -155,12 +158,20 @@ public final class TurnEngine {
             // 跨实例取得锁后重读，避免用锁前快照覆盖刚完成的记忆。
             state = sessions.find(sessionId).orElseThrow(() ->
                     HioxException.of(ErrorCode.CONVERSATION_NOT_FOUND, "会话 %s 不存在", sessionId));
-            // 重新生成：先丢弃最后一轮问答（内存+持久化），旧回答不再进入本轮上下文
-            if (input.regenerate() && state.dropLastTurn()) {
+            TurnContext turn = new TurnContext(state, input, modelChain.descriptor());
+            contextManager.memory().restore(state, remainingMs(turn.startNanos));
+            long archiveTail = state.history().stream().mapToLong(com.hiox.agent.session.TurnSnapshot::turnSeq).max().orElse(0);
+            events.ensureSeq(sessionId, () -> archiveTail);
+            // 重新生成只使旧轮退出活跃分支，原文仍在归档中。
+            if (input.regenerate() && !state.history().isEmpty()) {
+                contextManager.memory().supersedeLast(state);
                 sessions.save(state);
                 log.info("[turn] regenerate: session {} 最后一轮已丢弃", sessionId);
             }
-            runTurn(new TurnContext(state, input, modelChain.descriptor()));
+            runTurn(turn);
+        } catch (RuntimeException memoryFailure) {
+            log.warn("[context] 会话恢复失败，暂停本轮避免丢失历史: {}", memoryFailure.getClass().getSimpleName());
+            degradeAndComplete(state, "MEMORY_UNAVAILABLE", "会话记忆暂时不可用，请稍后重试；已有记录不会被覆盖。");
         } finally {
             sessions.unlockTurn(sessionId);
         }
@@ -331,6 +342,13 @@ public final class TurnEngine {
             // 协议配对：assistant 的 tool_calls 必须先于 tool 观察消息，只允许向后追加
             t.convo.append(AgentMessage.assistantWithTools(run.textSafe(), outcome.uses()));
             t.convo.appendAll(outcome.observations());
+            t.rawExchanges.add(AgentMessage.assistantWithTools(run.textSafe(), outcome.uses()));
+            for (var use : outcome.uses()) {
+                String observation = outcome.observations().stream().filter(m -> use.id().equals(m.toolCallId()))
+                        .map(AgentMessage::safeText).findFirst().orElse("控制流工具已挂起，等待用户应答");
+                t.rawExchanges.add(AgentMessage.tool(use.id(), t.rawToolResults.getOrDefault(use.id(), observation)));
+            }
+            t.rawToolResults.clear();
 
             if (outcome.clarify() != null) {
                 returnWithClarify(t, t.effectiveQuery, outcome.clarify());
@@ -466,6 +484,7 @@ public final class TurnEngine {
         // 无产出失败：链已尽力，走静态应答兜底
         log.warn("[turn] session {} model round failed without output: {}",
                 t.sid, run.error.toString());
+        if (!t.rawExchanges.isEmpty()) rememberTurn(t, t.pc.rawText(), safeTip(run.error));
         degradeAndComplete(t.state, modelErrorCode(run.error), safeTip(run.error), run.error.toString());
         return true;
     }
@@ -519,8 +538,13 @@ public final class TurnEngine {
     private void rememberTurn(TurnContext t, String user, String assistant) {
         long turnSeq = events.currentSeq(t.sid);
         t.spanTurnSeq = turnSeq; // Span 落库按此与历史表对齐
-        contextManager.rememberEvicted(t.state, remainingMs(t.startNanos));
-        t.state.addTurn(user, assistant, turnSeq, t.injectedContents);
+        var original = new ArrayList<>(t.injectedContents);
+        original.removeIf(m -> m.safeText().startsWith("\n<session_context "));
+        original.add(t.input.imageUrls().isEmpty() ? AgentMessage.user(user) : AgentMessage.userWithImage(user, t.input.imageUrls()));
+        original.addAll(t.rawExchanges);
+        original.add(AgentMessage.assistant(assistant));
+        contextManager.memory().record(t.state, new com.hiox.agent.context.archive.ContextArchive.Turn(
+                turnSeq, user, assistant, original), remainingMs(t.startNanos));
         sessions.save(t.state);
     }
 

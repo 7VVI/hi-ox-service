@@ -22,15 +22,28 @@ public final class ContextManager {
     private final ToolResultStore results;
     private final ContextSummarizer summarizer;
     private final List<ContextCompactor> compactors;
+    private final ContextTokenCounter tokenCounter;
+    private final ConversationMemory memory;
     private final Semaphore summarySlots = new Semaphore(4);
 
     public ContextManager(ContextPolicy policy, ToolResultStore results, ContextSummarizer summarizer,
                           List<ContextCompactor> compactors) {
+        this(policy, results, summarizer, compactors,
+                new com.hiox.agent.context.archive.InMemoryContextArchive(), ContextTokenCounter.estimated());
+    }
+
+    public ContextManager(ContextPolicy policy, ToolResultStore results, ContextSummarizer summarizer,
+                          List<ContextCompactor> compactors, com.hiox.agent.context.archive.ContextArchive archive,
+                          ContextTokenCounter tokenCounter) {
         this.policy = policy;
         this.results = results;
         this.summarizer = summarizer;
         this.compactors = List.copyOf(compactors);
+        this.tokenCounter = tokenCounter;
+        this.memory = new ConversationMemory(policy, archive, this::summarizeBounded, tokenCounter);
     }
+
+    public ConversationMemory memory() { return memory; }
 
     public static ContextManager defaults(int inputBudget) {
         return new ContextManager(ContextPolicy.defaults(inputBudget),
@@ -65,9 +78,27 @@ public final class ContextManager {
     public Prepared prepare(String sessionId, Window window, List<AgentMessage> original,
                             List<ToolDeclaration> tools, int modelWindow, int recovery, long remainingMs) {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, remainingMs));
-        window.frame = window.frame.append(original.subList(window.sourceSize, original.size()));
-        window.sourceSize = original.size();
-        window.frame = archiveTools(sessionId, window.frame);
+        ContextFrame source = window.frame.append(original.subList(window.sourceSize, original.size()));
+        ContextFrame candidateFrame = archiveTools(sessionId, source);
+        validate(source.messages());
+        Window candidateWindow = new Window(candidateFrame, original.size());
+        candidateWindow.estimateMultiplier = window.estimateMultiplier;
+        candidateWindow.lastEstimate = window.lastEstimate;
+        candidateWindow.appliedRecovery = window.appliedRecovery;
+        candidateWindow.recoveryBudget = window.recoveryBudget;
+        candidateWindow.lastRequest = window.lastRequest;
+        Prepared prepared = prepareCandidate(sessionId, candidateWindow, tools, modelWindow, recovery, deadline);
+        window.frame = candidateWindow.frame;
+        window.sourceSize = candidateWindow.sourceSize;
+        window.lastEstimate = candidateWindow.lastEstimate;
+        window.appliedRecovery = candidateWindow.appliedRecovery;
+        window.recoveryBudget = candidateWindow.recoveryBudget;
+        window.lastRequest = candidateWindow.lastRequest;
+        return prepared;
+    }
+
+    private Prepared prepareCandidate(String sessionId, Window window, List<ToolDeclaration> tools,
+                                      int modelWindow, int recovery, long deadline) {
         int hardLimit = modelWindow > 0
                 ? Math.min(policy.inputTokenBudget(), modelWindow - policy.outputTokens() - policy.safetyTokens())
                 : policy.inputTokenBudget();
@@ -82,6 +113,7 @@ public final class ContextManager {
         int target = Math.max(1, (int) (hardLimit * policy.targetRatio()));
         var support = new ContextCompactor.Support() {
             public ContextPolicy policy() { return policy; }
+            public int tokens(List<AgentMessage> messages) { return tokenCounter.count(messages, List.of(), policy.imageTokens()); }
             public boolean fits(ContextFrame frame) { return estimate(window, frame, tools) <= target; }
             public String summarize(String previous, List<AgentMessage> messages) {
                 return summarizeBounded(previous, messages, deadline);
@@ -89,7 +121,8 @@ public final class ContextManager {
         };
         var stages = new ArrayList<String>();
         for (var compactor : compactors) {
-            if (support.fits(window.frame)) break;
+            int currentTokens = estimate(window, window.frame, tools);
+            if (recovering ? currentTokens <= target : currentTokens < hardLimit * compactor.triggerRatio()) continue;
             ContextFrame before = window.frame;
             try {
                 ContextFrame candidate = compactor.compact(before, support);
@@ -106,7 +139,7 @@ public final class ContextManager {
             }
         }
         // 最终安全关口不依赖可插拔策略是否存在或成功。
-        if (!support.fits(window.frame)) {
+        if (estimate(window, window.frame, tools) > hardLimit || recovering && !support.fits(window.frame)) {
             ContextFrame emergency = new ContextCompactors.RecentTurns().compact(window.frame, support);
             if (estimate(window, emergency, tools) < estimate(window, window.frame, tools)) {
                 window.frame = emergency;
@@ -135,7 +168,7 @@ public final class ContextManager {
 
     private int estimate(Window window, ContextFrame frame, List<ToolDeclaration> tools) {
         return (int) Math.min(Integer.MAX_VALUE,
-                Math.ceil(TokenEstimator.estimate(frame.messages(), tools, policy.imageTokens()) * window.estimateMultiplier));
+                Math.ceil(tokenCounter.count(frame.messages(), tools, policy.imageTokens()) * window.estimateMultiplier));
     }
 
     public String externalize(String sessionId, String text, int maxChars) {
@@ -158,7 +191,7 @@ public final class ContextManager {
 
     private ContextFrame archiveTools(String sessionId, ContextFrame frame) {
         var pageReads = frame.messages().stream().flatMap(m -> m.toolUses().stream())
-                .filter(use -> "read_tool_result".equals(use.name())).map(AgentMessage.ToolUse::id)
+                .filter(use -> "read_tool_result".equals(use.name()) || "recall_raw".equals(use.name())).map(AgentMessage.ToolUse::id)
                 .collect(java.util.stream.Collectors.toSet());
         UnaryOperator<AgentMessage> archive = message -> message.role() == AgentMessage.Role.TOOL
                 && !pageReads.contains(message.toolCallId())
@@ -167,14 +200,6 @@ public final class ContextManager {
         return new ContextFrame(frame.prefix(), frame.history().stream().map(t -> t.stream().map(archive).toList()).toList(),
                 frame.summary(), frame.prelude().stream().map(archive).toList(), frame.query(),
                 frame.exchanges().stream().map(archive).toList());
-    }
-
-    public void rememberEvicted(SessionState session, long remainingMs) {
-        if (session.history().size() < SessionState.MAX_HISTORY) return;
-        var oldest = session.history().getFirst();
-        session.setRollingSummary(summarizeBounded(session.rollingSummary(),
-                List.of(AgentMessage.user(oldest.userPreview()), AgentMessage.assistant(oldest.assistantDigest())),
-                System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, remainingMs))));
     }
 
     private String summarizeBounded(String previous, List<AgentMessage> messages, long deadline) {
@@ -192,7 +217,10 @@ public final class ContextManager {
             });
             try {
                 String result = future.get(timeoutMs, TimeUnit.MILLISECONDS);
-                if (result != null && !result.isBlank()) return ContextText.snip(result, policy.summaryChars());
+                if (result == null || result.length() > policy.summaryChars()) throw new IllegalArgumentException("摘要长度无效");
+                String canonical = CompactedContext.parse(result).toXml();
+                if (canonical.length() > policy.summaryChars()) throw new IllegalArgumentException("摘要转义后超过预算");
+                return canonical;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (Exception failure) {

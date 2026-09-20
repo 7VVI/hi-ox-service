@@ -1,9 +1,13 @@
 package com.hiox.agent.loop;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.hiox.agent.context.CompactedContext;
+import com.hiox.agent.context.ContextAssembler;
 import com.hiox.agent.context.ContextCompactor;
 import com.hiox.agent.context.ContextCompactors;
 import com.hiox.agent.context.ContextFrame;
+import com.hiox.agent.context.ContextTokenCounter;
+import com.hiox.agent.context.archive.FileContextArchive;
 import com.hiox.agent.context.ContextManager;
 import com.hiox.agent.context.ContextPolicy;
 import com.hiox.agent.context.ContextSummarizer;
@@ -195,17 +199,25 @@ class TurnEngineContextTest {
         var policy = policy(160_000, maxRecoveryAttempts);
         // 每次仅按目标预算移除必要的完整旧轮次，让各次恢复都有可压缩空间。
         var manager = manager(policy, List.of(new BudgetedHistory()));
-        var steps = new ArrayList<Step>();
-        for (int i = 0; i <= maxRecoveryAttempts; i++) steps.add(h -> h.onError(overflow()));
-        steps.add(text("下一回合成功"));
-        var model = new Script(200_000, steps);
+        // 恢复次数取决于预算可缩空间，故用开关步骤：第一回合恒超限，放开后下一回合正常应答。
+        var released = new java.util.concurrent.atomic.AtomicBoolean();
+        Step overflowThenRelease = h -> {
+            if (released.get()) {
+                h.onEvent(new ChatEvent.ContentDelta("下一回合成功"));
+                h.onEvent(new ChatEvent.Finish(FinishReason.STOP, USAGE));
+                h.onComplete(MODEL, USAGE);
+            } else {
+                h.onError(overflow());
+            }
+        };
+        var model = new Script(200_000, java.util.Collections.nCopies(12, overflowThenRelease));
         var fx = fixture(model, manager);
         seedHistory(fx, 5_000);
 
         fx.handle(QUERY);
 
-        assertEquals(policy.maxRecoveryAttempts() + 1, model.requests.size(),
-                "初次调用之外最多允许 policy.maxRecoveryAttempts 次恢复");
+        assertTrue(model.requests.size() >= 1 && model.requests.size() <= policy.maxRecoveryAttempts() + 1,
+                "恢复次数必须落在 [0, maxRecoveryAttempts] 内；预算无法再缩小时应本地终止而不是空转重试");
         for (int i = 0; i < model.requests.size(); i++) {
             assertProtected(model.requests.get(i), QUERY);
             assertBudgeted(model.requests.get(i), policy, model.contextWindow());
@@ -214,8 +226,10 @@ class TurnEngineContextTest {
         assertContextDegraded(fx);
 
         fx.received.clear();
+        int afterDegrade = model.requests.size();
+        released.set(true);
         fx.handle("下一回合的新问题");
-        assertEquals(policy.maxRecoveryAttempts() + 2, model.requests.size());
+        assertEquals(afterDegrade + 1, model.requests.size(), "超限降级不能把会话锁死，下一回合必须正常调用一次");
         assertSuccessful(fx);
     }
 
@@ -234,33 +248,45 @@ class TurnEngineContextTest {
     }
 
     @Test
-    void thirteenthTurnPersistsRollingSummaryAndNewQueryNeverEntersOldMemory() {
+    void twelfthTurnCheckpointsSixOldTurnsAndNewQueryNeverEntersOldMemory() {
         Path dir = tmp.resolve("rolling-sessions");
+        Path archiveDir = tmp.resolve("rolling-archive");
         var repo = new FileSessionRepository(dir);
         var model = new Script(200_000, answers(1, 13));
-        var fx = fixture(repo, repo.create("user", "test"), model, ContextManager.defaults(80_000));
+        var manager = persistentManager(archiveDir);
+        var fx = fixture(repo, repo.create("user", "test"), model, manager);
         for (int turn = 1; turn <= 13; turn++) {
             fx.received.clear();
             fx.handle(question(turn));
             assertSuccessful(fx);
-            if (turn == 12) assertTrue(fx.state().rollingSummary().isBlank());
+            if (turn == 11) assertTrue(fx.state().rollingSummary().isBlank());
+            if (turn == 12) {
+                assertEquals(6, fx.state().history().size());
+                assertEquals(1, manager.memory().archive().latest(fx.sessionId).orElseThrow().version());
+            }
         }
 
         assertEquals(13, model.requests.size());
-        assertEquals(SessionState.MAX_HISTORY, fx.state().history().size());
+        assertEquals(7, fx.state().history().size(), "批次压缩后新轮次累积，不能每轮重新摘要");
         String summary = fx.state().rollingSummary();
-        assertFalse(summary.isBlank(), "第 13 轮淘汰旧历史前必须记住第一轮");
-        assertTrue(summary.contains(question(1)));
-        assertTrue(summary.contains(answer(1)));
+        assertFalse(summary.isBlank(), "第 12 轮应把前 6 轮写入结构化记忆");
+        assertEquals(summary, CompactedContext.parse(summary).toXml());
+        assertTrue(summary.length() <= 6000);
+        for (int turn = 1; turn <= 6; turn++) {
+            assertTrue(summary.contains(question(turn)));
+            assertTrue(summary.contains(answer(turn)));
+        }
+        assertFalse(summary.contains(question(7)), "热区不能提前混进 checkpoint");
         assertFalse(summary.contains(question(13)), "当前问题不属于淘汰历史");
         assertFalse(summary.contains(answer(13)));
-        assertEquals(question(2), fx.state().history().getFirst().userPreview());
+        assertEquals(question(7), fx.state().history().getFirst().userPreview());
+        assertEquals(1, manager.memory().archive().latest(fx.sessionId).orElseThrow().version());
 
         var restartedRepo = new FileSessionRepository(dir);
         var restored = restartedRepo.find(fx.sessionId).orElseThrow();
         assertEquals(summary, restored.rollingSummary(), "rollingSummary 必须随文件会话重启恢复");
         var resumedModel = new Script(200_000, List.of(text(answer(14))));
-        var resumed = fixture(restartedRepo, restored, resumedModel, ContextManager.defaults(80_000));
+        var resumed = fixture(restartedRepo, restored, resumedModel, persistentManager(archiveDir));
         resumed.handle(question(14));
 
         assertEquals(1, resumedModel.requests.size());
@@ -281,13 +307,14 @@ class TurnEngineContextTest {
     @Test
     void regenerationDoesNotKeepReplacedAnswerInRequestsOrLaterPersistedSummary() {
         Path dir = tmp.resolve("regenerated-sessions");
-        String replacedAnswer = "REPLACED-ANSWER-DO-NOT-REMEMBER";
-        String replacement = "CORRECT-REGENERATED-ANSWER";
+        Path archiveDir = tmp.resolve("regenerated-archive");
+        String replacedAnswer = "已确认 REPLACED-ANSWER-DO-NOT-REMEMBER";
+        String replacement = "已确认 CORRECT-REGENERATED-ANSWER";
         var originalSteps = new ArrayList<>(answers(1, 12));
         originalSteps.add(text(replacedAnswer));
         var repo = new FileSessionRepository(dir);
         var model = new Script(200_000, originalSteps);
-        var fx = fixture(repo, repo.create("user", "test"), model, ContextManager.defaults(80_000));
+        var fx = fixture(repo, repo.create("user", "test"), model, persistentManager(archiveDir));
         for (int turn = 1; turn <= 13; turn++) fx.handle(question(turn));
         assertEquals(13, model.requests.size());
         assertTrue(fx.state().rollingSummary().contains(answer(1)));
@@ -298,9 +325,12 @@ class TurnEngineContextTest {
         regeneratedSteps.add(text(replacement));
         regeneratedSteps.addAll(answers(14, 25));
         var regeneratedModel = new Script(200_000, regeneratedSteps);
+        var regeneratedManager = persistentManager(archiveDir);
         var regenerated = fixture(restartedRepo, restartedRepo.find(fx.sessionId).orElseThrow(),
-                regeneratedModel, ContextManager.defaults(80_000));
+                regeneratedModel, regeneratedManager);
         regenerated.engine.handle(fx.sessionId, UserInput.regenerated(question(13), "regenerate-13"));
+        assertTrue(regeneratedManager.memory().archive().read(fx.sessionId, -1, 50).stream()
+                .noneMatch(t -> t.assistant().contains(replacedAnswer)), "旧回答必须从 active raw 中退出");
 
         assertEquals(1, regeneratedModel.requests.size());
         assertProtected(regeneratedModel.requests.getFirst(), question(13));
@@ -350,6 +380,14 @@ class TurnEngineContextTest {
     private static ContextPolicy policy(int budget, int recoveryAttempts) {
         return new ContextPolicy(budget, 512, 256, 0.8, 3,
                 100_000, 256, 512, recoveryAttempts, Duration.ofMillis(500), 2_048);
+    }
+
+    /** 文件归档 + 默认批次策略：用于验证跨重启的检查点与热区重建。 */
+    private static ContextManager persistentManager(Path archiveDir) {
+        return new ContextManager(ContextPolicy.defaults(80_000),
+                new com.hiox.agent.context.InMemoryToolResultStore(Duration.ofHours(2), 8_000_000, 1_000_000),
+                ContextSummarizer.extractive(), ContextCompactors.defaults(),
+                new FileContextArchive(archiveDir), ContextTokenCounter.estimated());
     }
 
     private static ContextManager manager(ContextPolicy policy, List<ContextCompactor> compactors) {
@@ -464,7 +502,7 @@ class TurnEngineContextTest {
 
     private static String memoryText(ChatRequest request) {
         return request.messages().stream().filter(m -> m.role() == AgentMessage.Role.SUMMARY
-                        || m.safeText().contains("<session_context ") || m.safeText().contains("<context_memory "))
+                        || m.safeText().contains("<session_context ") || m.safeText().contains("<compacted_context>"))
                 .map(AgentMessage::safeText).reduce("", (a, b) -> a + "\n" + b);
     }
 

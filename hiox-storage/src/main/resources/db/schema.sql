@@ -322,3 +322,30 @@ CREATE TABLE IF NOT EXISTS sys_skill (
 
 INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
   ('skill', 100000, 50, 'SKILL ID');
+
+-- --------------------------------------------------------------- 原文归档（独立于可裁剪工作上下文）
+-- 专用会话锁行，不设置会话级联外键，原文永久保留；NO PAD 二进制排序隔离会话标识。
+CREATE TABLE IF NOT EXISTS chat_context_head (
+  session_id VARCHAR(255) NOT NULL PRIMARY KEY
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS chat_context_turn (
+  session_id VARCHAR(255) NOT NULL,
+  turn_seq BIGINT NOT NULL,
+  user_text LONGTEXT,
+  assistant_text LONGTEXT,
+  messages_json LONGTEXT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  PRIMARY KEY (session_id, turn_seq),
+  KEY idx_context_turn_active (session_id, active, turn_seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS chat_context_checkpoint (
+  session_id VARCHAR(255) NOT NULL,
+  version BIGINT NOT NULL,
+  covered_through_turn_seq BIGINT NOT NULL,
+  summary LONGTEXT NOT NULL,
+  source_digest CHAR(64) NOT NULL,
+  checksum CHAR(64) NOT NULL,
+  PRIMARY KEY (session_id, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
