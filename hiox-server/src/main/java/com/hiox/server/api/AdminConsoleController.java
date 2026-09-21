@@ -1,5 +1,7 @@
 package com.hiox.server.api;
 
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.stp.StpUtil;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Controller;
@@ -15,6 +17,9 @@ import org.springframework.web.bind.annotation.GetMapping;
  * 本壳仅服务端渲染首屏骨架；内容区交互由 Vue 组件接管（源码 hiox-server/admin-ui）。
  * {@code admin-ui.dev=true} 时页面改引 Vite Dev Server（HMR 热更新），
  * 默认引用 static/admin 下的构建产物（固定文件名，无散列）。</p>
+ *
+ * <p>登录控制：页面在方法内校验 sa-token 会话（未登录重定向 /admin/login，
+ * 页面非 JSON 不走统一 401）；登录页放行，已登录访问登录页回跳控制台。</p>
  */
 @Controller
 public class AdminConsoleController {
@@ -29,10 +34,26 @@ public class AdminConsoleController {
 
     @GetMapping("/admin")
     public String console(Model model, HttpServletResponse response) {
+        try {
+            StpUtil.checkLogin();
+        } catch (NotLoginException notLoggedIn) {
+            return "redirect:/admin/login";
+        }
         response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
         response.setHeader("Pragma", "no-cache");
         model.addAttribute("adminUiDev", adminUiDev);
         model.addAttribute("assetVersion", assetVersion);
         return "admin/console";
+    }
+
+    /** 登录页（自包含，不依赖 admin-ui 产物）；已登录直接回控制台。 */
+    @GetMapping("/admin/login")
+    public String login() {
+        try {
+            StpUtil.checkLogin();
+            return "redirect:/admin";
+        } catch (NotLoginException notLoggedIn) {
+            return "admin/login";
+        }
     }
 }

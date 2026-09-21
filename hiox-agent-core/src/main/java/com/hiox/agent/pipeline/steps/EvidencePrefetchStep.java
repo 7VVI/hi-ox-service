@@ -34,7 +34,7 @@ public class EvidencePrefetchStep implements PreprocessStep {
     private final HybridFusion fusion;
 
     public EvidencePrefetchStep(ExtensionRegistry registry, int topN, Duration budget) {
-        this(registry, topN, budget, new HybridFusion(RerankClient.noop(), 60, 24, 0.30d));
+        this(registry, topN, budget, new HybridFusion(RerankClient.noop(), 60, 24, 0.30d, 0.45d));
     }
 
     public EvidencePrefetchStep(ExtensionRegistry registry, int topN, Duration budget,
@@ -42,7 +42,7 @@ public class EvidencePrefetchStep implements PreprocessStep {
         this.registry = registry;
         this.topN = topN;
         this.budget = budget;
-        this.fusion = fusion == null ? new HybridFusion(RerankClient.noop(), 60, 24, 0.30d) : fusion;
+        this.fusion = fusion == null ? new HybridFusion(RerankClient.noop(), 60, 24, 0.30d, 0.45d) : fusion;
     }
 
     @Override

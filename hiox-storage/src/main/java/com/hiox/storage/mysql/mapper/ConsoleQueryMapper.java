@@ -37,7 +37,7 @@ public interface ConsoleQueryMapper {
     /** 会话全部轮次（旧→新，审计阅读顺序）。 */
     List<TurnRowVO> selectTurnsAsc(@Param("id") String id);
 
-    /** 删除会话主记录（历史轮次由 ConversationMapper/ConversationHistoryMapper 级联清理）。 */
+    /** 删除会话主记录（原始对话保留在 append-only 归档中，用于审计，不做级联删除）。 */
     int deleteConversation(@Param("id") String id);
 
     // ------------------------------------------------------------- 反馈效果

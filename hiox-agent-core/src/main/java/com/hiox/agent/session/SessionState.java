@@ -4,20 +4,22 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 /**
- * 会话状态。单实例内直接持有可变对象（零拷贝）；
- * 多实例部署时由仓储实现替换为 Redis 序列化版（接口不变）。
+ * 会话状态 = 会话元数据 + <b>可重建的投影缓存</b>。
+ *
+ * <p>不变量：原始对话只存在于 {@code ContextArchive}（append-only，永不修改）；
+ * 本类中的 {@code history}（热区投影）与 {@code rollingSummary}（检查点摘要镜像）
+ * 每回合由 {@code ConversationMemory.restore} 从归档重建，属于派生视图，
+ * <b>不参与持久化、不作为事实源</b>。压缩只改写投影，产出的是归档中的新版本检查点。</p>
  */
 public final class SessionState {
-
-    /** 历史快照上限：超出后最老的条目被丢弃（配合 rollingSummary 使用）。 */
-    public static final int MAX_HISTORY = 12;
 
     private final String id;
     private final String userId;
     private final String channel;
     private final SlotMemory slots = new SlotMemory();
+    /** 热区投影：由归档重建，勿当持久原文。 */
     private final Deque<TurnSnapshot> history = new ArrayDeque<>();
-    /** 仅覆盖已淘汰轮次；保留区内的重新生成不会污染摘要。 */
+    /** 检查点摘要的内存镜像：由归档最新检查点派生，勿当独立事实源。 */
     private String rollingSummary = "";
     private volatile ClarifyPending pendingClarify;
     /** 会话标题：首个 turn 后异步生成（LLM 优先，兜底为首条消息截断）。 */

@@ -161,19 +161,24 @@ public final class FileSessionRepository implements SessionRepository {
         return locks.computeIfAbsent(sessionId, k -> new ReentrantLock());
     }
 
-    /** SessionState → 可序列化投影（Jackon 原生支持 record）。 */
+    /**
+     * 会话快照 = <b>仅元数据</b>（Jackon 原生支持 record）。
+     *
+     * <p>{@code rollingSummary} 与 {@code history} 只用于读取旧版本文件做单向迁移：
+     * 新写入一律为 null，原始对话与摘要的事实源是 {@code ContextArchive}。</p>
+     */
     record SessionSnapshot(String id, String userId, String channel, String rollingSummary,
                            Map<String, String> slots, ClarifyPending pendingClarify,
                            List<TurnSnapshot> history, String title, String skillListing) {
 
         static SessionSnapshot of(SessionState s) {
-            return new SessionSnapshot(s.id(), s.userId(), s.channel(), s.rollingSummary(),
-                    s.slots().snapshot(), s.pendingClarify(), List.copyOf(s.history()), s.title(),
-                    s.skillListing());
+            return new SessionSnapshot(s.id(), s.userId(), s.channel(), null,
+                    s.slots().snapshot(), s.pendingClarify(), null, s.title(), s.skillListing());
         }
 
         SessionState restore() {
             var s = new SessionState(id, userId, channel);
+            // 旧快照可能带原文/摘要：载入内存后由 ConversationMemory 单向迁移进归档，不再回写。
             s.setRollingSummary(rollingSummary == null ? "" : rollingSummary);
             s.slots().loadFrom(slots == null ? Map.of() : slots);
             s.setPendingClarify(pendingClarify);

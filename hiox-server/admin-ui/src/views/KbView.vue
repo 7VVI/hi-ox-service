@@ -794,7 +794,7 @@ onUnmounted(() => {
               <textarea v-model="setForm.description" rows="3" class="form-area text-input !h-auto w-full" maxlength="512" placeholder="一句话说明这个知识库的用途"></textarea></div>
             <div><label class="form-label">默认切片策略</label>
               <select v-model="setForm.sliceMode" class="text-input w-full">
-                <option value="AUTO">动态解析（表格按行，其余 Token+段落）</option>
+                <option value="AUTO">动态解析（推荐）</option>
                 <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                 <option value="QA_PAIR">按问答对切片</option>
@@ -956,7 +956,7 @@ onUnmounted(() => {
               </div>
               <div class="lg:col-span-2 col-span-2"><label class="form-label">默认切片策略</label>
                 <select v-model="libForm.sliceMode" class="text-input w-full">
-                  <option value="AUTO">动态解析（表格按行，其余 Token+段落）</option>
+                  <option value="AUTO">动态解析（推荐）</option>
                   <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                   <option value="QA_PAIR">按问答对切片</option>
@@ -996,7 +996,7 @@ onUnmounted(() => {
           <div class="p-5 space-y-4">
             <div><label class="form-label">切片模式</label>
               <select v-model="sliceForm.mode" class="text-input w-full">
-                <option value="AUTO">动态解析（表格类按行，其余 Token+段落）</option>
+                <option value="AUTO">动态解析（推荐）</option>
                 <option value="PARAGRAPH_TOKEN">按 Token+段落切（推荐）</option>
                 <option value="HEADING_TITLE">按标题段落切</option>
                 <option value="QA_PAIR">按问答对切片</option>

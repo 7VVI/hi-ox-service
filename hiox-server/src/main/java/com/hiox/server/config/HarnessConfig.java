@@ -217,12 +217,11 @@ public class HarnessConfig {
     @Bean
     public SessionRepository sessionRepository(ObjectProvider<MySqlDatabase> db,
                                                com.hiox.storage.mysql.mapper.ConversationMapper conversationMapper,
-                                               com.hiox.storage.mysql.mapper.ConversationHistoryMapper historyMapper,
                                                org.springframework.transaction.support.TransactionTemplate tx) {
         MySqlDatabase mysql = db.getIfAvailable();
         if (mysql != null) {
-            log.info("[store] 会话持久化：MySQL（MyBatis-Plus）");
-            return new MySqlSessionRepository(conversationMapper, historyMapper, tx);
+            log.info("[store] 会话持久化：MySQL（MyBatis-Plus，仅元数据）");
+            return new MySqlSessionRepository(conversationMapper, tx);
         }
         log.info("[store] 会话持久化：文件快照 {}", sessionsDir);
         return new FileSessionRepository(Path.of(sessionsDir));
@@ -633,9 +632,10 @@ public class HarnessConfig {
             com.hiox.server.model.ReloadableRerankClient rerankClient,
             @Value("${hiox.rag.fusion-k:60}") int fusionK,
             @Value("${hiox.rag.rerank-candidates:24}") int rerankCandidates,
-            @Value("${hiox.rag.rerank-threshold:0.30}") double rerankThreshold) {
+            @Value("${hiox.rag.rerank-threshold:0.30}") double rerankThreshold,
+            @Value("${hiox.rag.fusion-min-raw-score:0.45}") double fusionMinRawScore) {
         return new com.hiox.agent.retrieve.HybridFusion(rerankClient, fusionK,
-                rerankCandidates, rerankThreshold);
+                rerankCandidates, rerankThreshold, fusionMinRawScore);
     }
 
     @Bean
@@ -699,13 +699,14 @@ public class HarnessConfig {
 
     @Bean
     public TitleService titleService(SessionRepository sessions, ChatModelClient modelChain,
-                                     ExtensionRegistry registry) {
+                                     ExtensionRegistry registry,
+                                     com.hiox.agent.context.archive.ContextArchive contextArchive) {
         var llm = new LlmTitleGenerator(modelChain);
         var truncate = new TruncateTitleGenerator();
         safelyRegister(registry, llm);
         safelyRegister(registry, truncate);
         log.info("[harness] 标题生成: {} → {}（失败/熔断滑落）", llm.name(), truncate.name());
-        return new com.hiox.server.service.impl.TitleServiceImpl(sessions, List.of(llm, truncate));
+        return new com.hiox.server.service.impl.TitleServiceImpl(sessions, List.of(llm, truncate), contextArchive);
     }
 
     // ---------- 可观测性（Step/Span 追踪） ----------

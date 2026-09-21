@@ -284,7 +284,9 @@ class TurnEngineContextTest {
 
         var restartedRepo = new FileSessionRepository(dir);
         var restored = restartedRepo.find(fx.sessionId).orElseThrow();
-        assertEquals(summary, restored.rollingSummary(), "rollingSummary 必须随文件会话重启恢复");
+        assertTrue(restored.history().isEmpty(), "会话快照只存元数据，原文事实源是归档");
+        assertEquals(summary, persistentManager(archiveDir).memory().archive()
+                .latest(fx.sessionId).orElseThrow().summary(), "摘要只存在于归档检查点");
         var resumedModel = new Script(200_000, List.of(text(answer(14))));
         var resumed = fixture(restartedRepo, restored, resumedModel, persistentManager(archiveDir));
         resumed.handle(question(14));
@@ -300,8 +302,10 @@ class TurnEngineContextTest {
         assertFalse(resumed.state().rollingSummary().contains(question(14)));
         assertFalse(resumed.state().rollingSummary().contains(answer(14)));
         assertSuccessful(resumed);
-        assertEquals(resumed.state().rollingSummary(), new FileSessionRepository(dir)
-                .find(fx.sessionId).orElseThrow().rollingSummary());
+        assertEquals(summary, persistentManager(archiveDir).memory().archive()
+                .latest(fx.sessionId).orElseThrow().summary(),
+                "新问题不得写入旧摘要，检查点保持不变");
+        assertEquals(new FileSessionRepository(dir).find(fx.sessionId).orElseThrow().history().size(), 0);
     }
 
     @Test
@@ -351,11 +355,14 @@ class TurnEngineContextTest {
         }
         var finalRepo = new FileSessionRepository(dir);
         var finalState = finalRepo.find(fx.sessionId).orElseThrow();
-        assertTrue(finalState.rollingSummary().contains(replacement), "被淘汰的应是新回答而非旧回答");
-        assertFalse(finalState.rollingSummary().contains(replacedAnswer));
-        assertTrue(finalState.history().stream().noneMatch(t -> t.assistantDigest().contains(replacedAnswer)));
+        var finalArchive = persistentManager(archiveDir).memory().archive();
+        assertTrue(finalArchive.latest(fx.sessionId).orElseThrow().summary().contains(replacement),
+                "被淘汰的应是新回答而非旧回答");
+        assertFalse(finalArchive.latest(fx.sessionId).orElseThrow().summary().contains(replacedAnswer));
+        assertTrue(finalArchive.read(fx.sessionId, -1, 50).stream()
+                .noneMatch(t -> t.assistant().contains(replacedAnswer)), "active 原文不含被替换回答");
         var finalModel = new Script(200_000, List.of(text(answer(26))));
-        var finalFx = fixture(finalRepo, finalState, finalModel, ContextManager.defaults(80_000));
+        var finalFx = fixture(finalRepo, finalState, finalModel, persistentManager(archiveDir));
         finalFx.handle(question(26));
         assertEquals(1, finalModel.requests.size());
         assertTrue(memoryText(finalModel.requests.getFirst()).contains(replacement));
@@ -365,14 +372,18 @@ class TurnEngineContextTest {
 
     @Test
     void longOriginalMessagesPersistWithoutExpiringToolReferences() {
+        Path archiveDir = tmp.resolve("original-messages-archive");
         var repo = new FileSessionRepository(tmp.resolve("original-messages"));
         String query = "ORIGINAL-QUESTION" + "测".repeat(14_000);
         String answer = "ORIGINAL-ANSWER" + "量".repeat(14_000);
         var model = new Script(100_000, List.of(text(answer)));
-        var fx = fixture(repo, repo.create("user", "test"), model, ContextManager.defaults(80_000));
+        var manager = persistentManager(archiveDir);
+        var fx = fixture(repo, repo.create("user", "test"), model, manager);
         fx.handle(query);
         assertSuccessful(fx);
-        var restored = new FileSessionRepository(tmp.resolve("original-messages")).find(fx.sessionId).orElseThrow();
+        // 原文只追加进归档：重启后从归档重建，长度与内容不变（不会被预览/摘要截断）。
+        var restored = new com.hiox.agent.session.SessionState(fx.sessionId, "user", "test");
+        persistentManager(archiveDir).memory().restore(restored, 10_000);
         assertEquals(query, restored.history().getLast().userPreview());
         assertEquals(answer, restored.history().getLast().assistantDigest());
     }
@@ -422,8 +433,11 @@ class TurnEngineContextTest {
         void handle(String query) { engine.handle(sessionId, UserInput.text(query, "message-" + query.hashCode())); }
     }
 
+    /** 播种轮数取默认策略的批次水位（max(12, 2×retainedTurns)），确保压缩在首个回合内可触发。 */
+    private static final int SEED_TURNS = 12;
+
     private static void seedHistory(Fixture fx, int charsPerMessage) {
-        for (int i = 1; i <= SessionState.MAX_HISTORY; i++) {
+        for (int i = 1; i <= SEED_TURNS; i++) {
             fx.state().addTurn("旧问题-" + i + "测".repeat(charsPerMessage),
                     "旧回答-" + i + "量".repeat(charsPerMessage), i);
         }

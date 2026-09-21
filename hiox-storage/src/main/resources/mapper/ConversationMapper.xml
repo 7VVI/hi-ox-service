@@ -13,30 +13,8 @@
         UPDATE chat_conversation SET busy = FALSE WHERE id = #{id}
     </update>
 
-    <!-- 轻量标题更新：不触碰历史快照，避免与回合线程 save 并发重写 -->
+    <!-- 轻量标题更新：只改标题列与活跃时间 -->
     <update id="updateTitle">
         UPDATE chat_conversation SET title = #{title}, last_active_at = NOW(6) WHERE id = #{id}
     </update>
-
-    <select id="selectHistoryDesc" resultType="com.hiox.storage.mysql.entity.ConversationHistoryEntity">
-        SELECT user_preview AS userPreview,
-               assistant_digest AS assistantDigest,
-               turn_seq AS turnSeq,
-               injected_messages AS injectedMessagesJson
-        FROM chat_conversation_history
-        WHERE conversation_id = #{id}
-        ORDER BY turn_seq DESC
-        LIMIT #{limit}
-    </select>
-
-    <delete id="deleteHistory">
-        DELETE FROM chat_conversation_history WHERE conversation_id = #{id}
-    </delete>
-
-    <insert id="insertHistory" parameterType="com.hiox.storage.mysql.entity.ConversationHistoryEntity">
-        INSERT INTO chat_conversation_history(conversation_id, turn_seq, user_preview,
-                                         assistant_digest, injected_messages)
-        VALUES (#{conversationId}, #{turnSeq}, #{userPreview},
-                #{assistantDigest}, #{injectedMessagesJson})
-    </insert>
 </mapper>

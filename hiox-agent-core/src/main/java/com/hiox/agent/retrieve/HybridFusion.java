@@ -38,17 +38,27 @@ public final class HybridFusion {
     /** RRF 模式归一分的入选线（共识命中的分数下限，供 no-evidence 判定对齐）。 */
     public static final double FUSED_MIN_SCORE = 0.30d;
 
+    /**
+     * 质量断崖衰减系数（0~1）：证据按分数降序排列后，若某条分数比前一条低超过
+     * 该比例（如 0.9 → &lt;0.585），视为相关性断崖，从这条起全部丢弃——
+     * 证据数量由检索质量决定，而不是硬凑满 topN。
+     */
+    public static final double QUALITY_CLIFF_DECAY = 0.35d;
+
     private final RerankClient rerankClient;
     private final int fusionK;
     private final int rerankCandidates;
     private final double rerankThreshold;
+    /** 证据相关分下限：RRF 模式下共识命中的各路原始分低于此值也丢弃（可配置）。 */
+    private final double minRawScore;
 
     public HybridFusion(RerankClient rerankClient, int fusionK, int rerankCandidates,
-                        double rerankThreshold) {
+                        double rerankThreshold, double minRawScore) {
         this.rerankClient = rerankClient == null ? RerankClient.noop() : rerankClient;
         this.fusionK = Math.max(1, fusionK);
         this.rerankCandidates = Math.max(1, rerankCandidates);
         this.rerankThreshold = rerankThreshold;
+        this.minRawScore = Math.min(Math.max(0d, minRawScore), SINGLE_LANE_RESCUE);
     }
 
     /**
@@ -110,13 +120,13 @@ public final class HybridFusion {
                 }
                 log.debug("[fusion] rerank 保留 {}/{} 候选（阈值 {}）", out.size(), ranked.size(),
                         rerankThreshold);
-                return out;
+                return qualityTrim(out);
             } catch (Exception e) {
                 log.warn("[fusion] rerank 失败，回退 RRF 规则: {}", e.toString());
             }
         }
 
-        // 3. RRF 模式：≥2 路共识 或 单路强分救援
+        // 3. RRF 模式：≥2 路共识 或 单路强分救援；共识命中同时要求各路原始分达下限
         double scale = (double) (fusionK + 1) / Math.max(1, activeLanes);
         var out = new ArrayList<RetrievedChunk>(topN);
         for (Cand c : ranked) {
@@ -124,7 +134,7 @@ public final class HybridFusion {
                 break;
             }
             double norm = Math.min(1d, c.rrf() * scale);
-            if (c.lanes() >= 2) {
+            if (c.lanes() >= 2 && c.raw() >= minRawScore) {
                 out.add(new RetrievedChunk(c.chunk().docId(), c.chunk().title(),
                         c.chunk().snippet(), c.chunk().pageNo(),
                         round(norm >= FUSED_MIN_SCORE ? norm : FUSED_MIN_SCORE)));
@@ -134,12 +144,35 @@ public final class HybridFusion {
                         c.chunk().snippet(), c.chunk().pageNo(), round(c.raw())));
             }
         }
-        return out;
+        return qualityTrim(out);
     }
 
     /** 重排是否可用（决定 no-evidence 判定采用哪套分数口径）。 */
     public boolean rerankConfigured() {
         return rerankClient.configured();
+    }
+
+    /**
+     * 质量断崖截断：按分数降序检查相邻两条，若某条分数比前一条低超过
+     * {@link #QUALITY_CLIFF_DECAY} 比例，视为相关性断崖，从这条起全部丢弃。
+     * 首条永远保留（已过入选规则），证据数量随检索质量伸缩。
+     */
+    private static List<RetrievedChunk> qualityTrim(List<RetrievedChunk> out) {
+        if (out.size() <= 1) {
+            return out;
+        }
+        var sorted = new ArrayList<>(out);
+        sorted.sort((a, b) -> Double.compare(b.score(), a.score()));
+        var trimmed = new ArrayList<RetrievedChunk>(sorted.size());
+        trimmed.add(sorted.get(0));
+        for (int i = 1; i < sorted.size(); i++) {
+            RetrievedChunk prev = trimmed.get(trimmed.size() - 1);
+            if (sorted.get(i).score() < prev.score() * (1d - QUALITY_CLIFF_DECAY)) {
+                break; // 断崖：后面只会更弱，全部丢弃
+            }
+            trimmed.add(sorted.get(i));
+        }
+        return trimmed;
     }
 
     /** 证据最低有效分（与 fuse 输出的分数同口径）：工具路与澄清判定共用。 */

@@ -16,7 +16,7 @@ class FileSessionRepositoryTest {
     Path dir;
 
     @Test
-    void persistsAndRestoresAcrossInstances() {
+    void persistsAndRestoresMetadataOnlyAcrossInstances() {
         FileSessionRepository first = new FileSessionRepository(dir);
         var s = first.create("u1", "web");
         s.setRollingSummary("sum-v1");
@@ -29,10 +29,10 @@ class FileSessionRepositoryTest {
         var restored = second.find(s.id()).orElseThrow();
         assertEquals("u1", restored.userId());
         assertEquals("web", restored.channel());
-        assertEquals("sum-v1", restored.rollingSummary());
         assertEquals("SKU-9", restored.slots().get(SlotMemory.LAST_PRODUCT_SKU).orElse(null));
-        assertEquals(1, restored.history().size());
-        assertEquals("你好", restored.history().getFirst().userPreview());
+        // 不变量：快照只承载元数据；原文与摘要是 append-only 归档的事实源，不随会话快照落盘。
+        assertTrue(restored.history().isEmpty(), "会话快照不得承载原文投影");
+        assertTrue(restored.rollingSummary().isBlank(), "摘要只存在于归档检查点");
     }
 
     @Test

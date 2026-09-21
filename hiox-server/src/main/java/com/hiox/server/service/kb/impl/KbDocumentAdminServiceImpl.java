@@ -18,7 +18,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -126,9 +125,12 @@ public class KbDocumentAdminServiceImpl implements KbDocumentAdminService {
 
     @Override
     public KbStatsVO stats() {
-        var docs = new LinkedHashMap<String, Integer>();
-        kbChunks.all().forEach(c -> docs.merge(c.docId(), 1, Integer::sum));
-        return new KbStatsVO(kbChunks.count(), docs);
+        var counts = new java.util.LinkedHashMap<String, Integer>();
+        kbChunks.all().forEach(c -> counts.merge(c.docId(), 1, Integer::sum));
+        var documents = counts.entrySet().stream()
+                .map(e -> new KbStatsVO.DocChunkCount(e.getKey(), e.getValue()))
+                .toList();
+        return new KbStatsVO(kbChunks.count(), documents);
     }
 
     @Override

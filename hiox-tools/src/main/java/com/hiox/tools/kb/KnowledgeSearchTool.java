@@ -28,7 +28,7 @@ public final class KnowledgeSearchTool implements AgentTool {
     private final HybridFusion fusion;
 
     public KnowledgeSearchTool(ExtensionRegistry registry) {
-        this(registry, new HybridFusion(com.hiox.model.rerank.RerankClient.noop(), 60, 24, 0.30d));
+        this(registry, new HybridFusion(com.hiox.model.rerank.RerankClient.noop(), 60, 24, 0.30d, 0.45d));
     }
 
     public KnowledgeSearchTool(ExtensionRegistry registry, HybridFusion fusion) {

@@ -37,13 +37,17 @@ public class TitleServiceImpl implements TitleService {
     private static final Duration BREAKER_OPEN = Duration.ofSeconds(120);
 
     private final SessionRepository sessions;
+    /** 首轮原文的事实源：标题是派生展示数据，必须读 append-only 归档而不是投影缓存。 */
+    private final com.hiox.agent.context.archive.ContextArchive archive;
     /** priority 升序；末位为"现有兜底策略"（接口约定永不失败）。 */
     private final List<TitleGenerator> providers;
     private final Map<String, CircuitBreaker> breakers = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
-    public TitleServiceImpl(SessionRepository sessions, List<TitleGenerator> providers) {
+    public TitleServiceImpl(SessionRepository sessions, List<TitleGenerator> providers,
+                            com.hiox.agent.context.archive.ContextArchive archive) {
         this.sessions = sessions;
+        this.archive = archive;
         this.providers = providers.stream()
                 .sorted(Comparator.comparingInt(TitleGenerator::priorityOf))
                 .toList();
@@ -59,18 +63,25 @@ public class TitleServiceImpl implements TitleService {
             return CompletableFuture.completedFuture(null);
         }
         SessionState state = stateOpt.get();
-        var firstTurn = state.history().peekFirst();
-        if (firstTurn == null) {
+        String firstUserText;
+        try {
+            firstUserText = archive.read(conversationId, -1, 1).stream()
+                    .findFirst().map(com.hiox.agent.context.archive.ContextArchive.Turn::user).orElse(null);
+        } catch (RuntimeException archiveUnavailable) {
+            log.warn("[title] 读取首轮原文失败，跳过标题生成: {}", archiveUnavailable.getClass().getSimpleName());
+            return CompletableFuture.completedFuture(null);
+        }
+        if (firstUserText == null || firstUserText.isBlank()) {
             return CompletableFuture.completedFuture(null);
         }
         // 同步兜底：现有策略立即生效（兜底实现约定不抛异常，此处仅满足受检签名）
         try {
-            applyTitle(state, fallback().generateTitle(firstTurn.userPreview(), Duration.ZERO));
+            applyTitle(state, fallback().generateTitle(firstUserText, Duration.ZERO));
         } catch (Exception neverThrown) {
             log.warn("[title] fallback provider unexpectedly threw: {}", neverThrown.toString());
         }
         // 异步升级：LLM 优先，失败熔断滑落
-        return CompletableFuture.runAsync(() -> upgradeTitle(conversationId, firstTurn.userPreview()), executor);
+        return CompletableFuture.runAsync(() -> upgradeTitle(conversationId, firstUserText), executor);
     }
 
     @Override

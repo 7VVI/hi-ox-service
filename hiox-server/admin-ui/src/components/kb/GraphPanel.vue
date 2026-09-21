@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
-import { RefreshCw, Sparkles, Save, Play, Info, Database } from 'lucide-vue-next'
+import { RefreshCw, Sparkles, Save, Play, Info, Database, Settings2, X } from 'lucide-vue-next'
 import { api } from '@/api'
 import { showToast } from '@/hooks/useToast'
 import type { KbDoc } from '@/types/admin'
@@ -22,6 +22,8 @@ const relationTypes = ref<RelationTypeDef[]>([])
 const ontologyLoading = ref(false)
 const ontologySaving = ref(false)
 const suggesting = ref(false)
+/** 本体编辑弹窗：低频配置操作收进弹窗，图谱画布常态占满面板 */
+const ontologyModal = ref(false)
 
 async function loadOntology(): Promise<void> {
   ontologyLoading.value = true
@@ -82,6 +84,7 @@ async function saveOntology(): Promise<void> {
       body: JSON.stringify({ ontology: buildOntologyJson() }),
     })
     applyOntology(d.ontology || {})
+    ontologyModal.value = false
     showToast('本体已保存，重建后按新本体抽取', 'success')
   } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
   finally { ontologySaving.value = false }
@@ -118,7 +121,13 @@ const toggling = ref(false)
 async function toggleGraph(on: boolean): Promise<void> {
   await saveLibFlags({ graphEnabled: on ? 1 : 0 })
   info.value.graphEnabled = on ? 1 : 0
-  if (on) showToast('图谱已开启：库内文档将进入抽取队列', 'success')
+  if (on) {
+    showToast('图谱已开启：库内文档将进入抽取队列', 'success')
+    // 画布由隐藏转可见：等 DOM 显示后重算 echarts 尺寸
+    await nextTick()
+    chart?.resize()
+    void loadGraph()
+  }
 }
 
 async function toggleWiki(on: boolean): Promise<void> {
@@ -318,6 +327,13 @@ const graphDisabled = computed(() => !info.value.graphEnabled)
       <span class="pill" :class="info.neo4jAvailable ? 'pill-green' : 'pill-slate'">
         {{ info.neo4jAvailable ? 'Neo4j 已连接' : 'Neo4j 未连接' }}
       </span>
+      <button class="btn-ghost inline-flex items-center gap-1.5 text-[12.5px]" @click="ontologyModal = true">
+        <Settings2 class="w-3.5 h-3.5" /> 本体配置
+        <span class="pill" :class="info.autoDetect ? 'pill-blue' : 'pill-green'"
+              :title="info.autoDetect ? '未配置本体时，每个文档按内容自动识别最合适的模板' : '抽取时模型只能使用清单内的实体/关系类型'">
+          {{ info.autoDetect ? '按内容自动识别' : `已配置 ${entityTypes.length} 实体 / ${relationTypes.length} 关系` }}
+        </span>
+      </button>
       <div v-if="stats" class="flex items-center gap-4 ml-auto">
         <div class="text-center"><div class="text-[16px] font-bold text-slate-700">{{ stats.nodes }}</div><div class="text-[10.5px] text-slate-400">实体</div></div>
         <div class="text-center"><div class="text-[16px] font-bold text-slate-700">{{ stats.relations }}</div><div class="text-[10.5px] text-slate-400">关系</div></div>
@@ -327,120 +343,24 @@ const graphDisabled = computed(() => !info.value.graphEnabled)
       <Info class="w-3.5 h-3.5" /> 未连接 Neo4j：请在部署 Neo4j 后于 application.yml 开启 hiox.graph.enabled 并重启服务。
     </p>
 
-    <!-- 本体编辑 -->
-    <div class="rounded-xl border border-slate-200/70">
-      <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100">
-        <span class="text-[13px] font-bold text-slate-700">本体（Ontology）</span>
-        <span v-if="info.autoDetect" class="pill pill-blue" title="未配置本体时，每个文档按内容自动识别最合适的模板">未配置 · 按内容自动识别</span>
-        <div class="ml-auto flex items-center gap-2">
-          <button class="btn-ghost inline-flex items-center gap-1.5 text-[12.5px]" :disabled="suggesting" @click="suggestOntology">
-            <Sparkles class="w-3.5 h-3.5" :class="{ 'animate-spin': suggesting }" /> AI 建议
-          </button>
-          <button class="btn-primary inline-flex items-center gap-1.5 text-[12.5px]" :disabled="ontologySaving" @click="saveOntology">
-            <Save class="w-3.5 h-3.5" /> 保存本体
-          </button>
-        </div>
-      </div>
-      <div class="p-4 space-y-4">
-        <!-- 内置模板：一键套用到编辑器（保存后生效） -->
-        <div v-if="info.presets.length">
-          <div class="flex items-center gap-2 mb-1.5">
-            <span class="text-[12.5px] font-bold text-slate-500">本体模板</span>
-            <span class="text-[11px] text-slate-400">未配置时按文档内容自动识别套用；也可手动选定后保存</span>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            <button v-for="p in info.presets" :key="p.id" class="pill pill-slate hover:pill-blue border border-slate-200 cursor-pointer bg-white"
-                    :title="p.description" @click="applyPreset(p)">{{ p.name }}</button>
-          </div>
-        </div>
-        <div>
-          <div class="flex items-center gap-2 mb-2">
-            <span class="text-[12.5px] font-bold text-slate-500">实体类型</span>
-            <button class="text-[11.5px] text-indigo-500 hover:underline bg-transparent border-none cursor-pointer" @click="addEntityType">+ 添加</button>
-          </div>
-          <div class="space-y-1.5">
-            <div v-for="(t, i) in entityTypes" :key="i" class="grid grid-cols-[140px_1fr_220px_32px] gap-2">
-              <input v-model="t.name" class="text-input text-[12.5px]" placeholder="类型名（如 产品）">
-              <input v-model="t.description" class="text-input text-[12.5px]" placeholder="类型描述（帮助模型理解）">
-              <input v-model="t.propsText" class="text-input text-[12.5px]" placeholder="属性，用 | 分隔">
-              <button class="text-slate-300 hover:text-red-500 bg-transparent border-none cursor-pointer text-[13px]" title="删除" @click="entityTypes.splice(i, 1)">✕</button>
-            </div>
-            <p v-if="!entityTypes.length" class="text-[12px] text-slate-400">暂无实体类型（空 = 自由抽取）</p>
-          </div>
-        </div>
-        <div>
-          <div class="flex items-center gap-2 mb-2">
-            <span class="text-[12.5px] font-bold text-slate-500">关系类型</span>
-            <button class="text-[11.5px] text-indigo-500 hover:underline bg-transparent border-none cursor-pointer" @click="addRelationType">+ 添加</button>
-          </div>
-          <div class="space-y-1.5">
-            <div v-for="(t, i) in relationTypes" :key="i" class="grid grid-cols-[130px_1fr_140px_140px_32px] gap-2">
-              <input v-model="t.name" class="text-input text-[12.5px]" placeholder="关系名（如 包含）">
-              <input v-model="t.description" class="text-input text-[12.5px]" placeholder="关系描述">
-              <select v-model="t.source" class="text-input text-[12.5px]">
-                <option value="">源头不限</option>
-                <option v-for="et in entityTypes.filter(x => x.name.trim())" :key="et.name" :value="et.name">{{ et.name }}</option>
-              </select>
-              <select v-model="t.target" class="text-input text-[12.5px]">
-                <option value="">目标不限</option>
-                <option v-for="et in entityTypes.filter(x => x.name.trim())" :key="et.name" :value="et.name">{{ et.name }}</option>
-              </select>
-              <button class="text-slate-300 hover:text-red-500 bg-transparent border-none cursor-pointer text-[13px]" title="删除" @click="relationTypes.splice(i, 1)">✕</button>
-            </div>
-            <p v-if="!relationTypes.length" class="text-[12px] text-slate-400">暂无关系类型（空 = 自由抽取）</p>
-          </div>
-        </div>
-        <p class="text-[11.5px] text-slate-400">抽取时模型只能使用清单内的实体/关系类型；关系两端类型不符时按声明类型自动补建端点。</p>
-      </div>
-    </div>
-
-    <!-- 文档抽取状态 -->
-    <div class="rounded-xl border border-slate-200/70 overflow-hidden">
-      <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100">
-        <span class="text-[13px] font-bold text-slate-700">文档抽取状态</span>
-        <button class="ml-auto btn-ghost inline-flex items-center gap-1.5 text-[12.5px]"
-                :disabled="rebuilding === 'all' || !info.neo4jAvailable" @click="rebuild()">
-          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': rebuilding === 'all' }" /> 全部重建
-        </button>
-      </div>
-      <table class="w-full text-[12.5px]">
-        <thead><tr class="text-left text-slate-400 border-b border-slate-100">
-          <th class="px-4 py-2 font-normal">文档</th><th class="px-4 py-2 font-normal">图谱状态</th><th class="px-4 py-2 font-normal w-[90px]">操作</th>
-        </tr></thead>
-        <tbody>
-          <tr v-for="d in docs" :key="d.docId" class="border-b border-slate-50 last:border-0">
-            <td class="px-4 py-2 text-slate-700 truncate max-w-[380px]">{{ d.title || d.fileName || d.docId }}</td>
-            <td class="px-4 py-2">
-              <span class="pill" :class="statusMeta(d.graphStatus)[1]" :title="d.graphError || ''">{{ statusMeta(d.graphStatus)[0] }}</span>
-            </td>
-            <td class="px-4 py-2">
-              <button class="text-indigo-500 hover:underline bg-transparent border-none cursor-pointer text-[12px] disabled:text-slate-300"
-                      :disabled="rebuilding === d.docId" @click="rebuild(d.docId)">重建</button>
-            </td>
-          </tr>
-          <tr v-if="!docs.length"><td colspan="3" class="px-4 py-6 text-center text-slate-400">库内暂无文档</td></tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- 图谱画布 + 实体详情 -->
-    <div class="rounded-xl border border-slate-200/70 overflow-hidden">
-      <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100">
+    <!-- 图谱画布 + 实体详情（占满面板主体） -->
+    <div class="rounded-xl border border-slate-200/70 overflow-hidden flex flex-col" style="height: calc(100vh - 260px); min-height: 560px;">
+      <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100 shrink-0">
         <span class="text-[13px] font-bold text-slate-700">图谱预览</span>
         <span class="text-[11px] text-slate-400">按度数取前 300 实体 · 点击节点查看详情 · 滚轮缩放 / 拖拽平移</span>
         <button class="ml-auto btn-ghost inline-flex items-center gap-1.5 text-[12.5px]" :disabled="graphLoading || graphDisabled" @click="loadGraph">
           <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': graphLoading }" /> 刷新
         </button>
       </div>
-      <div class="flex">
+      <div class="flex flex-1 min-h-0">
         <div class="flex-1 min-w-0">
-          <div v-show="!graphDisabled" ref="canvasEl" class="w-full h-[480px]"></div>
-          <div v-if="graphDisabled" class="h-[480px] flex flex-col items-center justify-center text-slate-400 gap-2">
+          <div v-show="!graphDisabled" ref="canvasEl" class="w-full h-full" style="min-height: 520px;"></div>
+          <div v-if="graphDisabled" class="h-full flex flex-col items-center justify-center text-slate-400 gap-2" style="min-height: 520px;">
             <Database class="w-10 h-10 text-slate-200" />
             <p class="text-[13px]">开启图谱开关并连接 Neo4j 后查看</p>
           </div>
         </div>
-        <div class="w-[300px] shrink-0 border-l border-slate-100 overflow-y-auto max-h-[480px]">
+        <div class="w-[300px] shrink-0 border-l border-slate-100 overflow-y-auto">
           <div v-if="detailLoading" class="p-4 text-[12.5px] text-slate-400">加载中…</div>
           <div v-else-if="detail" class="p-4 space-y-3">
             <div>
@@ -474,5 +394,106 @@ const graphDisabled = computed(() => !info.value.graphEnabled)
         </div>
       </div>
     </div>
+
+    <!-- 文档抽取状态 -->
+    <div class="rounded-xl border border-slate-200/70 overflow-hidden">
+      <div class="px-4 py-3 flex items-center gap-2 border-b border-slate-100">
+        <span class="text-[13px] font-bold text-slate-700">文档抽取状态</span>
+        <button class="ml-auto btn-ghost inline-flex items-center gap-1.5 text-[12.5px]"
+                :disabled="rebuilding === 'all' || !info.neo4jAvailable" @click="rebuild()">
+          <RefreshCw class="w-3.5 h-3.5" :class="{ 'animate-spin': rebuilding === 'all' }" /> 全部重建
+        </button>
+      </div>
+      <table class="w-full text-[12.5px]">
+        <thead><tr class="text-left text-slate-400 border-b border-slate-100">
+          <th class="px-4 py-2 font-normal">文档</th><th class="px-4 py-2 font-normal">图谱状态</th><th class="px-4 py-2 font-normal w-[90px]">操作</th>
+        </tr></thead>
+        <tbody>
+          <tr v-for="d in docs" :key="d.docId" class="border-b border-slate-50 last:border-0">
+            <td class="px-4 py-2 text-slate-700 truncate max-w-[380px]">{{ d.title || d.fileName || d.docId }}</td>
+            <td class="px-4 py-2">
+              <span class="pill" :class="statusMeta(d.graphStatus)[1]" :title="d.graphError || ''">{{ statusMeta(d.graphStatus)[0] }}</span>
+            </td>
+            <td class="px-4 py-2">
+              <button class="text-indigo-500 hover:underline bg-transparent border-none cursor-pointer text-[12px] disabled:text-slate-300"
+                      :disabled="rebuilding === d.docId" @click="rebuild(d.docId)">重建</button>
+            </td>
+          </tr>
+          <tr v-if="!docs.length"><td colspan="3" class="px-4 py-6 text-center text-slate-400">库内暂无文档</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- 本体配置弹窗 -->
+    <Teleport to="body">
+      <div v-if="ontologyModal" class="fixed inset-0 z-[4200] bg-black/45 flex items-center justify-center p-4" @click.self="ontologyModal = false">
+        <div class="bg-white rounded-xl w-[780px] max-w-[94vw] max-h-[88vh] flex flex-col shadow-2xl">
+          <div class="px-5 py-4 border-b border-slate-100 flex items-center shrink-0">
+            <div class="font-bold text-[15px]">本体配置（Ontology）</div>
+            <span v-if="info.autoDetect" class="pill pill-blue ml-2" title="未配置本体时，每个文档按内容自动识别最合适的模板">未配置 · 按内容自动识别</span>
+            <button class="toolbar-icon-btn ml-auto" @click="ontologyModal = false"><X class="w-4 h-4" /></button>
+          </div>
+          <div class="p-5 space-y-4 overflow-y-auto">
+            <!-- 内置模板：一键套用到编辑器（保存后生效） -->
+            <div v-if="info.presets.length">
+              <div class="flex items-center gap-2 mb-1.5">
+                <span class="text-[12.5px] font-bold text-slate-500">本体模板</span>
+                <span class="text-[11px] text-slate-400">未配置时按文档内容自动识别套用；也可手动选定后保存</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <button v-for="p in info.presets" :key="p.id" class="pill pill-slate hover:pill-blue border border-slate-200 cursor-pointer bg-white"
+                        :title="p.description" @click="applyPreset(p)">{{ p.name }}</button>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-center gap-2 mb-2">
+                <span class="text-[12.5px] font-bold text-slate-500">实体类型</span>
+                <button class="text-[11.5px] text-indigo-500 hover:underline bg-transparent border-none cursor-pointer" @click="addEntityType">+ 添加</button>
+              </div>
+              <div class="space-y-1.5">
+                <div v-for="(t, i) in entityTypes" :key="i" class="grid grid-cols-[140px_1fr_220px_32px] gap-2">
+                  <input v-model="t.name" class="text-input text-[12.5px]" placeholder="类型名（如 产品）">
+                  <input v-model="t.description" class="text-input text-[12.5px]" placeholder="类型描述（帮助模型理解）">
+                  <input v-model="t.propsText" class="text-input text-[12.5px]" placeholder="属性，用 | 分隔">
+                  <button class="text-slate-300 hover:text-red-500 bg-transparent border-none cursor-pointer text-[13px]" title="删除" @click="entityTypes.splice(i, 1)">✕</button>
+                </div>
+                <p v-if="!entityTypes.length" class="text-[12px] text-slate-400">暂无实体类型（空 = 自由抽取）</p>
+              </div>
+            </div>
+            <div>
+              <div class="flex items-center gap-2 mb-2">
+                <span class="text-[12.5px] font-bold text-slate-500">关系类型</span>
+                <button class="text-[11.5px] text-indigo-500 hover:underline bg-transparent border-none cursor-pointer" @click="addRelationType">+ 添加</button>
+              </div>
+              <div class="space-y-1.5">
+                <div v-for="(t, i) in relationTypes" :key="i" class="grid grid-cols-[130px_1fr_140px_140px_32px] gap-2">
+                  <input v-model="t.name" class="text-input text-[12.5px]" placeholder="关系名（如 包含）">
+                  <input v-model="t.description" class="text-input text-[12.5px]" placeholder="关系描述">
+                  <select v-model="t.source" class="text-input text-[12.5px]">
+                    <option value="">源头不限</option>
+                    <option v-for="et in entityTypes.filter(x => x.name.trim())" :key="et.name" :value="et.name">{{ et.name }}</option>
+                  </select>
+                  <select v-model="t.target" class="text-input text-[12.5px]">
+                    <option value="">目标不限</option>
+                    <option v-for="et in entityTypes.filter(x => x.name.trim())" :key="et.name" :value="et.name">{{ et.name }}</option>
+                  </select>
+                  <button class="text-slate-300 hover:text-red-500 bg-transparent border-none cursor-pointer text-[13px]" title="删除" @click="relationTypes.splice(i, 1)">✕</button>
+                </div>
+                <p v-if="!relationTypes.length" class="text-[12px] text-slate-400">暂无关系类型（空 = 自由抽取）</p>
+              </div>
+            </div>
+            <p class="text-[11.5px] text-slate-400">抽取时模型只能使用清单内的实体/关系类型；关系两端类型不符时按声明类型自动补建端点。</p>
+          </div>
+          <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2 shrink-0">
+            <button class="btn-ghost inline-flex items-center gap-1.5 text-[12.5px]" :disabled="suggesting" @click="suggestOntology">
+              <Sparkles class="w-3.5 h-3.5" :class="{ 'animate-spin': suggesting }" /> AI 建议
+            </button>
+            <button class="btn-primary inline-flex items-center gap-1.5 text-[12.5px]" :disabled="ontologySaving" @click="saveOntology">
+              <Save class="w-3.5 h-3.5" /> {{ ontologySaving ? '保存中…' : '保存本体' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>

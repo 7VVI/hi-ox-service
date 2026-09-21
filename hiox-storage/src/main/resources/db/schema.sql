@@ -52,19 +52,8 @@ CREATE TABLE IF NOT EXISTS chat_conversation (
   KEY idx_chat_conversation_active (last_active_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 近期对话快照（全量流水见 chat_rollout_event）
-CREATE TABLE IF NOT EXISTS chat_conversation_history (
-  conversation_id VARCHAR(64) NOT NULL,
-  turn_seq        BIGINT      NOT NULL,
-  user_preview    LONGTEXT    NOT NULL,
-  assistant_digest LONGTEXT   NOT NULL,
-  injected_messages JSON,                                -- 本轮注入消息正文（XML包裹Markdown），重放保持原位
-  created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (conversation_id, turn_seq),
-  CONSTRAINT fk_chat_history_conversation FOREIGN KEY (conversation_id)
-    REFERENCES chat_conversation(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
+-- 注意：原始对话与摘要的唯一事实源是 chat_context_turn / chat_context_checkpoint（append-only），
+-- 会话表只承载元数据；后台审计与轮次统计直接读归档表。
 CREATE TABLE IF NOT EXISTS chat_rollout_event (
   conversation_id VARCHAR(64) NOT NULL,
   seq             BIGINT      NOT NULL,
@@ -83,7 +72,7 @@ CREATE TABLE IF NOT EXISTS chat_rollout_event (
 CREATE TABLE IF NOT EXISTS chat_turn_span (
   span_id         VARCHAR(64)  NOT NULL,
   conversation_id VARCHAR(64)  NOT NULL,
-  turn_seq        BIGINT       NOT NULL,               -- 对齐 chat_conversation_history.turn_seq
+  turn_seq        BIGINT       NOT NULL,               -- 对齐 chat_context_turn.turn_seq
   parent_span_id  VARCHAR(64),                         -- 根 span 为空；树关系由父子 id 构成
   name            VARCHAR(96)  NOT NULL,               -- turn / llm.call / tool.execute…
   kind            VARCHAR(16)  NOT NULL,               -- TURN / LLM / TOOL / STEP
@@ -235,13 +224,13 @@ CREATE TABLE IF NOT EXISTS ops_ticket (
   created_at      DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- 点赞点踩反馈：一轮一评（turn_seq 对齐 chat_conversation_history），
+-- 点赞点踩反馈：一轮一评（turn_seq 对齐 chat_context_turn），
 -- UNIQUE(conversation_id, turn_seq) 保证「确认后不可再次反馈」且写入幂等（first-wins）。
 -- turn_id 存客户端上报的会话内轮次 id（t_xxx，便于与 rollout 事件对账），可空。
 CREATE TABLE IF NOT EXISTS ops_feedback (
   feedback_id     BIGINT       PRIMARY KEY,              -- Leaf 号段：ops_feedback
   conversation_id VARCHAR(64)  NOT NULL,
-  turn_seq        BIGINT       NOT NULL,                 -- 轮次序号（对齐 chat_conversation_history.turn_seq）
+  turn_seq        BIGINT       NOT NULL,                 -- 轮次序号（对齐 chat_context_turn.turn_seq）
   turn_id         VARCHAR(64),                           -- 会话内轮次 id（t_xxx）
   rating          VARCHAR(8)   NOT NULL,                 -- good/bad
   tag             VARCHAR(32),
@@ -323,6 +312,23 @@ CREATE TABLE IF NOT EXISTS sys_skill (
 INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
   ('skill', 100000, 50, 'SKILL ID');
 
+-- --------------------------------------------------------------- 后台管理用户（sa-token 登录）
+-- 管理台账号（无角色体系，登录即全量管理权限）；密码为 BCrypt 哈希（sa-token BCrypt 工具校验）。
+-- 内置管理员 admin 由 AuthDbMigrator 以 INSERT IGNORE 幂等种子（密码现场哈希，schema 里不存明文/hash）。
+CREATE TABLE IF NOT EXISTS sys_user (
+  user_id     BIGINT        PRIMARY KEY,                -- Leaf 号段：sys_user
+  username    VARCHAR(64)   NOT NULL,                   -- 登录名（唯一）
+  password    VARCHAR(128)  NOT NULL,                   -- BCrypt 哈希（sa-token BCrypt.checkpw 校验）
+  nickname    VARCHAR(64)   NOT NULL DEFAULT '',        -- 显示名
+  enabled     TINYINT       NOT NULL DEFAULT 1,         -- 启用：0=禁用（拒绝登录）
+  created_at  DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at  DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  UNIQUE KEY uk_sys_user_username (username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+INSERT IGNORE INTO leaf_alloc(biz_tag, max_id, step, description) VALUES
+  ('sys_user', 100000, 50, 'SYS USER ID');
+
 -- --------------------------------------------------------------- 原文归档（独立于可裁剪工作上下文）
 -- 专用会话锁行，不设置会话级联外键，原文永久保留；NO PAD 二进制排序隔离会话标识。
 CREATE TABLE IF NOT EXISTS chat_context_head (
@@ -336,6 +342,7 @@ CREATE TABLE IF NOT EXISTS chat_context_turn (
   assistant_text LONGTEXT,
   messages_json LONGTEXT NOT NULL,
   active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (session_id, turn_seq),
   KEY idx_context_turn_active (session_id, active, turn_seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

@@ -3,14 +3,14 @@
 <mapper namespace="com.hiox.storage.mysql.mapper.ConsoleQueryMapper">
 
     <!-- 会话分页（最近活跃在前，NULL 靠后），支持按会话 ID/标题/用户模糊搜索 + 创建时间范围过滤；附轮次数。
-         LIMIT 与 count 由 MyBatis-Plus 分页插件自动拼接 -->
+         轮次数来自 append-only 归档（只计 active 分支）；LIMIT 与 count 由 MyBatis-Plus 分页插件自动拼接 -->
     <select id="selectConversationPage" resultType="com.hiox.storage.mysql.vo.ConversationRowVO">
         SELECT c.id                                              AS id,
                c.title                                           AS title,
                c.user_id                                         AS userId,
                c.channel                                         AS channel,
-               (SELECT count(*) FROM chat_conversation_history h
-                 WHERE h.conversation_id = c.id)                 AS turnCount,
+               (SELECT count(*) FROM chat_context_turn t
+                 WHERE t.session_id = c.id AND t.active = TRUE)  AS turnCount,
                DATE_FORMAT(c.created_at, '%Y-%m-%d %H:%i')       AS createdAt,
                DATE_FORMAT(c.last_active_at, '%Y-%m-%d %H:%i')   AS lastActiveAt
         FROM chat_conversation c
@@ -42,14 +42,14 @@
         </if>
     </select>
 
-    <!-- 会话轮次（旧→新，审计阅读顺序） -->
+    <!-- 会话轮次（旧→新，审计阅读顺序）：读归档原文的 active 分支，字符串按展示长度截断 -->
     <select id="selectTurnsAsc" resultType="com.hiox.storage.mysql.vo.TurnRowVO">
-        SELECT turn_seq                                  AS turnSeq,
-               user_preview                              AS userPreview,
-               assistant_digest                          AS assistantDigest,
-               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS createdAt
-        FROM chat_conversation_history
-        WHERE conversation_id = #{id}
+        SELECT turn_seq                                       AS turnSeq,
+               LEFT(user_text, 200)                           AS userPreview,
+               LEFT(assistant_text, 500)                      AS assistantDigest,
+               DATE_FORMAT(created_at, '%Y-%m-%d %H:%i')      AS createdAt
+        FROM chat_context_turn
+        WHERE session_id = #{id} AND active = TRUE
         ORDER BY turn_seq ASC
     </select>
 
@@ -203,7 +203,7 @@
     <!-- ===================== 反馈效果 ===================== -->
 
     <!-- 反馈分页（最近反馈在前）：附带所属轮次的问题/回答摘要与会话标题；
-         轮次历史已滚动丢弃/降级未落历史的行 LEFT JOIN 后字段为 null，照常展示。
+         轮次原文来自 append-only 归档（含已 supersede 的轮次，用户当时评价的就是它），缺失则字段为 null。
          LIMIT 与 count 由 MyBatis-Plus 分页插件自动拼接 -->
     <select id="selectFeedbackPage" resultType="com.hiox.storage.mysql.vo.FeedbackRowVO">
         SELECT f.feedback_id            AS feedbackId,
@@ -212,12 +212,12 @@
                f.turn_seq               AS turnSeq,
                f.turn_id                AS turnId,
                f.rating                 AS rating,
-               h.user_preview           AS userPreview,
-               h.assistant_digest       AS assistantDigest,
+               LEFT(h.user_text, 200)   AS userPreview,
+               LEFT(h.assistant_text, 500) AS assistantDigest,
                DATE_FORMAT(f.created_at, '%Y-%m-%d %H:%i') AS createdAt
         FROM ops_feedback f
-        LEFT JOIN chat_conversation_history h
-          ON h.conversation_id = f.conversation_id AND h.turn_seq = f.turn_seq
+        LEFT JOIN chat_context_turn h
+          ON h.session_id = f.conversation_id AND h.turn_seq = f.turn_seq
         LEFT JOIN chat_conversation c ON c.id = f.conversation_id
         WHERE (#{query} = ''
            OR f.conversation_id LIKE CONCAT('%', #{query}, '%')

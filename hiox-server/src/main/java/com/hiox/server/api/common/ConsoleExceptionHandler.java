@@ -2,6 +2,7 @@ package com.hiox.server.api.common;
 
 import com.hiox.common.response.ResponseHelper;
 import com.hiox.common.response.Result;
+import cn.dev33.satoken.exception.NotLoginException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  *
  * <ul>
  *   <li>{@link ConsoleException}：业务失败，按其 status 输出（默认 400，notFound → 404）；</li>
+ *   <li>{@link NotLoginException}：sa-token 未登录/会话过期 → 401（前端据此跳登录页）；</li>
  *   <li>其余 Throwable：未预期异常，500 + 通用话术，详情进日志（不外泄堆栈）。</li>
  * </ul>
  */
@@ -27,6 +29,12 @@ public class ConsoleExceptionHandler {
     public ResponseEntity<Result<Void>> onConsole(ConsoleException e) {
         return ResponseEntity.status(e.status())
                 .body(ResponseHelper.fail(e.status() >= 500 ? Result.FAIL : e.status(), e.getMessage()));
+    }
+
+    @ExceptionHandler(NotLoginException.class)
+    public ResponseEntity<Result<Void>> onNotLogin(NotLoginException e) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(ResponseHelper.fail(401, "未登录或登录已过期"));
     }
 
     @ExceptionHandler(Exception.class)

@@ -88,11 +88,31 @@
         <span class="text-[#d9d9d9]">/</span>
         <span class="font-medium text-[#262626] truncate" id="breadcrumbCurrent">数据概览</span>
       </div>
+      <!-- 用户区：当前账号 + 退出登录（fetch /admin/api/auth/me 回填用户名，401 由页面跳转兜底） -->
+      <div class="ml-auto flex items-center gap-1.5 pl-2 flex-shrink-0">
+        <div class="flex items-center gap-2 h-[30px] px-2.5 rounded-full bg-[#f5f5f5]">
+          <div class="w-[20px] h-[20px] rounded-full bg-gradient-to-br from-[#1677ff] to-[#69b1ff] text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">A</div>
+          <span class="text-[12px] text-[#595959] font-medium" id="adminUserName">…</span>
+        </div>
+        <button type="button" class="top-icon-btn" title="退出登录" th:attr="onclick=|AdminUI.logout();return false|">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+        </button>
+      </div>
     </header>
 
     <!-- Vue 挂载点：五个视图（数据概览/对话审计/问答管理/知识中心/模型管理）的局部复杂交互 -->
     <div id="admin-app" class="flex-1 flex flex-col overflow-hidden min-h-0"></div>
   </main>
 </div>
+<script>
+  // 回填当前登录用户名（失败静默：401 时由后续任意接口的 401 兜底跳登录页）
+  fetch('/admin/api/auth/me', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(d => {
+      const name = d && d.code === 200 && d.data && (d.data.nickname || d.data.name)
+      if (name) document.getElementById('adminUserName').textContent = name
+    })
+    .catch(() => {})
+</script>
 </body>
 </html>
