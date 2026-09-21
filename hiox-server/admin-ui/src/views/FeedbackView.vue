@@ -2,7 +2,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import * as echarts from 'echarts'
 import { RotateCcw, Search as SearchIcon, ChevronLeft, ChevronRight, ThumbsDown, ThumbsUp, BarChart3, BadgeCheck } from 'lucide-vue-next'
-import StatCard from '@/components/StatCard.vue'
 import SearchBox from '@/components/SearchBox.vue'
 import DateRangePicker from '@/components/DateRangePicker.vue'
 import PageSizeSelect from '@/components/PageSizeSelect.vue'
@@ -104,7 +103,7 @@ function renderTrend(trend: FeedbackStats['trend']): void {
       top: 0, right: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect',
       textStyle: { color: '#64748b', fontSize: 11 },
     },
-    grid: { left: 40, right: 16, top: 30, bottom: 26 },
+    grid: { left: 34, right: 12, top: 26, bottom: 22 },
     xAxis: {
       type: 'category', boundaryGap: false, data: trend.map(t => t.day.slice(5)),
       axisLine: { lineStyle: { color: '#e2e8f0' } }, axisTick: { show: false },
@@ -145,24 +144,48 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col gap-4 overflow-y-auto p-6">
-    <!-- 指标卡 + 趋势图 -->
-    <div class="space-y-5 shrink-0">
-      <div class="grid grid-cols-2 xl:grid-cols-4 gap-5">
-        <StatCard label="反馈总数" :value="statTotal" :icon="BarChart3" bg="bg-indigo-50" fg="text-indigo-600"
-                  :trend="statTrend" :trend-up="true" sub="运营后台 · 全部会话" />
-        <StatCard label="好评" :value="statGood" :icon="ThumbsUp" bg="bg-emerald-50" fg="text-emerald-600"
-                  trend="good" :trend-up="true" sub="回答有帮助" />
-        <StatCard label="差评" :value="statBad" :icon="ThumbsDown" bg="bg-rose-50" fg="text-rose-600"
-                  trend="bad" :trend-up="false" sub="待优化样本" />
-        <StatCard label="好评率" :value="statRate" :icon="BadgeCheck" bg="bg-sky-50" fg="text-sky-600"
-                  trend="good / total" :trend-up="true" sub="全部反馈计算" />
+  <div class="flex-1 flex flex-col gap-4 overflow-hidden p-6 min-h-0">
+    <!-- 指标 + 趋势：压缩为一行，把首屏让给明细表 -->
+    <div class="flex gap-4 items-stretch shrink-0">
+      <!-- 紧凑指标 2×2 -->
+      <div class="w-[320px] shrink-0 grid grid-cols-2 gap-3">
+        <div class="rounded-xl border border-slate-200/70 bg-white p-3 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-indigo-50 text-indigo-600"><BarChart3 class="w-4 h-4" /></div>
+          <div class="min-w-0">
+            <div class="text-[18px] font-bold text-slate-800 leading-none">{{ statTotal }}</div>
+            <div class="text-[11px] text-slate-400 mt-1 truncate">反馈总数</div>
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-200/70 bg-white p-3 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-emerald-50 text-emerald-600"><ThumbsUp class="w-4 h-4" /></div>
+          <div class="min-w-0">
+            <div class="text-[18px] font-bold text-slate-800 leading-none">{{ statGood }}</div>
+            <div class="text-[11px] text-slate-400 mt-1 truncate">好评 · 有帮助</div>
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-200/70 bg-white p-3 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-rose-50 text-rose-600"><ThumbsDown class="w-4 h-4" /></div>
+          <div class="min-w-0">
+            <div class="text-[18px] font-bold text-slate-800 leading-none">{{ statBad }}</div>
+            <div class="text-[11px] text-slate-400 mt-1 truncate">差评 · 待优化</div>
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-200/70 bg-white p-3 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-sky-50 text-sky-600"><BadgeCheck class="w-4 h-4" /></div>
+          <div class="min-w-0">
+            <div class="text-[18px] font-bold text-slate-800 leading-none">{{ statRate }}</div>
+            <div class="text-[11px] text-slate-400 mt-1 truncate">好评率</div>
+          </div>
+        </div>
       </div>
-
-      <section class="card-r p-5">
-        <h3 class="text-[14px] font-bold text-slate-800">近 14 天好评 / 差评趋势</h3>
-        <p class="text-[11px] text-slate-400 mt-1 mb-1">按反馈提交日聚合</p>
-        <div id="fbTrend" class="w-full" style="height:230px"></div>
+      <!-- 趋势图 -->
+      <section class="card-r flex-1 min-w-0 px-4 pt-3 pb-1 flex flex-col">
+        <div class="flex items-center gap-2 shrink-0">
+          <h3 class="text-[13px] font-bold text-slate-800">近 14 天好评 / 差评趋势</h3>
+          <span class="text-[11px] text-slate-400">按反馈提交日聚合</span>
+          <span class="ml-auto text-[11px] text-slate-400 truncate">{{ statTrend }}</span>
+        </div>
+        <div id="fbTrend" class="w-full flex-1 min-h-0" style="height:170px"></div>
       </section>
     </div>
 
@@ -183,7 +206,7 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
     </div>
 
     <!-- 反馈明细表 -->
-    <div class="card-r flex-1 flex flex-col overflow-hidden">
+    <div class="card-r flex-1 min-h-0 flex flex-col overflow-hidden">
       <div class="px-5 py-3 flex flex-wrap items-center gap-3 border-b border-slate-100 shrink-0">
         <h1 class="text-[15px] font-bold text-slate-800">反馈效果</h1>
         <span class="text-[12px] text-slate-400">点赞 / 点踩明细（一轮一评，含所属对话轮次）</span>
