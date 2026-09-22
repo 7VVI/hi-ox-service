@@ -12,6 +12,7 @@ import KbView from '@/views/KbView.vue'
 import ModelsView from '@/views/ModelsView.vue'
 import SkillsView from '@/views/SkillsView.vue'
 import PluginsView from '@/views/PluginsView.vue'
+import SysUsersView from '@/views/SysUsersView.vue'
 
 const VIEWS = {
   overview: OverviewView,
@@ -22,6 +23,7 @@ const VIEWS = {
   models: ModelsView,
   skills: SkillsView,
   plugins: PluginsView,
+  'settings-users': SysUsersView,
 } as const
 
 type ViewKey = keyof typeof VIEWS
@@ -39,6 +41,15 @@ watchEffect(() => {
   const view = store.view
   document.querySelectorAll('#sideNav .nav-item').forEach(a =>
     a.classList.toggle('nav-active', (a as HTMLElement).dataset.view === view))
+  // 二级菜单激活时，所属一级分组文字也点亮（如 settings-* → 系统设置）
+  const groupKey = view.split('-')[0]
+  document.querySelectorAll('#sideNav .nav-group-parent').forEach(a => {
+    const group = (a as HTMLElement).dataset.group || ''
+    a.classList.toggle('nav-active-text', group !== '' && view.startsWith(group + '-'))
+    // 有子项激活时自动展开该分组
+    const sub = document.getElementById('nav-sub-' + group)
+    if (sub && view.startsWith(group + '-')) sub.classList.remove('nav-sub-collapsed')
+  })
   const crumb = document.getElementById('breadcrumbCurrent')
   if (crumb) crumb.textContent = VIEW_NAMES[view] || view
 })

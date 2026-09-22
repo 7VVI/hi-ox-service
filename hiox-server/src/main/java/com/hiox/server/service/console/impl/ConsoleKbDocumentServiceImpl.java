@@ -98,6 +98,22 @@ public class ConsoleKbDocumentServiceImpl implements ConsoleKbDocumentService {
     }
 
     @Override
+    public KbSliceSavedVO reslice(String docId) {
+        var doc = kbDocuments.selectById(docId);
+        if (doc == null) {
+            throw ConsoleException.notFound("文档");
+        }
+        if (doc.getOssKey() == null || doc.getOssKey().isBlank()) {
+            throw new ConsoleException("该文档没有归档原文件，无法重切（请重新上传）");
+        }
+        // 任务置回队列（保留当前 chunk_count 供失败回滚展示），Worker 3s 内按当前配置重跑
+        kbDocuments.updateTaskState(docId, "PENDING", 0, "", doc.getChunkCount());
+        SliceMode effective = SliceMode.of(doc.getSliceMode());
+        log.info("[kb-ingest] 文档 {} 已手动重新入队重切（模式 {}）", docId, effective.name());
+        return new KbSliceSavedVO(effective.name());
+    }
+
+    @Override
     public ResponseEntity<byte[]> loadFile(String docId) {
         KbDocVO meta;
         try {

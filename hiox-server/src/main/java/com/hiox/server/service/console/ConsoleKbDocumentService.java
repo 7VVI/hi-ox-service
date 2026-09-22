@@ -16,6 +16,12 @@ public interface ConsoleKbDocumentService {
     /** 保存文档切片策略，返回实际生效模式（AUTO 解析为库默认）。 */
     KbSliceSavedVO saveSliceConfig(String docId, KbDocSliceReqVO req);
 
+    /**
+     * 立即重新切片：按已归档原文件与当前切片配置，把任务置回队列由摄取 Worker 重跑
+     * （解析→切片→向量化→派生任务）。用于存量文档吃到切片器修复/新配置。
+     */
+    KbSliceSavedVO reslice(String docId);
+
     /** 原文件回源（inline 响应）；未归档抛 404 业务异常。 */
     ResponseEntity<byte[]> loadFile(String docId);
 

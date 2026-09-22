@@ -12,6 +12,16 @@
   .top-icon-btn { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; border-radius: 8px; color: #595959; cursor: pointer; transition: .15s; flex-shrink: 0; }
   .top-icon-btn:hover { background: #f2f3f5; color: #1677ff; }
   .top-icon-btn svg { width: 17px; height: 17px; }
+  /* 系统设置一级分组 + 二级子菜单（与 Thymeleaf 壳一致） */
+  .nav-group-arrow { margin-left: auto; width: 12px; height: 12px; transition: transform .2s; color: #ffffff80; }
+  .nav-sub { overflow: hidden; max-height: 120px; opacity: 1; transition: max-height .2s ease, opacity .2s ease; margin: 2px 0 4px; }
+  .nav-sub.nav-sub-collapsed { max-height: 0; opacity: 0; margin-bottom: 0; }
+  .nav-sub-item { padding: 7px 12px 7px 36px; margin: 2px 8px; border-radius: 8px; color: #ffffff99; }
+  .nav-sub-item:hover { color: #fff; background: rgb(255 255 255 / 8%); }
+  .nav-sub-item.nav-active { color: #fff; background: linear-gradient(135deg, #4f46e5, #4338ca); }
+  .nav-sub-item .nav-sub-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .7; }
+  .nav-sub-ic { width: 14px; height: 14px; flex-shrink: 0; opacity: .85; }
+  .nav-group-parent.nav-active-text { color: #fff; }
 </style>
   <script type="module" crossorigin src="/assets/admin-app.js"></script>
   <link rel="stylesheet" crossorigin href="/assets/index.css">
@@ -25,6 +35,12 @@
       <a href="#" data-view="faq" onclick="AdminUI.go('faq');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">问答管理</span></a>
       <a href="#" data-view="kb" onclick="AdminUI.go('kb');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">知识中心</span></a>
       <a href="#" data-view="models" onclick="AdminUI.go('models');return false" class="nav-item flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"><span class="nav-text">模型管理</span></a>
+      <!-- 系统设置（一级分组）：点击展开/收起，子项跳转对应视图 -->
+      <a href="#" data-group="settings" class="nav-item nav-group-parent flex items-center gap-3 px-3 py-2 rounded-lg text-[13px]"
+         onclick="document.getElementById('nav-sub-settings').classList.toggle('nav-sub-collapsed');return false"><span class="nav-text">系统设置</span><svg class="nav-group-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9" /></svg></a>
+      <div id="nav-sub-settings" class="nav-sub">
+        <a href="#" data-view="settings-users" onclick="AdminUI.go('settings-users');return false" class="nav-item nav-sub-item flex items-center gap-2 text-[12.5px]"><svg class="nav-sub-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></svg><span class="nav-text">用户管理</span></a>
+      </div>
     </nav>
   </aside>
   <main class="relative flex-1 flex flex-col overflow-hidden min-w-0">

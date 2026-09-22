@@ -103,7 +103,7 @@ function renderTrend(trend: FeedbackStats['trend']): void {
       top: 0, right: 0, itemWidth: 14, itemHeight: 8, icon: 'roundRect',
       textStyle: { color: '#64748b', fontSize: 11 },
     },
-    grid: { left: 34, right: 12, top: 26, bottom: 22 },
+    grid: { left: 8, right: 14, top: 26, bottom: 6, containLabel: true },
     xAxis: {
       type: 'category', boundaryGap: false, data: trend.map(t => t.day.slice(5)),
       axisLine: { lineStyle: { color: '#e2e8f0' } }, axisTick: { show: false },
@@ -111,8 +111,9 @@ function renderTrend(trend: FeedbackStats['trend']): void {
     },
     yAxis: {
       type: 'value', minInterval: 1,
+      splitNumber: 3,
       splitLine: { lineStyle: { color: '#eef2f7' } },
-      axisLabel: { color: '#94a3b8', fontSize: 10 },
+      axisLabel: { color: '#94a3b8', fontSize: 10, hideOverlap: true },
     },
     series: [
       {
@@ -227,8 +228,8 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
                   <span class="so-tag so-tag--info">Turn #{{ f.turnseq ?? f.turnSeq ?? '-' }}</span>
                 </td>
                 <td>
-                  <span v-if="(f.rating || '') === 'good'" class="pill pill-green">👍 好评</span>
-                  <span v-else-if="(f.rating || '') === 'bad'" class="pill pill-red">👎 差评</span>
+                  <span v-if="(f.rating || '') === 'good'" class="pill pill-green rate-pill"><ThumbsUp class="w-3 h-3" /> 好评</span>
+                  <span v-else-if="(f.rating || '') === 'bad'" class="pill pill-red rate-pill"><ThumbsDown class="w-3 h-3" /> 差评</span>
                   <span v-else class="pill pill-slate">{{ f.rating || '-' }}</span>
                 </td>
                 <td class="max-w-[260px]">
@@ -261,3 +262,11 @@ onUnmounted(() => window.removeEventListener('resize', onResize))
     </div>
   </div>
 </template>
+<style scoped>
+/* 评价 pill：线性图标与文字对齐（与对话界面点赞/点踩图标同款） */
+.rate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+</style>

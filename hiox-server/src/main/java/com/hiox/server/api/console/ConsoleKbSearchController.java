@@ -37,12 +37,9 @@ public class ConsoleKbSearchController {
                                               @RequestParam(defaultValue = "8") int topK) {
         int k = Math.max(1, Math.min(topK, 20));
         String query = q == null ? "" : q.trim();
-        // 各路多取一倍进候选池，融合排序后取 topK——与 EvidencePrefetchStep 同一融合器
-        var lanes = new ArrayList<List<RetrievedChunk>>(registry.all(Retriever.class).size());
-        for (Retriever r : registry.all(Retriever.class)) {
-            lanes.add(r.search(query, k * 2, Duration.ofMillis(1500)));
-        }
-        List<RetrievedChunk> fused = fusion.fuse(query, lanes, k);
+        // 与线上问答完全同口径：共用 HybridFusion.search（并行五路召回 + RRF 融合 + 可选重排精排）
+        List<RetrievedChunk> fused = fusion.search(query, registry.all(Retriever.class), k,
+                Duration.ofMillis(1500));
 
         var out = new ArrayList<KbSearchHitVO>(fused.size());
         for (RetrievedChunk rc : fused) {

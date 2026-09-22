@@ -40,6 +40,12 @@ public class ConsoleKbDocumentController {
         return ResponseHelper.ok(documentService.saveSliceConfig(docId, req));
     }
 
+    /** 立即重新切片：按归档原文件与当前配置重跑摄取（解析→切片→向量化）。 */
+    @PostMapping("/{docId}/reslice")
+    public Result<KbSliceSavedVO> reslice(@PathVariable String docId) {
+        return ResponseHelper.ok(documentService.reslice(docId));
+    }
+
     /** 原文件回源（inline 输出二进制，不走 Result 封装）。 */
     @GetMapping("/{docId}/file")
     public ResponseEntity<byte[]> file(@PathVariable String docId) {

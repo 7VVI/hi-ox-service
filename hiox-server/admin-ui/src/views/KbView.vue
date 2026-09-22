@@ -183,7 +183,10 @@ function openSliceModal(docId: string, title: string, mode: string): void {
   sliceModalVisible.value = true
 }
 
-async function saveSlice(): Promise<void> {
+const reslicing = ref(false)
+
+/** 保存切片配置；resliceNow=true 时随后触发立即重切（任务入队，Worker 数秒内完成）。 */
+async function saveSlice(resliceNow: boolean): Promise<void> {
   const isCustom = sliceForm.value.mode === 'CUSTOM'
   try {
     await api('/admin/api/kb/documents/' + encodeURIComponent(sliceModalDocId.value) + '/slice', {
@@ -199,7 +202,19 @@ async function saveSlice(): Promise<void> {
         } : {},
       }),
     })
-    showToast('切片策略已保存（重新上传该文档后按新策略切片）', 'success')
+    if (resliceNow) {
+      reslicing.value = true
+      try {
+        await api('/admin/api/kb/documents/' + encodeURIComponent(sliceModalDocId.value) + '/reslice', { method: 'POST' })
+        showToast('已重新入队重切，完成后自动刷新列表', 'success')
+      } catch (e) {
+        showToast(`重切入队失败：${(e as Error).message}`, 'error')
+      } finally {
+        reslicing.value = false
+      }
+    } else {
+      showToast('切片策略已保存', 'success')
+    }
     sliceModalVisible.value = false
     loadDocs(store.currentKbLibId)
   } catch (e) { showToast(`保存失败：${(e as Error).message}`, 'error') }
@@ -1014,11 +1029,14 @@ onUnmounted(() => {
                 <div><label class="form-label">切片最大长度</label><input v-model.number="sliceForm.max" type="number" class="text-input w-full" min="1"></div>
               </div>
             </div>
-            <p class="text-[12px] text-slate-400">保存后需重新上传该文档才会按新策略切片（历史切片保留至重新上传）。</p>
+            <p class="text-[12px] text-slate-400">保存后可点击「保存并重切」立即按新策略重新切片（无需重新上传文档）。</p>
           </div>
           <div class="px-5 py-4 border-t border-slate-100 flex justify-end gap-2">
             <button class="btn-ghost" @click="sliceModalVisible = false">取消</button>
-            <button class="btn-primary" @click="saveSlice">保存</button>
+            <button class="btn-primary" @click="saveSlice(false)">仅保存</button>
+            <button class="btn-primary inline-flex items-center gap-1.5" :disabled="reslicing" @click="saveSlice(true)">
+              {{ reslicing ? '重切中…' : '保存并重切' }}
+            </button>
           </div>
         </div>
       </div>

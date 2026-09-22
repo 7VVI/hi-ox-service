@@ -74,7 +74,7 @@ function confirmDialog(title: string, message: string, confirmText = '确定'): 
   })
 }
 
-const VIEW_WHITELIST: string[] = ['overview', 'conversations', 'feedback', 'faq', 'kb', 'models', 'skills', 'plugins']
+const VIEW_WHITELIST: string[] = ['overview', 'conversations', 'feedback', 'faq', 'kb', 'models', 'skills', 'plugins', 'settings-users']
 
 const app = createApp(App)
 // TEMP-DEBUG

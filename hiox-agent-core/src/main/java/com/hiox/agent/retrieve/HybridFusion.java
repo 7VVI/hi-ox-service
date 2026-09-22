@@ -4,10 +4,14 @@ import com.hiox.model.rerank.RerankClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 混合检索融合器：多路召回（每路一个已排序列表）→ <b>RRF 倒数排名融合</b> →
@@ -59,6 +63,46 @@ public final class HybridFusion {
         this.rerankCandidates = Math.max(1, rerankCandidates);
         this.rerankThreshold = rerankThreshold;
         this.minRawScore = Math.min(Math.max(0d, minRawScore), SINGLE_LANE_RESCUE);
+    }
+
+    /**
+     * 统一混合检索入口（EvidencePrefetch / knowledge_search 工具 / 管理台检索测试共用）：
+     * 并行调用全部检索器（单路超时隔离，失败/超时返回空路）→ RRF+Rerank 融合。
+     * 任何一路的故障或慢查询都不拖累其它路与总时延（无崩溃原则）。
+     *
+     * @param query      已消解指代的完整问题
+     * @param retrievers 全部可用检索器（允许空列表）
+     * @param topK       最终证据条数上限
+     * @param budget     单路检索时间预算
+     */
+    public List<RetrievedChunk> search(String query, List<Retriever> retrievers,
+                                       int topK, Duration budget) {
+        if (retrievers == null || retrievers.isEmpty()) {
+            return List.of();
+        }
+        long budgetMs = Math.max(100, budget.toMillis());
+        int k = Math.max(3, topK);
+        var futures = retrievers.stream()
+                .map(r -> CompletableFuture.supplyAsync(() -> r.search(query, k, budget))
+                        .orTimeout(budgetMs + 300, TimeUnit.MILLISECONDS)
+                        .exceptionally(ex -> {
+                            log.warn("[fusion] retriever failed: {}", ex.toString());
+                            return List.<RetrievedChunk>of();
+                        }))
+                .toList();
+        var lanes = new ArrayList<List<RetrievedChunk>>(futures.size());
+        for (CompletableFuture<List<RetrievedChunk>> f : futures) {
+            try {
+                lanes.add(f.get(budgetMs + 500, TimeUnit.MILLISECONDS));
+            } catch (TimeoutException | InterruptedException | java.util.concurrent.ExecutionException e) {
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
+                lanes.add(List.of());
+                log.warn("[fusion] lane timeout/error ignored: {}", e.toString());
+            }
+        }
+        return fuse(query, lanes, topK);
     }
 
     /**

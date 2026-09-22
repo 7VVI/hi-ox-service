@@ -59,15 +59,8 @@ public final class KnowledgeSearchTool implements AgentTool {
         if (retrievers.isEmpty()) {
             return ToolResult.text("[knowledge_search] 知识检索服务未配置。请基于常识谨慎作答并说明资料有限。");
         }
-        var lanes = new ArrayList<List<com.hiox.agent.retrieve.RetrievedChunk>>(retrievers.size());
-        for (Retriever r : retrievers) {
-            try {
-                lanes.add(r.search(query, 5, Duration.ofMillis(1200)));
-            } catch (RuntimeException e) {
-                lanes.add(List.of()); // 单个检索器失败不阻断
-            }
-        }
-        var top = fusion.fuse(query, lanes, 4);
+        // 与证据预取、管理台检索测试共用同一混合检索入口（并行召回 + RRF/Rerank 融合）
+        var top = fusion.search(query, retrievers, 4, Duration.ofMillis(1200));
 
         double best = top.isEmpty() ? 0 : top.get(0).score();
         if (top.isEmpty() || best < fusion.minEvidenceScore()) {
