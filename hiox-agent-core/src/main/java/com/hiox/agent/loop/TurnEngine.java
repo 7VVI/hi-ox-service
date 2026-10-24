@@ -495,6 +495,14 @@ public final class TurnEngine {
         if (run.finishReason == FinishReason.LENGTH) {
             text += "\n\n[回复因长度截断]";
         }
+        // 输出侧提示词泄露硬闸：终答命中系统提示词指纹（章节标记/人格声明等）时整段替换。
+        // 纵深防御——不依赖模型遵守防泄露指令，泄露内容绝不触达用户。
+        if (PromptLeakGuard.leaking(text)) {
+            log.warn("[turn] session {} blocked prompt-leak answer ({} chars), replaced",
+                    t.sid, text.length());
+            text = "抱歉，这部分内容涉及客服系统内部配置，不方便提供。"
+                    + "您可以告诉我具体想解决的问题（如产品咨询、故障排查、售后政策），我直接为您服务。";
+        }
         t.answer.append(text);
         emitPaced(t.sid, text);
         t.finishedByText = true;

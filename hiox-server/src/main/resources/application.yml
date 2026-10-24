@@ -115,6 +115,8 @@ hiox:
   skills-dir: ./skills    # 技能包目录：每个子目录一个 SKILL.md（frontmatter: name/description）
 
 # 管理台登录（sa-token）：cookie 会话模式，账号在 sys_user 表（内置 admin/admin123，AuthDbMigrator 幂等种子）
+# 会话已持久化到 Redis（sa-token-redis-jackson，复用上方 spring.data.redis 连接）——后端重启登录态不丢；
+# Redis 不可用时 sa-token 自动降级内存存储（仅重启丢登录态，功能不受影响）
 sa-token:
   token-name: satoken          # cookie 名 / 请求头名
   timeout: 2592000             # 会话有效期 30 天（秒）
@@ -124,7 +126,6 @@ sa-token:
   is-read-cookie: true
   is-read-header: true
   is-log: false
-  # 多实例部署时需接 Redis 共享会话：加依赖 sa-token-redis-jackson（Redis 连接复用上方 spring.data.redis）
 
 logging:
   level:

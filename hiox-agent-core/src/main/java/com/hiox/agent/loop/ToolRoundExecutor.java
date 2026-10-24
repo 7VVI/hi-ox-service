@@ -247,14 +247,15 @@ final class ToolRoundExecutor {
         return raw.length() > 80 ? raw.substring(0, 80) + "…" : raw;
     }
 
-    /** 查询语句 → 关键字列表（按空白/标点切分、去重、最多 6 个，以「 | 」连接）。 */
+    /** 查询语句 → 关键字列表（按空白/标点切分、过滤 or/and 等连接词残留、去重、最多 6 个，以「 | 」连接）。 */
     private static String keywordSummary(String query) {
         var keywords = new java.util.LinkedHashSet<String>();
         for (String piece : query.split("[\\s,，、;；|/]+")) {
             String k = piece.trim();
-            if (!k.isEmpty()) {
-                keywords.add(k);
+            if (k.isEmpty() || CONNECTIVE_WORDS.contains(k.toLowerCase())) {
+                continue; // 模型爱写「a or b」「A | B」，连接词不是关键词
             }
+            keywords.add(k);
             if (keywords.size() >= 6) {
                 break;
             }
@@ -262,6 +263,11 @@ final class ToolRoundExecutor {
         String joined = keywords.isEmpty() ? query.trim() : String.join(" | ", keywords);
         return joined.length() > 80 ? joined.substring(0, 80) + "…" : joined;
     }
+
+    /** 展示层停用词：中英文连接词/填充词（小写比对）。 */
+    private static final java.util.Set<String> CONNECTIVE_WORDS = java.util.Set.of(
+            "or", "and", "not", "the", "of", "for", "with", "to", "in", "on",
+            "与", "或", "和", "及", "以及", "然后", "并且");
 
 
     /**
@@ -363,7 +369,7 @@ final class ToolRoundExecutor {
 
         sink.started(new AgentEvent.ToolStatus(tc.name(), "started", null, null, p.query(), null));
         long t0 = System.currentTimeMillis();
-        var ctx = ToolContext.of(t.sid, t.turnId, t.state);
+        var ctx = ToolContext.of(t.sid, t.turnId, t.state, t.pc.workingText());
         var outcome = sandbox.execute(ctx, tc.name(), p.args());
         long durMs = System.currentTimeMillis() - t0;
         String observation = SandboxedToolExecutor.observationFor(tc.name(), outcome);
